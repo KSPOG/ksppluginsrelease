@@ -595,7 +595,9 @@ public class RomeoScript extends KspManagedScript
                 ObjectID.FAI_VARROCK_CADAVABUSH_2,
                 ObjectID.FAI_VARROCK_CADAVABUSH_1,
                 ObjectID.FAI_VARROCK_CADAVABUSH_0 }).anyMatch(id -> net.runelite.client.plugins.microbot.Microbot.getRs2TileObjectCache().getStream()
-                .filter(o -> o.getId() == id).findFirst().map(o -> o.click("take")).orElse(false)))
+                .filter(o -> o.getId() == id && o.hasAction("Pick-from"))
+                .min(java.util.Comparator.comparingInt(o -> o.getWorldLocation().distanceTo(player)))
+                .map(o -> o.click("Pick-from")).orElse(false)))
         {
             markInteraction("cadava-bush");
         }
