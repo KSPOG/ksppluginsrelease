@@ -3,7 +3,7 @@ package net.runelite.client.plugins.microbot.kspfleshcrawlers;
 import net.runelite.api.TileObject;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
-import net.runelite.client.plugins.microbot.util.gameobject.Rs2GameObject;
+import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 
@@ -493,7 +493,7 @@ final class StrongholdNavigator {
         final long now = System.currentTimeMillis();
         final List<WorldPoint> currentPath = path;
 
-        List<TileObject> closedDoors = Rs2GameObject.getAll().stream()
+        List<TileObject> closedDoors = net.runelite.client.plugins.microbot.Microbot.getRs2TileObjectCache().getStream().map(Rs2TileObjectModel::getTileObject)
                 .filter(obj -> obj != null && obj.getWorldLocation() != null)
                 .filter(this::isClosedFamineDoor)
                 .filter(obj -> player.distanceTo(obj.getWorldLocation()) <= CORRIDOR_DOOR_SCAN_RADIUS)
@@ -610,7 +610,7 @@ final class StrongholdNavigator {
         int id = obj.getId();
         if (id == FAM_DOOR_CLOSED_A || id == FAM_DOOR_CLOSED_B) return true;
         try {
-            return Rs2GameObject.hasAction(obj, "Open");
+            return new Rs2TileObjectModel(obj).hasActionContaining("Open");
         } catch (Exception ignored) {
             return false;
         }
@@ -621,7 +621,7 @@ final class StrongholdNavigator {
         int id = obj.getId();
         if (id == FAM_DOOR_OPEN_A || id == FAM_DOOR_OPEN_B) return true;
         try {
-            return Rs2GameObject.hasAction(obj, "Close");
+            return new Rs2TileObjectModel(obj).hasActionContaining("Close");
         } catch (Exception ignored) {
             return false;
         }
@@ -672,7 +672,7 @@ final class StrongholdNavigator {
 
             action = "Opening observed next Rickety door";
             movementMode = "Fixed observed-door interaction";
-            if (Rs2GameObject.interact(closed, "Open")) {
+            if (new Rs2TileObjectModel(closed).click("Open")) {
                 corridorDoorAttempts++;
                 corridorDoorLastInteractAt = now;
                 corridorDoorOpenedAt = now;
@@ -696,7 +696,7 @@ final class StrongholdNavigator {
 
     private TileObject findFamineDoorAt(WorldPoint expected, boolean closed) {
         if (expected == null) return null;
-        return Rs2GameObject.getAll().stream()
+        return net.runelite.client.plugins.microbot.Microbot.getRs2TileObjectCache().getStream().map(Rs2TileObjectModel::getTileObject)
                 .filter(obj -> obj != null && obj.getWorldLocation() != null)
                 .filter(obj -> closed ? isClosedFamineDoor(obj) : isOpenFamineDoor(obj))
                 .filter(obj -> obj.getWorldLocation().distanceTo(expected) <= 1)
@@ -783,7 +783,7 @@ final class StrongholdNavigator {
 
         action = "Opening fixed Rickety door";
         movementMode = "Fixed door interaction";
-        if (Rs2GameObject.interact(closed, "Open")) {
+        if (new Rs2TileObjectModel(closed).click("Open")) {
             doorAttempts++;
             lastDoorAt = now;
         } else {
@@ -798,7 +798,7 @@ final class StrongholdNavigator {
         int idB = closed ? FAM_DOOR_CLOSED_B : FAM_DOOR_OPEN_B;
         WorldPoint player = Rs2Player.getWorldLocation();
 
-        return Rs2GameObject.getAll().stream()
+        return net.runelite.client.plugins.microbot.Microbot.getRs2TileObjectCache().getStream().map(Rs2TileObjectModel::getTileObject)
                 .filter(obj -> obj != null && obj.getWorldLocation() != null)
                 .filter(obj -> obj.getId() == idA || obj.getId() == idB)
                 .filter(obj -> transition.containsBoundary(obj.getWorldLocation()))
@@ -808,7 +808,7 @@ final class StrongholdNavigator {
 
     private boolean interactExpectedObject(int id, WorldPoint expected, int expectedRadius, String actionName) {
         WorldPoint player = Rs2Player.getWorldLocation();
-        TileObject object = Rs2GameObject.getAll().stream()
+        TileObject object = net.runelite.client.plugins.microbot.Microbot.getRs2TileObjectCache().getStream().map(Rs2TileObjectModel::getTileObject)
                 .filter(obj -> obj != null && obj.getWorldLocation() != null && obj.getId() == id)
                 .filter(obj -> obj.getWorldLocation().distanceTo(expected) <= expectedRadius)
                 .min(Comparator.comparingInt(obj -> obj.getWorldLocation().distanceTo(expected)))
@@ -827,7 +827,7 @@ final class StrongholdNavigator {
         long now = System.currentTimeMillis();
         if (now - lastObjectAt < OBJECT_RETRY_MS) return false;
         movementMode = "Fixed object interaction";
-        if (Rs2GameObject.interact(object, actionName)) {
+        if (new Rs2TileObjectModel(object).click(actionName)) {
             lastObjectAt = now;
             return true;
         }
