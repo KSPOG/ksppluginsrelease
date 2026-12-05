@@ -14,7 +14,6 @@ import net.runelite.client.plugins.microbot.kspaccountbuilder.tasks.questing.sha
 import net.runelite.client.plugins.microbot.kspaccountbuilder.ksputil.KspLiveScene;
 import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
 import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
-import net.runelite.client.plugins.microbot.util.gameobject.Rs2GameObject;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
@@ -99,7 +98,7 @@ public class GhostScript extends SimpleQuestScript
             var ghost = KspLiveScene.nearestNpcModel(Rs2Player.getWorldLocation(), 30,
                     npc -> "Restless ghost".equalsIgnoreCase(npc.getName()));
             if (ghost != null) talkTo("Restless ghost", new WorldPoint(3250, 3195, 0));
-            else if (Rs2GameObject.getGameObject(ObjectID.OPENGHOSTCOFFIN) != null)
+            else if (net.runelite.client.plugins.microbot.Microbot.getRs2TileObjectCache().getStream().filter(o -> o.getId() == ObjectID.OPENGHOSTCOFFIN && o.getTileObject() instanceof net.runelite.api.GameObject).findFirst().orElse(null) != null)
                 interactObject(ObjectID.OPENGHOSTCOFFIN, "Search", COFFIN);
             else interactObject(ObjectID.SHUTGHOSTCOFFIN, "Open", COFFIN);
             return;
@@ -110,7 +109,7 @@ public class GhostScript extends SimpleQuestScript
             {
                 if (!Rs2Inventory.hasItem(ItemID.GHOSTSKULL)) return;
                 if (!walkTo("ghost's coffin", COFFIN, 3)) return;
-                if (Rs2GameObject.getGameObject(ObjectID.OPENGHOSTCOFFIN) == null)
+                if (net.runelite.client.plugins.microbot.Microbot.getRs2TileObjectCache().getStream().filter(o -> o.getId() == ObjectID.OPENGHOSTCOFFIN && o.getTileObject() instanceof net.runelite.api.GameObject).findFirst().orElse(null) == null)
                     interactObject(ObjectID.SHUTGHOSTCOFFIN, "Open", COFFIN);
                 else if (!Rs2Player.isMoving() && !Rs2Player.isAnimating() && !Rs2Player.isInteracting())
                 {
