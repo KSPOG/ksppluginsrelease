@@ -19,7 +19,7 @@ import net.runelite.client.plugins.microbot.kspsmartsmelter.model.SmartSmelterSt
 import net.runelite.client.plugins.microbot.kspsmartsmelter.model.SmeltRoute;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.grandexchange.Rs2GrandExchange;
-import net.runelite.client.plugins.microbot.util.gameobject.Rs2GameObject;
+import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.menu.NewMenuEntry;
 import net.runelite.client.plugins.microbot.util.misc.Rs2UiHelper;
@@ -445,7 +445,11 @@ public class KspSmartSmelterScript extends KspBreakAwareScript {
             }
             bankInteractionSentAt = 0L;
 
-            GameObject bank = Rs2GameObject.get("Bank booth", true);
+            GameObject bank = Microbot.getRs2TileObjectCache().getStream()
+                .filter(o -> o.getTileObject() instanceof GameObject)
+                .filter(o -> "Bank booth".equalsIgnoreCase(o.getName()))
+                .min(java.util.Comparator.comparingInt(o -> o.getWorldLocation().distanceTo(net.runelite.client.plugins.microbot.util.player.Rs2Player.getWorldLocation())))
+                .map(o -> (GameObject) o.getTileObject()).orElse(null);
             if (bank == null) {
                 Microbot.status = "Finding nearby Edgeville bank booth";
                 return false;
@@ -523,7 +527,7 @@ public class KspSmartSmelterScript extends KspBreakAwareScript {
                 }
                 furnaceInteractionSentAt = 0L;
 
-                TileObject furnace = Rs2GameObject.findObjectById(EDGEVILLE_FURNACE_ID);
+                TileObject furnace = Microbot.getRs2TileObjectCache().getStream().filter(o -> o.getId() == EDGEVILLE_FURNACE_ID).map(Rs2TileObjectModel::getTileObject).findFirst().orElse(null);
                 if (furnace == null) {
                     Microbot.status = "Finding nearby Edgeville furnace";
                     return;
