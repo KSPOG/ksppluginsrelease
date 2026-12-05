@@ -15,7 +15,6 @@ import net.runelite.client.plugins.microbot.api.tileitem.models.Rs2TileItemModel
 import net.runelite.client.plugins.microbot.kspsupport.KspBreakAwareScript;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
-import net.runelite.client.plugins.microbot.util.gameobject.Rs2GameObject;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.magic.Rs2Magic;
 import net.runelite.client.plugins.microbot.util.menu.NewMenuEntry;
@@ -498,7 +497,10 @@ public class KspWineGrabberScript extends KspBreakAwareScript
         }
 
         status = "Climbing upstairs ladder";
-        if (Rs2GameObject.interact("Ladder", "Climb-up", true))
+        if (Microbot.getRs2TileObjectCache().getStream()
+                .filter(o -> "Ladder".equalsIgnoreCase(o.getName()) && o.hasAction("Climb-up"))
+                .min(java.util.Comparator.comparingInt(o -> o.getWorldLocation().distanceTo(net.runelite.client.plugins.microbot.util.player.Rs2Player.getWorldLocation())))
+                .map(o -> o.click("Climb-up")).orElse(false))
         {
             sleepUntil(() -> isOnPlane(1), 4500);
             ladderFailures = 0;
@@ -685,7 +687,10 @@ public class KspWineGrabberScript extends KspBreakAwareScript
     private void descendLadder()
     {
         status = "Climbing down Chaos Temple ladder";
-        if (Rs2GameObject.interact("Ladder", "Climb-down", true))
+        if (Microbot.getRs2TileObjectCache().getStream()
+                .filter(o -> "Ladder".equalsIgnoreCase(o.getName()) && o.hasAction("Climb-down"))
+                .min(java.util.Comparator.comparingInt(o -> o.getWorldLocation().distanceTo(net.runelite.client.plugins.microbot.util.player.Rs2Player.getWorldLocation())))
+                .map(o -> o.click("Climb-down")).orElse(false))
         {
             sleepUntil(() -> isOnPlane(0), 4500);
             ladderFailures = 0;
