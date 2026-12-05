@@ -8,7 +8,7 @@ import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.kspsupport.KspBreakAwareScript;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
-import net.runelite.client.plugins.microbot.util.gameobject.Rs2GameObject;
+import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.keyboard.Rs2Keyboard;
 import net.runelite.client.plugins.microbot.util.npc.Rs2Npc;
@@ -475,12 +475,17 @@ public class KspKebabBuyerScript extends KspBreakAwareScript
 
         if (!clicked)
         {
-            GameObject booth = Rs2GameObject.findReachableObject(
-                    "Bank booth", true, 10, player, true, "Bank");
+            GameObject booth = Microbot.getRs2TileObjectCache().getStream()
+                    .filter(o -> o.getTileObject() instanceof GameObject)
+                    .filter(o -> "Bank booth".equalsIgnoreCase(o.getName()) && o.hasAction("Bank"))
+                    .filter(o -> o.getWorldLocation().distanceTo(player) <= 10)
+                    .filter(Rs2TileObjectModel::isReachable)
+                    .min(java.util.Comparator.comparingInt(o -> o.getWorldLocation().distanceTo(player)))
+                    .map(o -> (GameObject)o.getTileObject()).orElse(null);
             if (booth != null && booth.getWorldLocation() != null
                     && player.distanceTo(booth.getWorldLocation()) <= 10)
             {
-                clicked = Rs2GameObject.interact(booth, "Bank");
+                clicked = new Rs2TileObjectModel(booth).click("Bank");
                 if (clicked)
                 {
                     target = "reachable booth";
