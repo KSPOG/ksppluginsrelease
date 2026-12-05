@@ -22,7 +22,7 @@ import net.runelite.client.plugins.microbot.kspaccountbuilder.tasks.questing.rom
 import net.runelite.client.plugins.microbot.questhelper.questinfo.QuestVarPlayer;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
-import net.runelite.client.plugins.microbot.util.gameobject.Rs2GameObject;
+import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import org.slf4j.Logger;
@@ -464,7 +464,8 @@ public class RomeoScript extends KspManagedScript
         if (!interactionReady()) return;
 
         status = "Climbing staircase to Juliet";
-        if (Rs2GameObject.interact(ObjectID.FAI_VARROCK_STAIRS_TALLER, "Climb-up"))
+        if (net.runelite.client.plugins.microbot.Microbot.getRs2TileObjectCache().getStream()
+                .filter(o -> o.getId() == ObjectID.FAI_VARROCK_STAIRS_TALLER).findFirst().map(o -> o.click("Climb-up")).orElse(false))
         {
             markInteraction("stairs-up");
         }
@@ -487,7 +488,8 @@ public class RomeoScript extends KspManagedScript
         if (!interactionReady()) return;
 
         status = "Climbing down from Juliet's house";
-        if (Rs2GameObject.interact(ObjectID.FAI_VARROCK_STAIRS_TOP, "Climb-down"))
+        if (net.runelite.client.plugins.microbot.Microbot.getRs2TileObjectCache().getStream()
+                .filter(o -> o.getId() == ObjectID.FAI_VARROCK_STAIRS_TOP).findFirst().map(o -> o.click("Climb-down")).orElse(false))
         {
             markInteraction("stairs-down");
         }
@@ -498,12 +500,14 @@ public class RomeoScript extends KspManagedScript
         WorldPoint player = Rs2Player.getWorldLocation();
         if (player == null || player.getPlane() != 1 || player.getY() < JULIET_ROOM_DOOR_POSITION.getY()) return false;
 
-        TileObject door = Rs2GameObject.findObjectByLocation(JULIET_ROOM_DOOR_POSITION);
-        if (door != null && door.getId() == JULIET_DOOR_ID && Rs2GameObject.hasAction(door, "Open"))
+        TileObject door = net.runelite.client.plugins.microbot.Microbot.getRs2TileObjectCache().getStream()
+                .filter(o -> JULIET_ROOM_DOOR_POSITION.equals(o.getTileObject().getWorldLocation()))
+                .map(Rs2TileObjectModel::getTileObject).findFirst().orElse(null);
+        if (door != null && door.getId() == JULIET_DOOR_ID && new Rs2TileObjectModel(door).hasActionContaining("Open"))
         {
             state = RomeoState.OPENING_JULIET_DOORS;
             status = "Opening door to Juliet";
-            if (interactionReady() && Rs2GameObject.interact(door, "Open")) markInteraction("juliet-door");
+            if (interactionReady() && new Rs2TileObjectModel(door).click("Open")) markInteraction("juliet-door");
             return true;
         }
 
@@ -587,10 +591,11 @@ public class RomeoScript extends KspManagedScript
 
         state = RomeoState.PICKING_CADAVA_BERRIES;
         status = "Picking Cadava berries";
-        if (Rs2GameObject.interact(new int[] {
+        if (java.util.Arrays.stream(new int[] {
                 ObjectID.FAI_VARROCK_CADAVABUSH_2,
                 ObjectID.FAI_VARROCK_CADAVABUSH_1,
-                ObjectID.FAI_VARROCK_CADAVABUSH_0 }, "take"))
+                ObjectID.FAI_VARROCK_CADAVABUSH_0 }).anyMatch(id -> net.runelite.client.plugins.microbot.Microbot.getRs2TileObjectCache().getStream()
+                .filter(o -> o.getId() == id).findFirst().map(o -> o.click("take")).orElse(false)))
         {
             markInteraction("cadava-bush");
         }

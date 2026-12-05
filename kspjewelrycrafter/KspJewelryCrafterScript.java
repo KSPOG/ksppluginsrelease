@@ -19,7 +19,7 @@ import net.runelite.client.plugins.microbot.kspmule.KspMuleWorkerService;
 import net.runelite.client.plugins.microbot.util.menu.NewMenuEntry;
 import net.runelite.client.plugins.microbot.util.misc.Rs2UiHelper;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
-import net.runelite.client.plugins.microbot.util.gameobject.Rs2GameObject;
+import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.util.grandexchange.GrandExchangeAction;
 import net.runelite.client.plugins.microbot.util.grandexchange.GrandExchangeSlots;
 import net.runelite.client.plugins.microbot.util.grandexchange.Rs2GrandExchange;
@@ -536,7 +536,11 @@ public class KspJewelryCrafterScript extends KspBreakAwareScript
 
     private boolean openBankWithoutCamera(BankLocation destination)
     {
-        GameObject bank = Rs2GameObject.get("Bank booth", true);
+        GameObject bank = Microbot.getRs2TileObjectCache().getStream()
+                .filter(o -> o.getTileObject() instanceof GameObject)
+                .filter(o -> "Bank booth".equalsIgnoreCase(o.getName()))
+                .min(java.util.Comparator.comparingInt(o -> o.getWorldLocation().distanceTo(net.runelite.client.plugins.microbot.util.player.Rs2Player.getWorldLocation())))
+                .map(o -> (GameObject) o.getTileObject()).orElse(null);
         if (bank != null && bank.getWorldLocation() != null
                 && bank.getWorldLocation().getPlane() == destination.getWorldPoint().getPlane()
                 && bank.getWorldLocation().distanceTo2D(destination.getWorldPoint()) <= DIRECT_BANK_RADIUS)
@@ -825,12 +829,16 @@ public class KspJewelryCrafterScript extends KspBreakAwareScript
     {
         if (activeFurnace.getKnownFurnaceId() > 0)
         {
-            TileObject known = Rs2GameObject.findObjectById(activeFurnace.getKnownFurnaceId());
+            TileObject known = Microbot.getRs2TileObjectCache().getStream().filter(o -> o.getId() == activeFurnace.getKnownFurnaceId()).map(Rs2TileObjectModel::getTileObject).findFirst().orElse(null);
             if (known != null && known.getWorldLocation() != null
                     && activeFurnace.getArea().contains(known.getWorldLocation()))
                 return known;
         }
-        GameObject byName = Rs2GameObject.get("Furnace", true);
+        GameObject byName = Microbot.getRs2TileObjectCache().getStream()
+                .filter(o -> o.getTileObject() instanceof GameObject)
+                .filter(o -> "Furnace".equalsIgnoreCase(o.getName()))
+                .min(java.util.Comparator.comparingInt(o -> o.getWorldLocation().distanceTo(net.runelite.client.plugins.microbot.util.player.Rs2Player.getWorldLocation())))
+                .map(o -> (GameObject) o.getTileObject()).orElse(null);
         if (byName != null && byName.getWorldLocation() != null
                 && activeFurnace.getArea().contains(byName.getWorldLocation()))
             return byName;

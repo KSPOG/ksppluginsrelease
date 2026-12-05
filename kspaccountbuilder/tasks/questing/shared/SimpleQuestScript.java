@@ -16,7 +16,7 @@ import net.runelite.client.plugins.microbot.kspaccountbuilder.ksputil.KspLiveSce
 import net.runelite.client.plugins.microbot.kspaccountbuilder.ksputil.KspBankWidgetHelper;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
-import net.runelite.client.plugins.microbot.util.gameobject.Rs2GameObject;
+import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.util.grandexchange.GrandExchangeSlots;
 import net.runelite.client.plugins.microbot.util.grandexchange.Rs2GrandExchange;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
@@ -435,7 +435,8 @@ public abstract class SimpleQuestScript extends KspManagedScript
         setStatus(action + " quest object");
         WorldPoint here = Rs2Player.getWorldLocation();
         if ((here != null && KspLiveScene.interact(objectId, here, 15, action))
-                || Rs2GameObject.interact(objectId, action)) actionSent();
+                || net.runelite.client.plugins.microbot.Microbot.getRs2TileObjectCache().getStream()
+                .filter(o -> o.getId() == objectId).findFirst().map(o -> o.click(action)).orElse(false)) actionSent();
     }
 
     protected boolean isActionReady() { return System.currentTimeMillis() >= nextActionAt; }

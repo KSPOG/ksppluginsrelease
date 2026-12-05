@@ -42,7 +42,7 @@ import net.runelite.client.plugins.microbot.kspaccountbuilder.tasks.skilling.sel
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.combat.Rs2Combat;
 import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
-import net.runelite.client.plugins.microbot.util.gameobject.Rs2GameObject;
+import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
@@ -747,21 +747,25 @@ public class MeleeScript extends KspManagedScript {
             return true;
         }
 
-        TileObject trapdoor = Rs2GameObject.getTileObject(
-                EDGEVILLE_TRAPDOOR_OPEN_ID, EDGEVILLE_TRAPDOOR, EDGEVILLE_TRAPDOOR_INTERACTION_DISTANCE);
-        if (trapdoor != null && Rs2GameObject.hasAction(trapdoor, "Climb-down")) {
+        TileObject trapdoor = net.runelite.client.plugins.microbot.Microbot.getRs2TileObjectCache().getStream()
+                .filter(o -> o.getId() == EDGEVILLE_TRAPDOOR_OPEN_ID && o.getTileObject().getWorldLocation().distanceTo(EDGEVILLE_TRAPDOOR) <= EDGEVILLE_TRAPDOOR_INTERACTION_DISTANCE)
+                .min(java.util.Comparator.comparingInt(o -> o.getTileObject().getWorldLocation().distanceTo(EDGEVILLE_TRAPDOOR)))
+                .map(Rs2TileObjectModel::getTileObject).orElse(null);
+        if (trapdoor != null && new Rs2TileObjectModel(trapdoor).hasActionContaining("Climb-down")) {
             setStatus("Entering Edgeville dungeon");
             if (isWorldActionPending("trapdoor-climb")) return true;
-            if (Rs2GameObject.interact(trapdoor, "Climb-down")) markWorldAction("trapdoor-climb");
+            if (new Rs2TileObjectModel(trapdoor).click("Climb-down")) markWorldAction("trapdoor-climb");
             return true;
         }
 
-        trapdoor = Rs2GameObject.getTileObject(
-                EDGEVILLE_TRAPDOOR_CLOSED_ID, EDGEVILLE_TRAPDOOR, EDGEVILLE_TRAPDOOR_INTERACTION_DISTANCE);
-        if (trapdoor != null && Rs2GameObject.hasAction(trapdoor, "Open")) {
+        trapdoor = net.runelite.client.plugins.microbot.Microbot.getRs2TileObjectCache().getStream()
+                .filter(o -> o.getId() == EDGEVILLE_TRAPDOOR_CLOSED_ID && o.getTileObject().getWorldLocation().distanceTo(EDGEVILLE_TRAPDOOR) <= EDGEVILLE_TRAPDOOR_INTERACTION_DISTANCE)
+                .min(java.util.Comparator.comparingInt(o -> o.getTileObject().getWorldLocation().distanceTo(EDGEVILLE_TRAPDOOR)))
+                .map(Rs2TileObjectModel::getTileObject).orElse(null);
+        if (trapdoor != null && new Rs2TileObjectModel(trapdoor).hasActionContaining("Open")) {
             setStatus("Opening Edgeville trapdoor");
             if (!isWorldActionPending("trapdoor-open")
-                    && Rs2GameObject.interact(trapdoor, "Open")) {
+                    && new Rs2TileObjectModel(trapdoor).click("Open")) {
                 markWorldAction("trapdoor-open");
             }
         }
@@ -796,18 +800,22 @@ public class MeleeScript extends KspManagedScript {
             return false;
         }
 
-        TileObject gate = Rs2GameObject.getTileObject(
-                CHICKEN_GATE_EAST_ID, CHICKEN_GATE_EAST, CHICKEN_GATE_INTERACTION_DISTANCE);
+        TileObject gate = net.runelite.client.plugins.microbot.Microbot.getRs2TileObjectCache().getStream()
+                .filter(o -> o.getId() == CHICKEN_GATE_EAST_ID && o.getTileObject().getWorldLocation().distanceTo(CHICKEN_GATE_EAST) <= CHICKEN_GATE_INTERACTION_DISTANCE)
+                .min(java.util.Comparator.comparingInt(o -> o.getTileObject().getWorldLocation().distanceTo(CHICKEN_GATE_EAST)))
+                .map(Rs2TileObjectModel::getTileObject).orElse(null);
         if (gate == null) {
-            gate = Rs2GameObject.getTileObject(
-                    CHICKEN_GATE_WEST_ID, CHICKEN_GATE_WEST, CHICKEN_GATE_INTERACTION_DISTANCE);
+            gate = net.runelite.client.plugins.microbot.Microbot.getRs2TileObjectCache().getStream()
+                .filter(o -> o.getId() == CHICKEN_GATE_WEST_ID && o.getTileObject().getWorldLocation().distanceTo(CHICKEN_GATE_WEST) <= CHICKEN_GATE_INTERACTION_DISTANCE)
+                .min(java.util.Comparator.comparingInt(o -> o.getTileObject().getWorldLocation().distanceTo(CHICKEN_GATE_WEST)))
+                .map(Rs2TileObjectModel::getTileObject).orElse(null);
         }
 
-        if (gate == null || !Rs2GameObject.hasAction(gate, "Open")) return false;
+        if (gate == null || !new Rs2TileObjectModel(gate).hasActionContaining("Open")) return false;
 
         setStatus("Opening gate to chickens");
         if (isWorldActionPending("chicken-gate")) return true;
-        if (Rs2GameObject.interact(gate, "Open")) markWorldAction("chicken-gate");
+        if (new Rs2TileObjectModel(gate).click("Open")) markWorldAction("chicken-gate");
         return true;
     }
 

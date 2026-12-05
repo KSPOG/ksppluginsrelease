@@ -15,7 +15,7 @@ import net.runelite.client.plugins.microbot.kspaccountbuilder.tasks.stronghold.a
 import net.runelite.client.plugins.microbot.kspaccountbuilder.tasks.stronghold.inventory.InvFood;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
-import net.runelite.client.plugins.microbot.util.gameobject.Rs2GameObject;
+import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import net.runelite.client.plugins.microbot.util.walker.StrongholdAnswer;
@@ -215,7 +215,9 @@ public class SoCScript extends KspManagedScript
 
     private boolean interactWithExactObject(int objectId, WorldPoint location)
     {
-        TileObject object = Rs2GameObject.findObjectByLocation(location);
+        TileObject object = net.runelite.client.plugins.microbot.Microbot.getRs2TileObjectCache().getStream()
+                .filter(o -> location.equals(o.getTileObject().getWorldLocation()))
+                .map(Rs2TileObjectModel::getTileObject).findFirst().orElse(null);
         if (object == null || object.getId() != objectId)
         {
             Rs2Walker.walkTo(location, 1);
@@ -226,7 +228,7 @@ public class SoCScript extends KspManagedScript
         {
             String key = "reward:" + objectId + ":" + action;
             if (isInteractionPending(key)) return false;
-            if (Rs2GameObject.interact(object, action))
+            if (new Rs2TileObjectModel(object).click(action))
             {
                 markInteraction(key);
                 return true;
@@ -235,7 +237,7 @@ public class SoCScript extends KspManagedScript
 
         String key = "reward:" + objectId;
         if (isInteractionPending(key)) return false;
-        boolean interacted = Rs2GameObject.interact(object);
+        boolean interacted = new Rs2TileObjectModel(object).click();
         if (interacted) markInteraction(key);
         return interacted;
     }

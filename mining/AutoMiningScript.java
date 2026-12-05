@@ -22,7 +22,7 @@ import net.runelite.client.plugins.microbot.util.antiban.Rs2Antiban;
 import net.runelite.client.plugins.microbot.util.antiban.Rs2AntibanSettings;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.depositbox.Rs2DepositBox;
-import net.runelite.client.plugins.microbot.util.gameobject.Rs2GameObject;
+import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.keyboard.Rs2Keyboard;
 import net.runelite.client.plugins.microbot.util.math.Rs2Random;
@@ -313,7 +313,7 @@ public class AutoMiningScript extends KspBreakAwareScript {
                         GameObject rock = findNextRock(config);
 
                         if (rock != null) {
-                            if (Rs2GameObject.interact(rock, "Mine")) {
+                            if (new Rs2TileObjectModel(rock).click("Mine")) {
                                 trackCurrentRock(rock);
                             }
                         }
@@ -600,7 +600,7 @@ public class AutoMiningScript extends KspBreakAwareScript {
             }
 
             GameObject nextRock = findNextRock(config);
-            if (nextRock != null && Rs2GameObject.interact(nextRock, "Mine")) {
+            if (nextRock != null && new Rs2TileObjectModel(nextRock).click("Mine")) {
                 trackCurrentRock(nextRock);
             }
 
@@ -693,7 +693,7 @@ public class AutoMiningScript extends KspBreakAwareScript {
 
         // Scan around the player, then constrain results to the managed mine.
         // This avoids a stale/unloaded anchor conversion preventing discovery.
-        List<GameObject> idMatches = Rs2GameObject.getGameObjects(
+        List<GameObject> idMatches = findSceneGameObjects(
                 object -> object != null
                         && object.getWorldLocation() != null
                         && activeIds.contains(object.getId())
@@ -736,7 +736,7 @@ public class AutoMiningScript extends KspBreakAwareScript {
             WorldPoint playerLocation,
             WorldPoint miningAnchor,
             int searchRadius) {
-        List<GameObject> sceneObjects = Rs2GameObject.getGameObjects(
+        List<GameObject> sceneObjects = findSceneGameObjects(
                 object -> object != null
                         && object.getWorldLocation() != null
                         && object.getWorldLocation().getPlane() == miningAnchor.getPlane()
@@ -1341,5 +1341,18 @@ public class AutoMiningScript extends KspBreakAwareScript {
 
     public String getCurrentOreDisplay() {
         return currentOreDisplay;
+    }
+
+    private List<GameObject> findSceneGameObjects(java.util.function.Predicate<GameObject> filter,
+            WorldPoint anchor, int radius) {
+        return Microbot.getRs2TileObjectCache().getStream()
+                .map(Rs2TileObjectModel::getTileObject)
+                .filter(GameObject.class::isInstance)
+                .map(GameObject.class::cast)
+                .filter(o -> o.getWorldLocation() != null && anchor != null
+                        && o.getWorldLocation().getPlane() == anchor.getPlane()
+                        && o.getWorldLocation().distanceTo(anchor) <= radius)
+                .filter(filter)
+                .collect(java.util.stream.Collectors.toList());
     }
 }

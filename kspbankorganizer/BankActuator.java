@@ -17,7 +17,6 @@ import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.util.Global;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.camera.Rs2Camera;
-import net.runelite.client.plugins.microbot.util.gameobject.Rs2GameObject;
 import net.runelite.client.plugins.microbot.util.menu.NewMenuEntry;
 import net.runelite.client.plugins.microbot.util.misc.Rs2UiHelper;
 import net.runelite.client.plugins.microbot.util.npc.Rs2Npc;
@@ -65,7 +64,11 @@ final class BankActuator {
             log.info("Bank Organizer: interacting with nearby banker.");
             if(Global.sleepUntil(this::bankReady,5000))return true;
         }
-        GameObject booth=Rs2GameObject.get("Bank booth",true);
+        GameObject booth=Microbot.getRs2TileObjectCache().getStream()
+                .filter(o -> o.getTileObject() instanceof GameObject)
+                .filter(o -> "Bank booth".equalsIgnoreCase(o.getName()))
+                .min(java.util.Comparator.comparingInt(o -> o.getWorldLocation().distanceTo(net.runelite.client.plugins.microbot.util.player.Rs2Player.getWorldLocation())))
+                .map(o -> (GameObject) o.getTileObject()).orElse(null);
         if(booth!=null&&near(booth,INTERACT_DISTANCE)){
             log.info("Bank Organizer: interacting with nearby bank object id={} at {}.",booth.getId(),booth.getWorldLocation());
             if(Rs2Bank.openBank(booth)&&Global.sleepUntil(this::bankReady,5000))return true;
