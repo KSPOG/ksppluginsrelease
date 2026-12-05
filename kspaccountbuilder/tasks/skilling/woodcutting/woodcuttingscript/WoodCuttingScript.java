@@ -22,7 +22,7 @@ import net.runelite.client.plugins.microbot.kspaccountbuilder.KspTaskDebug;
 
 import net.runelite.client.plugins.microbot.kspaccountbuilder.ksputil.KspBankWidgetHelper;
 import net.runelite.client.plugins.microbot.kspaccountbuilder.ksputil.KspLiveScene;
-import net.runelite.client.plugins.microbot.util.gameobject.Rs2GameObject;
+import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.api.TileObject;
 import net.runelite.client.plugins.microbot.kspaccountbuilder.tasks.skilling.selling.buyscript.Buy;
 import net.runelite.client.plugins.microbot.kspaccountbuilder.tasks.skilling.woodcutting.equiplevels.AxeEquip;
@@ -392,7 +392,7 @@ public class WoodCuttingScript extends KspManagedScript {
                 && isNearTargetArea(live.getWorldLocation(), OUT_OF_AREA_TREE_FALLBACK_RADIUS))
         {
             lastObjectInteractionAtMs = now;
-            if (Rs2GameObject.interact(live, "Chop down"))
+            if (new Rs2TileObjectModel(live).click("Chop down"))
             {
                 pendingObjectInteractionAtMs = now;
                 Microbot.status = "Chopping " + type.getDisplayName() + " (live scene)";
