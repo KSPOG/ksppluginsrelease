@@ -27,7 +27,7 @@ import net.runelite.client.plugins.microbot.kspaccountbuilder.KspTaskDebug;
 
 import net.runelite.client.plugins.microbot.kspaccountbuilder.ksputil.KspBankWidgetHelper;
 import net.runelite.client.plugins.microbot.kspaccountbuilder.ksputil.KspLiveScene;
-import net.runelite.client.plugins.microbot.util.gameobject.Rs2GameObject;
+import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.kspaccountbuilder.tasks.skilling.mining.areas.Areas;
 import net.runelite.client.plugins.microbot.kspaccountbuilder.tasks.skilling.mining.equiplevels.PickaxeEquip;
 import net.runelite.client.plugins.microbot.kspaccountbuilder.tasks.skilling.mining.levelreqmining.MiningReq;
@@ -599,7 +599,7 @@ public class MiningScript extends KspManagedScript
             {
                 try
                 {
-                    clicked = Rs2GameObject.interact(box, "Deposit");
+                    clicked = new Rs2TileObjectModel(box).click("Deposit");
                 }
                 catch (RuntimeException exception)
                 {
@@ -723,7 +723,7 @@ public class MiningScript extends KspManagedScript
             if (!canStartMiningInTargetArea(now)) return;
             lastObjectInteractionAtMs = now;
             Microbot.status = "Mining " + type.getDisplayName() + " (live scene)";
-            boolean clicked = Rs2GameObject.interact(liveRock, "Mine");
+            boolean clicked = new Rs2TileObjectModel(liveRock).click("Mine");
             pendingObjectInteractionAtMs = clicked ? now : 0L;
             debug("Live rock interaction | type={} id={} pos={} dispatched={}",
                     type, liveRock.getId(), liveRock.getWorldLocation(), clicked);
