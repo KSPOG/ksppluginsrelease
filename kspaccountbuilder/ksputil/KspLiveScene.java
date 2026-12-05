@@ -6,7 +6,7 @@ import net.runelite.api.Tile;
 import net.runelite.api.TileObject;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.plugins.microbot.Microbot;
-import net.runelite.client.plugins.microbot.util.gameobject.Rs2GameObject;
+import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 
 /**
  * Reads currently loaded tiles directly, independently of the Microbot
@@ -837,7 +837,7 @@ public final class KspLiveScene
     {
         TileObject object = nearestTileObject(objectName, origin, maxDistance);
         if (object == null || !new net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel(object).hasAction(action)) return false;
-        try { return Rs2GameObject.interact(object, action); }
+        try { return new Rs2TileObjectModel(object).click(action); }
         catch (RuntimeException exception) { return false; }
     }
 
@@ -846,7 +846,7 @@ public final class KspLiveScene
     {
         TileObject object = nearestTileObject(new int[]{objectId}, origin, maxDistance);
         if (object == null) return false;
-        try { return Rs2GameObject.interact(object, action); }
+        try { return new Rs2TileObjectModel(object).click(action); }
         catch (RuntimeException exception) { return false; }
     }
 }
