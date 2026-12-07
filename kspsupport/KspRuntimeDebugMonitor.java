@@ -130,6 +130,7 @@ final class KspRuntimeDebugMonitor
         Map<String, List<String>> activeInstancesByClass = new HashMap<>();
         List<Heartbeat> heartbeats = new ArrayList<>();
         int activeCount = 0;
+        Set<String> activeNames = new HashSet<>();
         // Take one small shared client snapshot, never one per plugin.
         GameProgress gameProgress = null;
         boolean sampleStalls = now - lastStallSampleAt >= STALL_SAMPLE_MS;
@@ -141,13 +142,19 @@ final class KspRuntimeDebugMonitor
 
         for (Plugin plugin : loaded)
         {
+            if (plugin == null) continue;
+            boolean active = safeActive(plugin);
+            if (active)
+            {
+                activeCount++;
+                activeNames.add(descriptorName(plugin));
+            }
             if (plugin instanceof KspSupportPlugin || !isKspPlugin(plugin)) continue;
 
             String key = instanceKey(plugin);
             seen.add(key);
 
             boolean enabled = safeEnabled(plugin);
-            boolean active = safeActive(plugin);
             Snapshot old = previous.get(key);
             Snapshot current = active
                     ? snapshotActive(plugin, enabled)
@@ -157,7 +164,6 @@ final class KspRuntimeDebugMonitor
 
             if (active)
             {
-                activeCount++;
                 activeInstancesByClass.computeIfAbsent(plugin.getClass().getName(), k -> new ArrayList<>()).add(key);
             }
 
@@ -200,7 +206,7 @@ final class KspRuntimeDebugMonitor
             if (removed != null) info("unloaded | plugin=" + removed.pluginName);
         }
 
-        if (panel != null) panel.setActiveCount(activeCount);
+        if (panel != null) panel.setActivePlugins(activeNames, activeCount);
         stallObservations.keySet().removeIf(key -> !seen.contains(key));
         publishStall();
         checkDuplicateInstances(activeInstancesByClass);

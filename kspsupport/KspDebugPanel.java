@@ -27,6 +27,7 @@ final class KspDebugPanel extends PluginPanel
 
     private final Deque<Entry> entries = new ArrayDeque<>();
     private final Set<String> plugins = new LinkedHashSet<>();
+    private final Set<String> activePlugins = new LinkedHashSet<>();
     private final JLabel active = value("0"), events = value("0"), issues = value("0");
     private final JLabel currentPlugin = value("-"), currentState = value("-");
     private final JTextArea recent = textArea();
@@ -204,9 +205,22 @@ final class KspDebugPanel extends PluginPanel
         }.execute();
     }
 
-    void setActiveCount(int count)
+    void setActivePlugins(Collection<String> names, int count)
     {
-        SwingUtilities.invokeLater(() -> active.setText(Integer.toString(Math.max(0, count))));
+        Set<String> snapshot = new LinkedHashSet<>();
+        for (String name : names)
+        {
+            String normalized = plain(name);
+            if (!normalized.isEmpty()) snapshot.add(normalized);
+        }
+        SwingUtilities.invokeLater(() ->
+        {
+            active.setText(Integer.toString(Math.max(0, count)));
+            if (activePlugins.equals(snapshot)) return;
+            activePlugins.clear();
+            activePlugins.addAll(snapshot);
+            refreshPlugins();
+        });
     }
 
     void disposeConsole()
@@ -385,9 +399,16 @@ final class KspDebugPanel extends PluginPanel
         {
             pluginFilter.removeAllItems();
             pluginFilter.addItem("ALL PLUGINS");
-            for (String plugin : plugins) pluginFilter.addItem(plugin);
-            pluginFilter.setSelectedItem(selected);
-            if (pluginFilter.getSelectedIndex() < 0) pluginFilter.setSelectedIndex(0);
+            List<String> names = new ArrayList<>(activePlugins);
+            names.sort(String.CASE_INSENSITIVE_ORDER);
+            for (String plugin : names) pluginFilter.addItem(plugin);
+            List<String> historical = new ArrayList<>(plugins);
+            historical.removeAll(activePlugins);
+            historical.sort(String.CASE_INSENSITIVE_ORDER);
+            for (String plugin : historical) pluginFilter.addItem(plugin);
+            if (activePlugins.contains(selected) || plugins.contains(selected))
+                pluginFilter.setSelectedItem(selected);
+            else pluginFilter.setSelectedIndex(0);
         }
         finally
         {
@@ -398,6 +419,8 @@ final class KspDebugPanel extends PluginPanel
     private void clear()
     {
         entries.clear();
+        plugins.clear();
+        refreshPlugins();
         issueCount = unseen = 0;
         latest = null;
         events.setText("0");
