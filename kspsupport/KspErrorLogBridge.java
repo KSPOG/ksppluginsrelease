@@ -12,9 +12,8 @@ import net.runelite.client.plugins.PluginManager;
 import org.slf4j.LoggerFactory;
 
 import java.util.Collection;
-import java.util.Locale;
 
-/** Bridges real Logback WARN/ERROR events into the KSP debug console. */
+/** Bridges attributed Logback INFO/WARN/ERROR events into the KSP debug console. */
 final class KspErrorLogBridge extends AppenderBase<ILoggingEvent>
 {
     private static final String INTERNAL_LOGGER = "KSP.RuntimeDebug";
@@ -54,10 +53,10 @@ final class KspErrorLogBridge extends AppenderBase<ILoggingEvent>
         {
             if (panel == null || e == null || INTERNAL_LOGGER.equals(e.getLoggerName())) return;
             Level level = e.getLevel();
-            if (!Level.ERROR.equals(level) && !Level.WARN.equals(level)) return;
+            if (!Level.ERROR.equals(level) && !Level.WARN.equals(level) && !Level.INFO.equals(level)) return;
 
             String plugin = matchPlugin(e);
-            if (Level.WARN.equals(level) && plugin == null) return;
+            if (!Level.ERROR.equals(level) && plugin == null) return;
             if (plugin == null) plugin = "Client";
 
             StringBuilder msg = new StringBuilder("log | plugin=").append(plugin)
@@ -86,29 +85,33 @@ final class KspErrorLogBridge extends AppenderBase<ILoggingEvent>
         IThrowableProxy proxy = event.getThrowableProxy();
         String stack = proxy == null ? "" : ThrowableProxyUtil.asString(proxy);
 
+        Plugin best = null;
+        int bestScore = -1;
         for (Plugin p : plugins)
         {
-            if (p == null || p instanceof KspSupportPlugin || !isKsp(p)) continue;
+            if (p == null || p instanceof KspSupportPlugin) continue;
             String cls = p.getClass().getName();
             int dot = cls.lastIndexOf('.');
-            String pkg = dot > 0 ? cls.substring(0, dot) : cls;
-            if (logger.startsWith(pkg) || stack.contains(cls) || stack.contains(pkg + ".")) return name(p);
+            if (dot < 0) continue;
+            String pkg = cls.substring(0, dot);
+            // Prefer exact logger ownership over package and exception-stack matches.
+            int score = logger.equals(cls) || logger.startsWith(cls + "$") ? 100000 + cls.length()
+                    : logger.startsWith(pkg + ".") ? 10000 + pkg.length()
+                    : stack.contains(cls) ? 1000 + cls.length()
+                    : stack.contains(pkg + ".") ? pkg.length() : -1;
+            // Do not attribute generic client-wide package logs to an arbitrary plugin.
+            if (score >= 0 && (logger.equals(cls) || logger.startsWith(cls + "$")
+                    || stack.contains(cls) || (!pkg.equals("net.runelite.client.plugins")
+                    && !pkg.equals("net.runelite.client.plugins.microbot"))))
+            {
+                if (score > bestScore)
+                {
+                    best = p;
+                    bestScore = score;
+                }
+            }
         }
-        return null;
-    }
-
-    private static boolean isKsp(Plugin p)
-    {
-        ClassLoader cl = p.getClass().getClassLoader();
-        if (cl != null)
-        {
-            String n = cl.getClass().getSimpleName();
-            if (n.contains("MemoryPluginClassLoader") || n.contains("PluginJarClassLoader")) return true;
-        }
-        PluginDescriptor d = p.getClass().getAnnotation(PluginDescriptor.class);
-        if (d == null) return false;
-        for (String a : d.authors()) if (a != null && a.toLowerCase(Locale.ROOT).contains("ksp")) return true;
-        return d.name() != null && d.name().toLowerCase(Locale.ROOT).contains("ksp");
+        return best == null ? null : name(best);
     }
 
     private static String name(Plugin p)
