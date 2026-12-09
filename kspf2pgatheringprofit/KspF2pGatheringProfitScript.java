@@ -1191,6 +1191,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     }
 
     public String getGeStatus() { return geController.status(); }
+    public long getGeQueuedValue() { return geController.queuedSaleValue(); }
     public long getGeSpent() { return geController.spent(); }
     public long getGeReceived() { return geController.received(); }
 
