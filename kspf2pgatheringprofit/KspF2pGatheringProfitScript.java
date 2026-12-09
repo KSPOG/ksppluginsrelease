@@ -213,7 +213,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
 
             if (Rs2Inventory.isFull())
             {
-                if (config.bankWhenFull()) bank();
+                if (config.bankWhenFull() || config.geAutoTrade() && config.geAutoSell()) bank();
                 else Rs2Inventory.dropAll(item -> item != null && isMethodProduct(item.getName()));
                 return;
             }
