@@ -25,7 +25,7 @@ public class KSPTradeReceiverPlugin extends Plugin
 {
     private final KspBreakService breaks = new KspBreakService();
 
-    public static final String VERSION = "0.2.7";
+    public static final String VERSION = "0.2.8";
 
     @Inject private KSPTradeReceiverConfig config;
     @Inject private KSPTradeReceiverScript script;
@@ -51,11 +51,25 @@ public class KSPTradeReceiverPlugin extends Plugin
     @Override
     protected void shutDown()
     {
+        // Unloading an inactive plugin is valid. Cleanup must not stop at the
+        // first failure or leave an active script / break timer behind.
         try
         {
-            muleCoordinator.shutdown();
-            script.shutdown();
-            overlayManager.remove(overlay);
+            try
+            {
+                muleCoordinator.shutdown();
+            }
+            finally
+            {
+                try
+                {
+                    script.shutdown();
+                }
+                finally
+                {
+                    overlayManager.remove(overlay);
+                }
+            }
         }
         finally
         {
