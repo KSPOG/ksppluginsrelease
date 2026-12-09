@@ -5,7 +5,6 @@ import java.util.Map;
 import net.runelite.api.Skill;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.plugins.microbot.Microbot;
-import net.runelite.client.plugins.microbot.kspbank.KspVerifiedBank;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.util.grandexchange.Rs2GrandExchange;
@@ -233,7 +232,7 @@ final class KspF2pProcessingController
                 LOG.info("KSP F2P processing opening bank | recipe={} firstInv={} secondInv={} outputInv={}",
                         recipe.name(), remaining,
                         recipe.secondId == 0 ? 0 : Rs2Inventory.itemQuantity(recipe.secondId), produced);
-                KspVerifiedBank.walkToBankAndOpenBank();
+                KspF2pProfitBank.open();
                 nextActionAt = System.currentTimeMillis() + ACTION_GAP_MS;
                 return;
             }

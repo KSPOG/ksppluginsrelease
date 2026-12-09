@@ -8,7 +8,6 @@ import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.kspsupport.KspBreakAwareScript;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
-import net.runelite.client.plugins.microbot.kspbank.KspVerifiedBank;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.depositbox.DepositBoxLocation;
 import net.runelite.client.plugins.microbot.util.depositbox.Rs2DepositBox;
@@ -107,6 +106,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         magicStartXp = skillXp(Skill.MAGIC);
         hitpointsStartXp = skillXp(Skill.HITPOINTS);
         prayerStartXp = skillXp(Skill.PRAYER);
+        KspF2pProfitBank.reset();
         combatController.start(config);
         processingController.start();
         effectiveMode = config.skillMode() == KspF2pGatheringProfitConfig.SkillMode.AUTO ? null : config.skillMode();
@@ -256,7 +256,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         // while walking or while the previous attempt is in flight.
         status = "Auditing bank inputs for profitable processing";
         if (!Rs2Player.isMoving() && Rs2Walker.getCurrentTarget() == null)
-            KspVerifiedBank.walkToBankAndOpenBank();
+            KspF2pProfitBank.open();
         return false;
     }
 
@@ -530,7 +530,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     private boolean prepareMethodLoadoutAtBank()
     {
         status = "Banking for " + method.name() + " inputs";
-        if (!KspVerifiedBank.walkToBankAndOpenBank())
+        if (!KspF2pProfitBank.open())
         {
             recover("Bank/loadout");
             return false;
@@ -855,7 +855,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     private void bank()
     {
         status = "Banking gathered resources";
-        if (!KspVerifiedBank.walkToBankAndOpenBank())
+        if (!KspF2pProfitBank.open())
         {
             recover("Bank");
             return;
