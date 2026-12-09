@@ -43,6 +43,8 @@ final class KspF2pProfitGe
     private long collectionPendingAt;
     private int collectionPendingItemId;
     private GrandExchangeSlots collectionSlot;
+    private boolean collectionWasBuy;
+    private int collectionBankBefore, collectionQuantity;
     private volatile String status = "GE idle";
     private volatile long spent, received;
 
@@ -55,6 +57,8 @@ final class KspF2pProfitGe
         collectionPendingAt = 0L;
         collectionPendingItemId = 0;
         collectionSlot = null;
+        collectionWasBuy = false;
+        collectionBankBefore = collectionQuantity = 0;
         status = "GE idle";
     }
 
@@ -65,6 +69,8 @@ final class KspF2pProfitGe
         collectionPendingAt = 0L;
         collectionPendingItemId = 0;
         collectionSlot = null;
+        collectionWasBuy = false;
+        collectionBankBefore = collectionQuantity = 0;
         status = "GE stopped";
     }
 
@@ -175,9 +181,34 @@ final class KspF2pProfitGe
                 else status = "Waiting for GE collect acknowledgement";
                 return true;
             }
+            if (collectionWasBuy)
+            {
+                // A cleared offer slot is NOT proof bought inputs reached the
+                // bank. Open the nearest F2P bank to refresh its snapshot.
+                if (!Rs2Bank.isOpen())
+                {
+                    status = "Verifying bought inputs at nearest bank";
+                    KspF2pProfitBank.open();
+                    return true;
+                }
+                long present = (long) bankCount(collectionPendingItemId)
+                        + Rs2Inventory.itemQuantity(collectionPendingItemId);
+                if (present < (long) collectionBankBefore + collectionQuantity)
+                {
+                    if (since >= 25_000L)
+                    {
+                        status = "GE buy collected but bank stock unconfirmed; manual review";
+                        hold = true;
+                    }
+                    else status = "Waiting for purchased items in bank";
+                    return true;
+                }
+            }
             collectionPendingAt = 0L;
             collectionPendingItemId = 0;
             collectionSlot = null;
+            collectionWasBuy = false;
+            collectionBankBefore = collectionQuantity = 0;
         }
         if (pending != null) return monitorPending();
         if (preparing != null) return prepare(config);
@@ -332,6 +363,7 @@ final class KspF2pProfitGe
                 .build();
         trade.slot = slot;
         trade.startedAt = now;
+        trade.bankBefore = bankCount(trade.itemId) + Rs2Inventory.itemQuantity(trade.itemId);
         status = "GE placing " + trade.action + " " + trade.quantity + " x " + trade.name;
         boolean placed = Rs2GrandExchange.processOffer(request);
         // Even when processOffer reports failure, the offer may have been
@@ -446,6 +478,9 @@ final class KspF2pProfitGe
                     trade.action, trade.itemId, trade.quantity, trade.price);
             pending = null;
             collectionPendingItemId = trade.itemId;
+            collectionWasBuy = trade.action == GrandExchangeAction.BUY;
+            collectionBankBefore = trade.bankBefore;
+            collectionQuantity = trade.quantity;
             collectionSlot = trade.slot;
             collectionPendingAt = System.currentTimeMillis();
             nextActionAt = now + INTERACT_DELAY_MS;
@@ -482,6 +517,7 @@ final class KspF2pProfitGe
         final int price;
         GrandExchangeSlots slot;
         long startedAt;
+        int bankBefore;
         Trade(GrandExchangeAction action, int itemId, String name, int quantity, int price)
         {
             this.action = action;
