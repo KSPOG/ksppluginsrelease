@@ -27,9 +27,12 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public class KspF2pGatheringProfitScript extends KspBreakAwareScript
 {
+    private static final Logger LOG = LoggerFactory.getLogger(KspF2pGatheringProfitScript.class);
     public enum EscapeState { SAFE, THREAT, RETREATING, HOPPING, COOLDOWN }
 
     private static final WorldPoint PORT_SARIM_DOCK = new WorldPoint(3029, 3217, 0);
@@ -296,7 +299,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         if (winner != null && isProcessingSkill(winner)) processingController.choose(processing);
         if (winner != effectiveMode)
         {
-            log.info("KSP F2P AUTO method selected | skill={} method={} projectedGpHour={} objective={}",
+            LOG.info("KSP F2P AUTO method selected | skill={} method={} projectedGpHour={} objective={}",
                     winner, chosen, comparableGp, config.objective());
         }
         effectiveMode = winner;
@@ -1050,26 +1053,65 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
 
     public boolean isCombatMode()
     {
-        return config != null && config.skillMode() == KspF2pGatheringProfitConfig.SkillMode.COMBAT;
+        return effectiveMode == KspF2pGatheringProfitConfig.SkillMode.COMBAT;
     }
 
-    public String getStatus() { return isCombatMode() ? combatController.status() : status; }
+    public boolean isProcessingMode() { return isProcessingSkill(effectiveMode); }
+    public String getActiveSkill() { return effectiveMode == null ? "Selecting" : effectiveMode.name(); }
+    public String getStatus()
+    {
+        return isCombatMode() ? combatController.status()
+                : isProcessingMode() ? processingController.status() : status;
+    }
     public GatheringMethod getMethod() { return method; }
-    public String getMethodName() { return isCombatMode() ? combatController.methodName() : method == null ? "-" : method.name(); }
-    public String getLocation() { return isCombatMode() ? combatController.location() : location == null ? "-" : location.getX() + "," + location.getY(); }
+    public String getMethodName()
+    {
+        return isCombatMode() ? combatController.methodName()
+                : isProcessingMode() ? processingController.method() == null ? "-"
+                        : processingController.method().name()
+                : method == null ? "-" : method.name();
+    }
+    public String getLocation()
+    {
+        return isCombatMode() ? combatController.location()
+                : isProcessingMode() ? "Bank / furnace"
+                : location == null ? "-" : location.getX() + "," + location.getY();
+    }
     public String getGearHint() { return isCombatMode() ? combatController.gearHint() : "-"; }
     public EscapeState getEscape() { return escape; }
-    public int getGpHour() { return isCombatMode() ? combatController.guideGpHour() : gpHour; }
-    public int getRealGpHour() { return isCombatMode() ? combatController.measuredLootGpHour() : realGpHour; }
-    public long getCombatLootGp() { return combatController.grossLootGp(); }
-    public int getXpHour() { return isCombatMode() ? 0 : xpHour; }
+    public int getGpHour()
+    {
+        return isCombatMode() ? combatController.guideGpHour()
+                : isProcessingMode() ? processingController.estimatedGpHour() : gpHour;
+    }
+    public int getRealGpHour()
+    {
+        return isCombatMode() ? combatController.measuredLootGpHour() : isProcessingMode()
+                ? 0 : realGpHour;
+    }
+    public long getCombatLootGp()
+    {
+        return isProcessingMode() ? processingController.grossOutputValue() : combatController.grossLootGp();
+    }
+    public long getProcessingMargin() { return processingController.realizedMargin(); }
+    public int getXpHour() { return isCombatMode() || isProcessingMode() ? 0 : xpHour; }
     public int getFailures() { return isCombatMode() ? combatController.failures() : failures; }
     public int getHops() { return hops; }
-    public int getGathered() { return isCombatMode() ? combatController.lootedItems() : gathered; }
+    public int getGathered()
+    {
+        return isCombatMode() ? combatController.lootedItems()
+                : isProcessingMode() ? processingController.itemsMade() : gathered;
+    }
 
     public int getXpGained()
     {
         if (isCombatMode()) return combatXpGained();
+        if (isProcessingMode())
+        {
+            return Math.max(0, skillXp(Skill.COOKING) - cookingStartXp)
+                    + Math.max(0, skillXp(Skill.CRAFTING) - craftingStartXp)
+                    + Math.max(0, skillXp(Skill.SMITHING) - smithingStartXp);
+        }
         return Math.max(0, skillXp(Skill.MINING) - miningStartXp)
                 + Math.max(0, skillXp(Skill.WOODCUTTING) - woodcuttingStartXp)
                 + Math.max(0, skillXp(Skill.FISHING) - fishingStartXp);
@@ -1118,6 +1160,8 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     public void shutdown()
     {
         combatController.reset();
+        processingController.reset();
+        effectiveMode = null;
         method = null;
         preparedMethod = null;
         location = null;
