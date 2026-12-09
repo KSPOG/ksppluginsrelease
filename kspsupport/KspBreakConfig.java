@@ -9,8 +9,8 @@ public interface KspBreakConfig extends Config
 {
     String SECTION = "breakHandler";
 
-    @ConfigItem(keyName = "doBreaks", name = "Do Breaks", description = "Perform randomized logout breaks", position = 0, section = SECTION)
-    default boolean doBreaks() { return true; }
+    @ConfigItem(keyName = "doBreaks", name = "Do Breaks", description = "Opt in to randomized logout breaks. Disabled means this plugin never schedules a break.", position = 0, section = SECTION)
+    default boolean doBreaks() { return false; }
 
     @Range(min = 5, max = 300)
     @ConfigItem(keyName = "breakAfterMinMinutes", name = "Break After Min (min)", description = "Minimum minutes of runtime before a break", position = 1, section = SECTION)
