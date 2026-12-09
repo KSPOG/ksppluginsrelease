@@ -13,7 +13,7 @@ import java.time.Instant;
 
 @PluginDescriptor(
         name = PluginConstants.KSP + "F2P Gathering Profit",
-        description = "F2P profit optimizer for gathering and level-aware combat loot farming.",
+        description = "F2P profit optimizer: automatic gathering, combat, Cooking, Crafting and Smithing.",
         tags = {"ksp", "f2p", "skiller", "profit", "mining", "woodcutting", "fishing", "combat"},
         authors = {"KSP"},
         version = KspF2pGatheringProfitPlugin.VERSION,
@@ -25,7 +25,7 @@ public class KspF2pGatheringProfitPlugin extends Plugin
 {
     private final KspBreakService breaks = new KspBreakService();
 
-    public static final String VERSION = "0.0.8";
+    public static final String VERSION = "0.0.9";
 
     @Inject private KspF2pGatheringProfitConfig config;
     @Inject private KspF2pGatheringProfitScript script;
