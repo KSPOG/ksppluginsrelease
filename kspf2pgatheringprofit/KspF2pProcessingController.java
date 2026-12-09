@@ -33,6 +33,8 @@ final class KspF2pProcessingController
     private int unsoldProduced;
     private long productionClickAt, lastConfirmedProductionAt;
     private boolean productionStarted, awaitingProductionWidget;
+    private long bankActionAt;
+    private int bankActionItemId, bankActionQuantityBefore, bankActionFailures;
     private int pendingOutputBeforeDeposit, pendingOutputDepositId;
     private String pendingOutputDepositName;
     private long priceCacheAt, nextActionAt, lastProgressAt, lastPickAt;
@@ -50,6 +52,8 @@ final class KspF2pProcessingController
         unsoldProduced = 0;
         productionClickAt = lastConfirmedProductionAt = 0L;
         productionStarted = awaitingProductionWidget = false;
+        bankActionAt = 0L;
+        bankActionItemId = bankActionQuantityBefore = bankActionFailures = 0;
         pendingOutputBeforeDeposit = pendingOutputDepositId = 0;
         pendingOutputDepositName = null;
         method = null;
@@ -206,6 +210,31 @@ final class KspF2pProcessingController
 
         long now = System.currentTimeMillis();
         confirmDepositedOutputs();
+        long observationAt = System.currentTimeMillis();
+        if (bankActionAt > 0L)
+        {
+            int current = Rs2Inventory.itemQuantity(bankActionItemId);
+            if (current != bankActionQuantityBefore)
+            {
+                bankActionAt = 0L;
+                bankActionFailures = 0;
+            }
+            else if (observationAt - bankActionAt < 4_000L)
+            {
+                status = "Waiting for bank inventory acknowledgement";
+                return;
+            }
+            else
+            {
+                bankActionAt = 0L;
+                bankActionFailures++;
+                if (bankActionFailures >= 3)
+                {
+                    status = "Bank action unconfirmed 3 times; manual review";
+                    return;
+                }
+            }
+        }
         int produced = Rs2Inventory.itemQuantity(recipe.outputId);
         int remaining = Rs2Inventory.itemQuantity(recipe.firstId);
         if (lastProgressAt > 0L && (produced > lastOutputCount || remaining < lastInputCount))
@@ -280,6 +309,7 @@ final class KspF2pProcessingController
                     pendingOutputBeforeDeposit = produced;
                     pendingOutputDepositName = recipe.outputName;
                 }
+                trackBankAction(produced > 0 ? recipe.outputId : recipe.firstId);
                 Rs2Bank.depositAll();
                 nextActionAt = now + ACTION_GAP_MS;
                 return;
@@ -301,6 +331,7 @@ final class KspF2pProcessingController
             if (recipe.toolId > 0 && !Rs2Inventory.hasItem(recipe.toolId))
             {
                 status = "Withdrawing " + recipe.toolName;
+                trackBankAction(recipe.toolId);
                 Rs2Bank.withdrawOne(recipe.toolId);
                 nextActionAt = now + ACTION_GAP_MS;
                 return;
@@ -311,6 +342,7 @@ final class KspF2pProcessingController
             {
                 int count = recipe.secondId == 0 ? 26 : 12;
                 status = "Withdrawing input for " + recipe.outputName;
+                trackBankAction(recipe.firstId);
                 Rs2Bank.withdrawX(recipe.firstId, count * recipe.firstAmount);
                 nextActionAt = now + ACTION_GAP_MS;
                 return;
@@ -319,6 +351,7 @@ final class KspF2pProcessingController
                     && Rs2Inventory.itemQuantity(recipe.secondId) < recipe.secondAmount)
             {
                 status = "Withdrawing second input";
+                trackBankAction(recipe.secondId);
                 Rs2Bank.withdrawX(recipe.secondId,
                         Math.min(27 - Rs2Inventory.count(), 12 * recipe.secondAmount));
                 nextActionAt = now + ACTION_GAP_MS;
@@ -434,6 +467,13 @@ final class KspF2pProcessingController
         }
         if (lastProgressAt == 0L) lastProgressAt = now;
         nextActionAt = now + ACTION_GAP_MS;
+    }
+
+    private void trackBankAction(int itemId)
+    {
+        bankActionItemId = itemId;
+        bankActionQuantityBefore = Rs2Inventory.itemQuantity(itemId);
+        bankActionAt = System.currentTimeMillis();
     }
 
     private void confirmDepositedOutputs()
