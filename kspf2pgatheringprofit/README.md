@@ -1,4 +1,4 @@
-# KSP F2P Gathering Profit v0.0.9
+# KSP F2P Gathering Profit v0.0.10
 
 Profit-oriented F2P gathering, combat, Cooking, Crafting and Smithing for `KSPOG/ksppluginsrelease`.
 
@@ -170,6 +170,16 @@ ferries remain in their original modes.
 - [F2P melee training / recommended equipment](https://oldschool.runescape.wiki/w/Free-to-play_Melee_training)
 - [F2P Ranged training](https://oldschool.runescape.wiki/w/Free-to-play_Ranged_training)
 - [Corsair Cove Dungeon access](https://oldschool.runescape.wiki/w/Corsair_Cove_Dungeon)
+
+## v0.0.10 Source Loader compatibility
+
+- Uses RuneLite's standard `net.runelite.api.ObjectID` constants for
+  copper/tin rock identification. The `gameval.ObjectID` variants were
+  missing in the loader's compilation environment.
+- Uses the Microbot tile-object cache and `Rs2TileObjectModel.click("Smelt")`
+  for furnace interaction, avoiding a direct dependency on the unavailable
+  `util.gameobject.Rs2GameObject` package.
+- No changes to method selection, pricing or existing recipes.
 
 ## Build
 
