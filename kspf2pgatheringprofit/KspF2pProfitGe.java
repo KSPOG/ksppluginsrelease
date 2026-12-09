@@ -1,0 +1,452 @@
+package net.runelite.client.plugins.microbot.kspf2pgatheringprofit;
+
+import java.util.ArrayDeque;
+import java.util.Deque;
+import net.runelite.api.GrandExchangeOffer;
+import net.runelite.api.GrandExchangeOfferState;
+import net.runelite.api.coords.WorldPoint;
+import net.runelite.client.plugins.microbot.Microbot;
+import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
+import net.runelite.client.plugins.microbot.util.grandexchange.GrandExchangeAction;
+import net.runelite.client.plugins.microbot.util.grandexchange.GrandExchangeRequest;
+import net.runelite.client.plugins.microbot.util.grandexchange.GrandExchangeSlots;
+import net.runelite.client.plugins.microbot.util.grandexchange.Rs2GrandExchange;
+import net.runelite.client.plugins.microbot.util.grandexchange.models.WikiPrice;
+import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
+import net.runelite.client.plugins.microbot.util.player.Rs2Player;
+import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Single-slot, fail-closed GE controller for KSP F2P profit.
+ *
+ * Only buys an input required by the selected processing recipe, and only
+ * sells output quantities explicitly recorded by this running script.
+ * Never modifies, cancels, collects, or uses another script's GE offer.
+ * An unconfirmed placement is deliberately halted instead of duplicated.
+ */
+final class KspF2pProfitGe
+{
+    private static final Logger LOG = LoggerFactory.getLogger(KspF2pProfitGe.class);
+    private static final WorldPoint EXCHANGE = new WorldPoint(3166, 3485, 0);
+    private static final long INTERACT_DELAY_MS = 2_500L;
+    private static final long OFFER_TIMEOUT_MS = 10L * 60L * 1000L;
+    private static final int F2P_SLOTS = 3;
+    private static final int COINS = 995;
+
+    private final Deque<Sale> sales = new ArrayDeque<>();
+    private Trade pending;
+    private Trade preparing;
+    private long nextActionAt;
+    private boolean hold;
+    private volatile String status = "GE idle";
+    private volatile long spent, received;
+
+    void start()
+    {
+        sales.clear();
+        pending = preparing = null;
+        nextActionAt = spent = received = 0L;
+        hold = false;
+        status = "GE idle";
+    }
+
+    void reset()
+    {
+        sales.clear();
+        pending = preparing = null;
+        status = "GE stopped";
+    }
+
+    String status() { return status; }
+    boolean isBusy() { return pending != null || preparing != null || !sales.isEmpty() || hold; }
+    long spent() { return spent; }
+    long received() { return received; }
+
+    void recordSale(int itemId, String name, int quantity)
+    {
+        if (itemId <= 0 || name == null || name.isEmpty() || quantity <= 0) return;
+        // Never sell unsourced bank contents: amounts come from an observed
+        // gathering / combat loot deposit or a completed production batch.
+        for (Sale sale : sales)
+        {
+            if (sale.itemId == itemId)
+            {
+                sale.quantity += quantity;
+                return;
+            }
+        }
+        sales.addLast(new Sale(itemId, name, quantity));
+        LOG.info("KSP F2P GE sale queued | item={} qty={}", name, quantity);
+    }
+
+    private int quote(int itemId, boolean buying)
+    {
+        if (itemId <= 0) return 0;
+        WikiPrice market = Rs2GrandExchange.getRealTimePrices(itemId);
+        if (market == null) return 0;
+        // Wiki 'high' is the instant-buy side; 'low' is instant-sell.
+        int price = buying ? market.buyPrice : market.sellPrice;
+        return Math.max(0, price);
+    }
+
+    int bankCount(int id)
+    {
+        if (id <= 0) return 0;
+        if (!Rs2Bank.isOpen() && Rs2Bank.getBankLiveEpoch() <= 0) return 0;
+        try
+        {
+            return Rs2Bank.bankItems().stream()
+                    .filter(item -> item.getId() == id)
+                    .mapToInt(item -> item.getQuantity()).sum();
+        }
+        catch (RuntimeException ex)
+        {
+            return 0;
+        }
+    }
+
+    long availableCoins()
+    {
+        return (long) Rs2Inventory.itemQuantity(COINS) + bankCount(COINS);
+    }
+
+    private long recipeCost(ProcessingProfitMethod recipe, int batches)
+    {
+        int first = quote(recipe.firstId, true);
+        int second = recipe.secondId == 0 ? 0 : quote(recipe.secondId, true);
+        if (first <= 0 || recipe.secondId != 0 && second <= 0) return Long.MAX_VALUE;
+        long cost = batches * ((long) recipe.firstAmount * first + (long) recipe.secondAmount * second);
+        if (recipe.toolId > 0 && Rs2Inventory.itemQuantity(recipe.toolId) + bankCount(recipe.toolId) == 0)
+        {
+            int toolPrice = quote(recipe.toolId, true);
+            if (toolPrice <= 0) return Long.MAX_VALUE;
+            cost += toolPrice;
+        }
+        return cost;
+    }
+
+    /**
+     * A positive-margin recipe may compete in AUTO even without bank stock
+     * only if its estimated input purchase is affordable within the budget.
+     */
+    boolean canFund(ProcessingProfitMethod recipe, KspF2pGatheringProfitConfig config)
+    {
+        if (!config.geAutoBuy() || recipe == null) return false;
+        int batches = Math.max(1, config.geBatchUnits());
+        long cost = recipeCost(recipe, batches);
+        return cost > 0 && cost <= config.geMaxSpendGp()
+                && cost + config.geCoinReserve() <= availableCoins();
+    }
+
+    /**
+     * Returns true while GE has exclusive control of this script's tick.
+     * With no pending trade and no sale, it leaves gameplay to the caller.
+     */
+    boolean tick(KspF2pGatheringProfitConfig config)
+    {
+        if (!config.geAutoTrade()) return false;
+        if (hold)
+        {
+            status = "GE action paused: manual review required";
+            return true;
+        }
+
+        if (pending != null) return monitorPending();
+        if (preparing != null) return prepare(config);
+
+        if (config.geAutoSell() && !sales.isEmpty())
+        {
+            Sale sale = sales.peekFirst();
+            int price = quote(sale.itemId, false);
+            if (price <= 0)
+            {
+                status = "No reliable GE sell price for " + sale.name;
+                return true; // do not sell at an invented price
+            }
+            preparing = new Trade(GrandExchangeAction.SELL, sale.itemId, sale.name, sale.quantity, price);
+            return prepare(config);
+        }
+        return false;
+    }
+
+    /**
+     * Called before production. When the selected recipe has enough inputs
+     * the caller can continue; otherwise GE buys one missing input at a time.
+     */
+    boolean ensureRecipe(ProcessingProfitMethod recipe, KspF2pGatheringProfitConfig config)
+    {
+        if (!config.geAutoTrade() || !config.geAutoBuy() || recipe == null) return false;
+        if (isBusy()) return true;
+        if (Rs2Inventory.itemQuantity(recipe.firstId) + bankCount(recipe.firstId) >= recipe.firstAmount
+                && (recipe.secondId == 0
+                    || Rs2Inventory.itemQuantity(recipe.secondId) + bankCount(recipe.secondId) >= recipe.secondAmount)
+                && (recipe.toolId == 0
+                    || Rs2Inventory.itemQuantity(recipe.toolId) + bankCount(recipe.toolId) > 0))
+            return false;
+
+        if (!canFund(recipe, config))
+        {
+            status = "GE buying blocked: budget, coins or missing price";
+            return true;
+        }
+
+        int batch = Math.max(1, config.geBatchUnits());
+        int[] ids = {recipe.toolId, recipe.firstId, recipe.secondId};
+        int[] required = {1, batch * recipe.firstAmount, batch * recipe.secondAmount};
+        for (int i = 0; i < ids.length; i++)
+        {
+            int id = ids[i];
+            if (id <= 0) continue;
+            int missing = required[i] - Rs2Inventory.itemQuantity(id) - bankCount(id);
+            if (missing <= 0) continue;
+            int price = quote(id, true);
+            if (price <= 0) { status = "GE buy price unavailable, item " + id; return true; }
+            long cost = (long) missing * price;
+            if (cost > config.geMaxSpendGp()
+                    || cost + config.geCoinReserve() > availableCoins())
+            {
+                status = "GE purchase exceeds limits for item " + id;
+                return true;
+            }
+            String name = Microbot.getRs2ItemManager().getItemName(id);
+            if (name == null || name.isEmpty())
+            {
+                status = "GE item name unresolved for ID " + id;
+                return true;
+            }
+            preparing = new Trade(GrandExchangeAction.BUY, id, name, missing, price);
+            LOG.info("KSP F2P GE input purchase planned | recipe={} item={} qty={} cost={}",
+                    recipe.name(), name, missing, cost);
+            return true;
+        }
+        return false;
+    }
+
+    private boolean prepare(KspF2pGatheringProfitConfig config)
+    {
+        if (preparing == null) return false;
+        long now = System.currentTimeMillis();
+        if (now < nextActionAt) return true;
+        Trade trade = preparing;
+
+        if (trade.action == GrandExchangeAction.SELL)
+        {
+            int carried = Rs2Inventory.itemQuantity(trade.itemId);
+            if (carried < trade.quantity)
+            {
+                if (!KspF2pProfitBank.open())
+                {
+                    status = "Banking to withdraw sale output " + trade.name;
+                    return true;
+                }
+                int inBank = bankCount(trade.itemId);
+                if (inBank <= 0)
+                {
+                    status = "Sale output not in bank: " + trade.name;
+                    hold = true; // fail closed; don't sell unrelated inventory
+                    return true;
+                }
+                int quantity = Math.min(trade.quantity - carried, inBank);
+                Rs2Bank.withdrawX(trade.itemId, quantity);
+                status = "Withdrawing " + trade.name + " for GE sale";
+                nextActionAt = now + INTERACT_DELAY_MS;
+                return true;
+            }
+        }
+        else
+        {
+            long needed = (long) trade.quantity * trade.price + config.geCoinReserve();
+            if (Rs2Inventory.itemQuantity(COINS) < needed)
+            {
+                if (!KspF2pProfitBank.open())
+                {
+                    status = "Banking for GE purchase coins";
+                    return true;
+                }
+                long missing = needed - Rs2Inventory.itemQuantity(COINS);
+                int request = (int) Math.min(Integer.MAX_VALUE, missing);
+                if (bankCount(COINS) < request)
+                {
+                    status = "Insufficient coins to fund GE purchase";
+                    hold = true;
+                    return true;
+                }
+                Rs2Bank.withdrawX(COINS, request);
+                status = "Withdrawing GE purchase coins";
+                nextActionAt = now + INTERACT_DELAY_MS;
+                return true;
+            }
+        }
+
+        if (!ensureExchange()) return true;
+        if (Rs2GrandExchange.isOfferScreenOpen())
+        {
+            Rs2GrandExchange.backToOverview();
+            nextActionAt = now + INTERACT_DELAY_MS;
+            return true;
+        }
+        GrandExchangeSlots slot = availableSlot();
+        if (slot == null)
+        {
+            status = "GE slots occupied: manual review (no overwrites)";
+            hold = true;
+            return true;
+        }
+        GrandExchangeRequest request = GrandExchangeRequest.builder()
+                .slot(slot)
+                .action(trade.action)
+                .itemName(trade.name)
+                .exact(true)
+                .quantity(trade.quantity)
+                .price(trade.price)
+                .closeAfterCompletion(false)
+                .build();
+        trade.slot = slot;
+        trade.startedAt = now;
+        status = "GE placing " + trade.action + " " + trade.quantity + " x " + trade.name;
+        boolean placed = Rs2GrandExchange.processOffer(request);
+        // Even when processOffer reports failure, the offer may have been
+        // accepted by the server before the UI acknowledgement was lost.
+        // Never issue a duplicate offer under uncertain state.
+        pending = trade;
+        preparing = null;
+        if (!placed)
+            LOG.warn("KSP F2P GE placement unconfirmed | action={} item={} slot={}",
+                    trade.action, trade.itemId, slot);
+        nextActionAt = System.currentTimeMillis() + INTERACT_DELAY_MS;
+        return true;
+    }
+
+    private boolean ensureExchange()
+    {
+        if (Rs2Bank.isOpen())
+        {
+            Rs2Bank.closeBank();
+            status = "Closing bank for GE";
+            return false;
+        }
+        if (Rs2GrandExchange.isOpen()) return true;
+        WorldPoint player = Rs2Player.getWorldLocation();
+        if (player == null) return false;
+        if (player.getPlane() != EXCHANGE.getPlane() || player.distanceTo2D(EXCHANGE) > 8)
+        {
+            status = "Walking to Grand Exchange";
+            if (!Rs2Player.isMoving() && Rs2Walker.getCurrentTarget() == null)
+                Rs2Walker.walkTo(EXCHANGE, 3);
+            return false;
+        }
+        status = "Opening Grand Exchange";
+        if (!Rs2Player.isMoving()) Rs2GrandExchange.openExchange();
+        return Rs2GrandExchange.isOpen();
+    }
+
+    private GrandExchangeSlots availableSlot()
+    {
+        return Microbot.getClientThread().runOnClientThreadOptional(() -> {
+            GrandExchangeOffer[] offers = Microbot.getClient().getGrandExchangeOffers();
+            if (offers == null) return null;
+            // Do not collect or overwrite offers from another plugin/run.
+            // One KSP offer at a time; block when pre-existing offers exist.
+            int max = Math.min(F2P_SLOTS, Math.min(offers.length, GrandExchangeSlots.values().length));
+            for (int i = 0; i < max; i++)
+            {
+                GrandExchangeOffer o = offers[i];
+                if (o != null && o.getState() != GrandExchangeOfferState.EMPTY) return null;
+            }
+            return max > 0 ? GrandExchangeSlots.values()[0] : null;
+        }).orElse(null);
+    }
+
+    private boolean monitorPending()
+    {
+        Trade trade = pending;
+        if (trade == null) return false;
+        long now = System.currentTimeMillis();
+        GrandExchangeOfferState state = Microbot.getClientThread().runOnClientThreadOptional(() -> {
+            GrandExchangeOffer[] offers = Microbot.getClient().getGrandExchangeOffers();
+            if (offers == null || trade.slot.ordinal() >= offers.length) return null;
+            GrandExchangeOffer o = offers[trade.slot.ordinal()];
+            return o != null && o.getItemId() == trade.itemId ? o.getState() : null;
+        }).orElse(null);
+
+        if (state == GrandExchangeOfferState.BUYING || state == GrandExchangeOfferState.SELLING)
+        {
+            if (now - trade.startedAt > OFFER_TIMEOUT_MS)
+            {
+                status = "GE offer still active after 10m: manual review";
+                hold = true;
+            }
+            else status = "Waiting for GE " + trade.action + ": " + trade.name;
+            return true;
+        }
+        if (state == GrandExchangeOfferState.BOUGHT || state == GrandExchangeOfferState.SOLD)
+        {
+            if (!ensureExchange()) return true;
+            if (now < nextActionAt) return true;
+            status = "Collecting completed " + trade.action + " to bank";
+            if (!Rs2GrandExchange.collectOffer(trade.slot, true))
+            {
+                nextActionAt = now + INTERACT_DELAY_MS;
+                return true;
+            }
+            if (trade.action == GrandExchangeAction.BUY)
+                spent += (long) trade.quantity * trade.price; // budgeted upper bound
+            else
+            {
+                received += (long) trade.quantity * trade.price; // guide estimate
+                Sale sale = sales.peekFirst();
+                if (sale != null && sale.itemId == trade.itemId)
+                {
+                    sale.quantity -= trade.quantity;
+                    if (sale.quantity <= 0) sales.removeFirst();
+                }
+            }
+            LOG.info("KSP F2P GE trade collected | action={} item={} qty={} price={}",
+                    trade.action, trade.itemId, trade.quantity, trade.price);
+            pending = null;
+            nextActionAt = now + INTERACT_DELAY_MS;
+            return true;
+        }
+        if (now - trade.startedAt > 8_000L)
+        {
+            status = "GE offer not confirmed: manual review, no duplicate";
+            hold = true;
+        }
+        else status = "Waiting for GE offer acknowledgement";
+        return true;
+    }
+
+    private static final class Sale
+    {
+        final int itemId;
+        final String name;
+        int quantity;
+        Sale(int itemId, String name, int quantity)
+        {
+            this.itemId = itemId;
+            this.name = name;
+            this.quantity = quantity;
+        }
+    }
+
+    private static final class Trade
+    {
+        final GrandExchangeAction action;
+        final int itemId;
+        final String name;
+        final int quantity;
+        final int price;
+        GrandExchangeSlots slot;
+        long startedAt;
+        Trade(GrandExchangeAction action, int itemId, String name, int quantity, int price)
+        {
+            this.action = action;
+            this.itemId = itemId;
+            this.name = name;
+            this.quantity = quantity;
+            this.price = price;
+        }
+    }
+}
