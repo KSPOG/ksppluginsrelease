@@ -1,4 +1,4 @@
-# KSP F2P Gathering Profit v0.0.12
+# KSP F2P Gathering Profit v0.0.13
 
 Profit-oriented F2P gathering, combat, Cooking, Crafting and Smithing for `KSPOG/ksppluginsrelease`.
 
@@ -207,6 +207,20 @@ ferries remain in their original modes.
 - The plugin only attempts Bank interactions upon reaching the selected
   bank; no distant or guild-only Bank interaction is attempted.
 - The destination is reset when banking completes or when the plugin starts.
+
+## v0.0.13 Cook's Guild bank interaction fix
+
+- The v0.0.12 F2P destination whitelist correctly selected the Grand
+  Exchange, but the **global** `KspVerifiedBank.openBank()` helper then
+  found an unrelated loaded bank object inside Cook's Guild.
+- The F2P-specific bank router now selects only a local `Bank booth`
+  or `Banker` within 12 tiles of its approved bank anchor **and**
+  within 9 tiles of the player. Entities outside either constraint
+  cannot receive a Bank click.
+- Bankers are now a fallback if no nearby reachable bank booth is found.
+- The plugin logs the exact selected booth ID/coordinates or Banker
+  coordinates before interaction, and logs missing targets without
+  redirecting the player to another guild or restricted destination.
 
 ## Build
 
