@@ -31,6 +31,7 @@ final class KspF2pProcessingController
     private final Map<Integer, Integer> priceCache = new HashMap<>();
     private long priceCacheAt, nextActionAt, lastProgressAt, lastPickAt;
     private int lastOutputCount, lastInputCount, failures;
+    private volatile long lastProjectedGpHour;
     private volatile ProcessingProfitMethod method;
     private volatile String status = "Waiting for processing recipe";
     private volatile long grossOutputValue, inputCost;
@@ -42,6 +43,7 @@ final class KspF2pProcessingController
         priceCache.clear();
         priceCacheAt = nextActionAt = lastProgressAt = lastPickAt = 0L;
         failures = made = 0;
+        lastProjectedGpHour = 0L;
         grossOutputValue = inputCost = 0L;
         status = "Waiting for processing recipe";
     }
@@ -57,6 +59,7 @@ final class KspF2pProcessingController
     int itemsMade() { return made; }
     long grossOutputValue() { return grossOutputValue; }
     long realizedMargin() { return grossOutputValue - inputCost; }
+    int estimatedGpHour() { return (int) lastProjectedGpHour; }
 
     /** Profit per hour AFTER GE sale tax and input prices, before travel. */
     int projectedProfitPerHour(ProcessingProfitMethod recipe)
@@ -127,6 +130,8 @@ final class KspF2pProcessingController
         for (ProcessingProfitMethod candidate : ProcessingProfitMethod.values())
         {
             if (filter != null && candidate.skill != filter) continue;
+            if (config.processingTarget() != KspF2pGatheringProfitConfig.ProcessingTarget.AUTO
+                    && !candidate.name().equals(config.processingTarget().name())) continue;
             if (Rs2Player.getRealSkillLevel(candidate.skill) < candidate.level) continue;
             if (!hasStock(candidate)) continue;
             int value = projectedProfitPerHour(candidate);
@@ -148,11 +153,13 @@ final class KspF2pProcessingController
         if (next == null)
         {
             status = "No profitable stocked processing recipe";
+            lastProjectedGpHour = 0L;
             return;
         }
+        lastProjectedGpHour = projectedProfitPerHour(next);
         status = "Selected " + next.outputName;
         LOG.info("KSP F2P processing selected | skill={} recipe={} marginGpHour={}",
-                next.skill, next.name(), projectedProfitPerHour(next));
+                next.skill, next.name(), lastProjectedGpHour);
     }
 
     void tick(KspF2pGatheringProfitConfig config)
@@ -180,6 +187,7 @@ final class KspF2pProcessingController
             inputCost += gain * ((long) recipe.firstAmount * unitPrice(recipe.firstId)
                     + (long) recipe.secondAmount * unitPrice(recipe.secondId));
             lastProgressAt = now;
+            failures = 0;
         }
         lastOutputCount = produced;
         lastInputCount = remaining;
@@ -260,12 +268,12 @@ final class KspF2pProcessingController
         if (lastProgressAt > 0L && now - lastProgressAt > NO_PROGRESS_MS)
         {
             failures++;
-            lastProgressAt = now;
             if (failures >= 3)
             {
                 status = "Production stalled; manual review required";
                 return;
             }
+            lastProgressAt = now;
         }
 
         if (!recipe.furnace)
@@ -281,12 +289,14 @@ final class KspF2pProcessingController
             if (recipe.toolId > 0)
             {
                 status = "Combining " + recipe.toolName + " and inputs";
+                if (Rs2Inventory.get(recipe.firstId) == null) return;
                 Rs2Inventory.combine(recipe.toolName,
                         Rs2Inventory.get(recipe.firstId).getName());
             }
             else
             {
                 status = "Combining crafting inputs";
+                if (Rs2Inventory.get(recipe.firstId) == null || Rs2Inventory.get(recipe.secondId) == null) return;
                 Rs2Inventory.combine(Rs2Inventory.get(recipe.firstId).getName(),
                         Rs2Inventory.get(recipe.secondId).getName());
             }
@@ -315,7 +325,7 @@ final class KspF2pProcessingController
                 Rs2GameObject.interact("Furnace", "Smelt");
             }
         }
-        lastProgressAt = now;
+        if (lastProgressAt == 0L) lastProgressAt = now;
         nextActionAt = now + ACTION_GAP_MS;
     }
 
