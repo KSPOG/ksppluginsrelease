@@ -1,0 +1,464 @@
+package net.runelite.client.plugins.microbot.kspf2pgatheringprofit;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.TimeUnit;
+import net.runelite.api.EquipmentInventorySlot;
+import net.runelite.api.Skill;
+import net.runelite.api.coords.WorldPoint;
+import net.runelite.client.plugins.microbot.Microbot;
+import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
+import net.runelite.client.plugins.microbot.api.tileitem.models.Rs2TileItemModel;
+import net.runelite.client.plugins.microbot.kspbank.KspVerifiedBank;
+import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
+import net.runelite.client.plugins.microbot.util.combat.Rs2Combat;
+import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
+import net.runelite.client.plugins.microbot.util.grandexchange.Rs2GrandExchange;
+import net.runelite.client.plugins.microbot.util.grandexchange.models.WikiPrice;
+import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
+import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
+import net.runelite.client.plugins.microbot.util.player.Rs2Player;
+import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Profit-first F2P combat mode. Independent of gathering's tool and node
+ * state machine, so no combat target can trigger a mining/fishing bank action.
+ *
+ * GUIDE GP/h is not earned GP/h. Measured loot GP/h only credits inventory
+ * increases after an owned-ground-item Take, using contemporary GE prices.
+ * This intentionally excludes unsold/key-only loot and consumables.
+ */
+final class KspF2pCombatController
+{
+    private static final Logger LOG = LoggerFactory.getLogger(KspF2pCombatController.class);
+    private static final long ATTACK_ACK_MS = 1_300L;
+    private static final long LOOT_ACK_MS = 10_000L;
+    private static final long SELECT_INTERVAL_MS = 15_000L;
+
+    private static final String[] MELEE_WEAPONS = {
+        "Rune scimitar", "Adamant scimitar", "Mithril scimitar",
+        "Black scimitar", "Steel scimitar", "Iron scimitar", "Bronze scimitar"
+    };
+    private static final int[] MELEE_LEVELS = {40, 30, 20, 10, 5, 1, 1};
+    private static final String[] BOWS = {
+        "Maple shortbow", "Willow shortbow", "Oak shortbow", "Shortbow"
+    };
+    private static final int[] BOW_LEVELS = {30, 20, 5, 1};
+    private static final String[] ARROWS = {
+        "Adamant arrow", "Mithril arrow", "Steel arrow", "Iron arrow", "Bronze arrow"
+    };
+
+    private KspF2pGatheringProfitConfig config;
+    private CombatProfitMethod method;
+    private WorldPoint center;
+    private String status = "Selecting combat profit target";
+    private long started, lastSelect, attackPendingUntil, lootPendingUntil;
+    private long grossLootGp, currentLootPrice;
+    private int lootedItems, failures, pendingLootId = -1, pendingLootBefore;
+    private String pendingEquipment;
+    private boolean bankingForLoot;
+
+    void start(KspF2pGatheringProfitConfig config)
+    {
+        this.config = config;
+        method = null;
+        center = null;
+        status = "Selecting combat profit target";
+        started = System.currentTimeMillis();
+        lastSelect = attackPendingUntil = lootPendingUntil = grossLootGp = currentLootPrice = 0L;
+        lootedItems = failures = 0;
+        pendingLootId = -1;
+        pendingEquipment = null;
+        bankingForLoot = false;
+    }
+
+    void reset()
+    {
+        config = null;
+        method = null;
+        center = null;
+        pendingLootId = -1;
+        pendingEquipment = null;
+        status = "Stopped";
+    }
+
+    void tick()
+    {
+        if (config == null) return;
+        long now = System.currentTimeMillis();
+        if (completeLootPickup(now)) return;
+
+        if (method == null || config.combatTarget() == KspF2pGatheringProfitConfig.CombatTarget.AUTO
+                && now - lastSelect >= SELECT_INTERVAL_MS)
+        {
+            selectMethod(now);
+        }
+        if (method == null) return;
+
+        int hp = Rs2Player.getBoostedSkillLevel(Skill.HITPOINTS);
+        int maxHp = Rs2Player.getRealSkillLevel(Skill.HITPOINTS);
+        int eatAt = Math.max(1, maxHp * config.combatEatAtPercent() / 100);
+        if (hp > 0 && maxHp > 0 && hp <= eatAt)
+        {
+            if (Rs2Inventory.hasItem(config.combatFood()))
+            {
+                status = "Eating " + config.combatFood();
+                String action = "Jug of wine".equalsIgnoreCase(config.combatFood()) ? "Drink" : "Eat";
+                Rs2Inventory.interact(config.combatFood(), action);
+                return;
+            }
+            status = "Low HP; banking for food";
+            if (!prepareLoadout(true)) return;
+            // Do not attack until supplies are available.
+            if (!Rs2Inventory.hasItem(config.combatFood())) return;
+        }
+
+        if (Rs2Bank.isOpen() || !loadoutReady())
+        {
+            if (!prepareLoadout(false)) return;
+        }
+
+        if (Rs2Inventory.isFull())
+        {
+            bankLoot();
+            return;
+        }
+
+        WorldPoint player = Rs2Player.getWorldLocation();
+        if (player == null) return;
+        if (center != null && (player.getPlane() != center.getPlane()
+                || player.distanceTo2D(center) > config.combatAreaRadius()))
+        {
+            status = "Walking to " + method.npcName;
+            if (!Rs2Player.isMoving() && Rs2Walker.getCurrentTarget() == null)
+                Rs2Walker.walkTo(center, Math.min(4, config.combatAreaRadius()));
+            return;
+        }
+
+        if (Rs2Player.isInCombat() || Rs2Combat.inCombat()
+                || Rs2Player.isInteracting()) { status = "Fighting " + method.npcName; return; }
+        if (lootNearby(now)) return;
+        if (now < attackPendingUntil || Rs2Player.isMoving()) return;
+
+        Rs2NpcModel npc = findTarget();
+        if (npc == null)
+        {
+            status = "Waiting for " + method.npcName + " near combat area";
+            return;
+        }
+        status = "Attacking " + method.npcName;
+        if (npc.click("Attack")) attackPendingUntil = now + ATTACK_ACK_MS;
+        else failures++;
+    }
+
+    private void selectMethod(long now)
+    {
+        CombatProfitMethod forced = CombatProfitMethod.selected(config.combatTarget());
+        CombatProfitMethod selected = forced;
+        int combat = combatLevel();
+        int ranged = Rs2Player.getRealSkillLevel(Skill.RANGED);
+        if (forced == null)
+        {
+            for (CombatProfitMethod candidate : CombatProfitMethod.values())
+            {
+                if (combat < candidate.recommendedCombat) continue;
+                if (config.combatStyle() == KspF2pGatheringProfitConfig.CombatStyle.RANGED
+                        && ranged < candidate.recommendedRanged) continue;
+                // Dungeon/quest targets are eligible only when their NPCs are
+                // already loaded near us; never path blindly into gated areas.
+                if (!candidate.simpleSurfaceLocation && !npcNearby(candidate)) continue;
+                if (selected == null || priority(candidate) > priority(selected))
+                    selected = candidate;
+            }
+        }
+        lastSelect = now;
+        if (selected == null)
+        {
+            status = "No safe combat target (combat " + combat + ", ranged " + ranged + ")";
+            return;
+        }
+        if (combat < selected.recommendedCombat)
+        {
+            status = "Recommended combat " + selected.recommendedCombat
+                    + "+ for " + selected.npcName + " (current " + combat + ")";
+            method = null;
+            return;
+        }
+        if (config.combatStyle() == KspF2pGatheringProfitConfig.CombatStyle.RANGED
+                && ranged < selected.recommendedRanged)
+        {
+            status = "Recommended Ranged " + selected.recommendedRanged
+                    + "+ for " + selected.npcName;
+            method = null;
+            return;
+        }
+        if (selected != method)
+        {
+            method = selected;
+            center = selected.simpleSurfaceLocation ? selected.location : null;
+            attackPendingUntil = 0L;
+            bankingForLoot = false;
+            LOG.info("KSP F2P combat selected | method={} combat={} ranged={} style={} guideGpHour={} location={} areaMode={}",
+                    selected.name(), combat, ranged, config.combatStyle(),
+                    selected.guideGpHour, center, center == null ? "nearby-only" : "surface");
+            status = "Selected " + selected.npcName;
+        }
+    }
+
+    private int priority(CombatProfitMethod candidate)
+    {
+        // Used to rank candidates, NOT shown as a realistic GP/hour estimate.
+        return candidate.guideGpHour / 1000 + candidate.recommendedCombat / 5;
+    }
+
+    private boolean npcNearby(CombatProfitMethod candidate)
+    {
+        return Microbot.getRs2NpcCache().query()
+                .where(npc -> candidate.npcName.equalsIgnoreCase(npc.getName()))
+                .where(npc -> !npc.isDead())
+                .nearestOnClientThread(config.combatAreaRadius()) != null;
+    }
+
+    private Rs2NpcModel findTarget()
+    {
+        WorldPoint player = Rs2Player.getWorldLocation();
+        return Microbot.getRs2NpcCache().query()
+                .where(npc -> method.npcName.equalsIgnoreCase(npc.getName()))
+                .where(npc -> !npc.isDead())
+                .where(npc -> !npc.isInteracting() || npc.isInteractingWithPlayer())
+                .where(npc -> npc.getHealthRatio() < 0 || npc.isInteractingWithPlayer())
+                .where(npc -> center == null || npc.getWorldLocation().distanceTo2D(center)
+                        <= config.combatAreaRadius())
+                .where(npc -> player != null && npc.getWorldLocation().getPlane() == player.getPlane())
+                .nearestOnClientThread(config.combatAreaRadius()) ;
+    }
+
+    private boolean lootNearby(long now)
+    {
+        Rs2TileItemModel loot = Microbot.getRs2TileItemCache().query()
+                .fromWorldView()
+                .where(item -> item != null && !item.isDespawned())
+                .where(Rs2TileItemModel::isLootAble)
+                .where(Rs2TileItemModel::isOwned)
+                .where(item -> method.preferredDrop(item.getName()) || worth(item) >= config.combatMinLootGp())
+                .where(item -> center == null || item.getWorldLocation().distanceTo2D(center)
+                        <= config.combatAreaRadius())
+                .nearestOnClientThread(config.combatLootRadius());
+        if (loot == null) return false;
+
+        if (Rs2Inventory.isFull() && !(loot.isStackable() && Rs2Inventory.hasItem(loot.getId())))
+            return false;
+
+        pendingLootId = loot.getId();
+        pendingLootBefore = Rs2Inventory.count(pendingLootId);
+        currentLootPrice = worth(loot);
+        status = "Taking " + loot.getName();
+        if (!loot.pickup())
+        {
+            pendingLootId = -1;
+            failures++;
+            return false;
+        }
+        lootPendingUntil = now + LOOT_ACK_MS;
+        return true;
+    }
+
+    private boolean completeLootPickup(long now)
+    {
+        if (pendingLootId < 0) return false;
+        int gained = Rs2Inventory.count(pendingLootId) - pendingLootBefore;
+        if (gained > 0)
+        {
+            grossLootGp += gained * currentLootPrice;
+            lootedItems += gained;
+            pendingLootId = -1;
+            return false;
+        }
+        if (now < lootPendingUntil)
+        {
+            status = Rs2Player.isMoving() ? "Walking to owned loot" : "Waiting for Take";
+            return true;
+        }
+        pendingLootId = -1;
+        return false;
+    }
+
+    private long worth(Rs2TileItemModel item)
+    {
+        WikiPrice price = Rs2GrandExchange.getRealTimePrices(item.getId());
+        if (price == null) return 0L;
+        int sell = Math.min(price.buyPrice, price.sellPrice);
+        if (sell <= 0) sell = Math.max(price.buyPrice, price.sellPrice);
+        return (long) Math.max(0, sell) * Math.max(1, item.getQuantity());
+    }
+
+    private boolean loadoutReady()
+    {
+        if (pendingEquipment != null && Rs2Inventory.hasItem(pendingEquipment))
+        {
+            if (Rs2Bank.isOpen()) { Rs2Bank.closeBank(); return false; }
+            status = "Equipping " + pendingEquipment;
+            String name = pendingEquipment;
+            if (Rs2Inventory.interact(name, "Wield") || Rs2Inventory.interact(name, "Wear"))
+                pendingEquipment = null;
+            return false;
+        }
+        if (pendingEquipment != null) pendingEquipment = null;
+        if (config.combatAutoGear() && !Rs2Equipment.isWearing(EquipmentInventorySlot.WEAPON))
+            return false;
+        if (config.combatStyle() == KspF2pGatheringProfitConfig.CombatStyle.RANGED
+                && !Rs2Equipment.isWearing(EquipmentInventorySlot.AMMO))
+            return false;
+        if (method != CombatProfitMethod.CHICKENS && !Rs2Inventory.hasItem(config.combatFood()))
+            return false;
+        return true;
+    }
+
+    private boolean prepareLoadout(boolean emergency)
+    {
+        if (!Rs2Bank.isOpen())
+        {
+            status = "Banking for combat food and gear";
+            KspVerifiedBank.walkToBankAndOpenBank();
+            return false;
+        }
+        if (bankingForLoot) depositLootAtBank();
+        bankingForLoot = false;
+
+        if (config.combatAutoGear() && !Rs2Equipment.isWearing(EquipmentInventorySlot.WEAPON)
+                && pendingEquipment == null)
+        {
+            boolean ranged = config.combatStyle() == KspF2pGatheringProfitConfig.CombatStyle.RANGED;
+            String weapon = bestAvailableWeapon(ranged);
+            if (weapon != null)
+            {
+                if (!Rs2Inventory.hasItem(weapon))
+                {
+                    status = "Withdrawing " + weapon;
+                    Rs2Bank.withdrawX(weapon, 1, true);
+                    return false;
+                }
+                pendingEquipment = weapon;
+                Rs2Bank.closeBank();
+                return false;
+            }
+            if (method != CombatProfitMethod.CHICKENS)
+            {
+                status = "No usable combat weapon in bank";
+                Rs2Bank.closeBank();
+                return false;
+            }
+        }
+
+        if (config.combatStyle() == KspF2pGatheringProfitConfig.CombatStyle.RANGED
+                && !Rs2Equipment.isWearing(EquipmentInventorySlot.AMMO))
+        {
+            for (String arrow : ARROWS)
+            {
+                if (Rs2Inventory.hasItem(arrow))
+                {
+                    pendingEquipment = arrow;
+                    Rs2Bank.closeBank();
+                    return false;
+                }
+                if (Rs2Bank.hasItem(arrow))
+                {
+                    status = "Withdrawing " + arrow;
+                    Rs2Bank.withdrawAll(arrow);
+                    return false;
+                }
+            }
+            status = "No arrows available in bank";
+            Rs2Bank.closeBank();
+            return false;
+        }
+
+        int food = Rs2Inventory.count(config.combatFood());
+        if (food < 6 && Rs2Bank.hasItem(config.combatFood()))
+        {
+            status = "Withdrawing food: " + config.combatFood();
+            Rs2Bank.withdrawX(config.combatFood(), 12, true);
+            return false;
+        }
+        if (food <= 0 && method != CombatProfitMethod.CHICKENS)
+        {
+            status = "Missing food: " + config.combatFood() + " (bank empty)";
+            Rs2Bank.closeBank();
+            return false;
+        }
+
+        Rs2Bank.closeBank();
+        status = emergency ? "Combat food restored" : "Combat loadout ready";
+        return false;
+    }
+
+    private String bestAvailableWeapon(boolean ranged)
+    {
+        String[] names = ranged ? BOWS : MELEE_WEAPONS;
+        int[] levels = ranged ? BOW_LEVELS : MELEE_LEVELS;
+        int skill = Rs2Player.getRealSkillLevel(ranged ? Skill.RANGED : Skill.ATTACK);
+        for (int i = 0; i < names.length; i++)
+            if (skill >= levels[i] && (Rs2Inventory.hasItem(names[i]) || Rs2Bank.hasItem(names[i])))
+                return names[i];
+        return null;
+    }
+
+    private void bankLoot()
+    {
+        status = "Banking combat loot";
+        bankingForLoot = true;
+        if (!Rs2Bank.isOpen())
+        {
+            KspVerifiedBank.walkToBankAndOpenBank();
+            return;
+        }
+        depositLootAtBank();
+        bankingForLoot = false;
+        Rs2Bank.closeBank();
+    }
+
+    private void depositLootAtBank()
+    {
+        List<Integer> keep = new ArrayList<>();
+        for (Rs2ItemModel item : Rs2Inventory.all())
+        {
+            String name = item.getName();
+            if (name == null) continue;
+            boolean supplied = name.equalsIgnoreCase(config.combatFood()) || name.toLowerCase(Locale.ROOT).endsWith(" arrow");
+            for (String weapon : MELEE_WEAPONS) supplied |= name.equalsIgnoreCase(weapon);
+            for (String bow : BOWS) supplied |= name.equalsIgnoreCase(bow);
+            if (supplied) keep.add(item.getId());
+        }
+        if (keep.isEmpty()) Rs2Bank.depositAll();
+        else Rs2Bank.depositAllExcept(keep.toArray(new Integer[0]));
+    }
+
+    private int combatLevel()
+    {
+        return Microbot.getClientThread().runOnClientThreadOptional(() ->
+                Microbot.getClient() == null || Microbot.getClient().getLocalPlayer() == null
+                        ? 0 : Microbot.getClient().getLocalPlayer().getCombatLevel()).orElse(0);
+    }
+
+    String status() { return status; }
+    String methodName() { return method == null ? "-" : method.name(); }
+    String location() { return center == null ? "Nearby target" : center.getX() + "," + center.getY(); }
+    String gearHint()
+    {
+        if (method == null) return "-";
+        return config.combatStyle() == KspF2pGatheringProfitConfig.CombatStyle.RANGED
+                ? "Best shortbow + arrows" : "Best scimitar + armour";
+    }
+    int guideGpHour() { return method == null ? 0 : method.guideGpHour; }
+    int measuredLootGpHour()
+    {
+        return (int) Math.min(Integer.MAX_VALUE,
+                grossLootGp * 3_600_000L / Math.max(1, System.currentTimeMillis() - started));
+    }
+    long grossLootGp() { return grossLootGp; }
+    int lootedItems() { return lootedItems; }
+    int failures() { return failures; }
+}
