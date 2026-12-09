@@ -1,4 +1,4 @@
-# KSP F2P Gathering Profit v0.0.18
+# KSP F2P Gathering Profit v0.0.19
 
 Profit-oriented F2P gathering, combat, Cooking, Crafting and Smithing for `KSPOG/ksppluginsrelease`.
 
@@ -326,6 +326,24 @@ may not be considered until a later bank refresh/re-evaluation.
   interaction and throttle missing-target warnings to 15 seconds.
 - Preserve the chosen nearest **accessible F2P bank** and existing
   distance restrictions that exclude Cook's Guild and far-away objects.
+
+## v0.0.19 Active skill level and XP progress
+
+- Add a dedicated **SKILL PROGRESS** section with the current real
+  level, a native RuneLite per-level XP progress bar, the percentage
+  completed, and XP remaining to the next level.
+- The bar follows the active skill when `Skill=AUTO` changes the chosen
+  method: Mining, Woodcutting, Fishing, Cooking, Crafting or Smithing.
+- **Combat** displays the session's most-trained main combat skill
+  (Attack, Strength, Defence, Ranged, Magic or Prayer), plus a separate
+  Hitpoints progress bar. At the start of combat, default to the
+  configured Melee/Ranged style until XP gain identifies the active skill.
+- Use RuneLite's real skill level and XP values and the official
+  `Experience.getXpForLevel` thresholds, not boosted skill levels.
+  For level 99, show a full bar with a max-level label and no invalid
+  level-100 XP request.
+- Sample the client-thread skill state at most once per second to avoid
+  repeated reads or UI-induced performance loss.
 
 ## Build
 
