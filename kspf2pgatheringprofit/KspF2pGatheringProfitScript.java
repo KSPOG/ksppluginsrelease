@@ -21,7 +21,9 @@ import net.runelite.client.plugins.microbot.util.security.Login;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
@@ -66,8 +68,8 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     private final KspF2pCombatController combatController = new KspF2pCombatController();
     private final KspF2pProcessingController processingController = new KspF2pProcessingController();
     private final KspF2pProfitGe geController = new KspF2pProfitGe();
-    private int saleDepositId, saleDepositBefore;
-    private String saleDepositName;
+    private final Map<Integer, Integer> gatherDepositPending = new HashMap<>();
+    private final Map<Integer, String> gatherDepositNames = new HashMap<>();
     private volatile KspF2pGatheringProfitConfig.SkillMode effectiveMode;
     private long lastAutoDecisionAt, bankAuditStartedAt;
     private boolean initialBankAuditComplete;
@@ -113,8 +115,8 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         geController.start();
         combatController.start(config, geController);
         processingController.start(geController);
-        saleDepositId = saleDepositBefore = 0;
-        saleDepositName = null;
+        gatherDepositPending.clear();
+        gatherDepositNames.clear();
         effectiveMode = config.skillMode() == KspF2pGatheringProfitConfig.SkillMode.AUTO ? null : config.skillMode();
         lastAutoDecisionAt = bankAuditStartedAt = 0L;
         initialBankAuditComplete = false;
@@ -140,15 +142,21 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
                 return;
             }
 
-            // Register a sale only after the bank deposit actually removes
-            // our gathered output from inventory, not on click dispatch.
-            if (saleDepositId > 0 && Rs2Inventory.itemQuantity(saleDepositId) < saleDepositBefore)
+            // Sell only gathered items that were actually deposited, including
+            // mixed catches (shrimps/anchovies, trout/salmon, tuna/swordfish).
+            for (Map.Entry<Integer, Integer> entry :
+                    new HashMap<>(gatherDepositPending).entrySet())
             {
-                int deposited = saleDepositBefore - Rs2Inventory.itemQuantity(saleDepositId);
-                if (config.geAutoTrade() && config.geAutoSell())
-                    geController.recordSale(saleDepositId, saleDepositName, deposited);
-                saleDepositId = saleDepositBefore = 0;
-                saleDepositName = null;
+                int id = entry.getKey();
+                int remaining = Rs2Inventory.itemQuantity(id);
+                if (remaining < entry.getValue())
+                {
+                    int deposited = entry.getValue() - remaining;
+                    if (config.geAutoTrade() && config.geAutoSell())
+                        geController.recordSale(id, gatherDepositNames.get(id), deposited);
+                    gatherDepositPending.remove(id);
+                    gatherDepositNames.remove(id);
+                }
             }
             combatController.flushConfirmedDeposits();
             // GE owns the scheduler while placing/monitoring/collecting an
@@ -882,11 +890,16 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
             return;
         }
 
-        if (method != null && Rs2Inventory.itemQuantity(method.productId) > 0 && saleDepositId == 0)
+        if (method != null)
         {
-            saleDepositId = method.productId;
-            saleDepositName = method.productName;
-            saleDepositBefore = Rs2Inventory.itemQuantity(method.productId);
+            for (Rs2ItemModel item : Rs2Inventory.all())
+            {
+                if (item != null && isMethodProduct(item.getName()) && item.getQuantity() > 0)
+                {
+                    gatherDepositPending.put(item.getId(), Rs2Inventory.itemQuantity(item.getId()));
+                    gatherDepositNames.put(item.getId(), item.getName());
+                }
+            }
         }
         depositUnneededAtOpenBank();
         if (!ensureConsumablesAtOpenBank())
