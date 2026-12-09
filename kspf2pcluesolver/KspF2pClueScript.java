@@ -1245,34 +1245,34 @@ public final class KspF2pClueScript extends Script
             status = "Awaiting hot/cold device reading";
             return;
         }
-        boolean iceMountain = BeginnerClueCatalog.ICE_MOUNTAIN_HOT_COLD_TILE.equals(center);
-        int digTileCount = iceMountain ? 1 : 81;
-        if (hotColdTileIndex >= digTileCount)
+        // RuneLite's HotColdLocation stores the center of the beginner dig
+        // area. The surrounding 9x9 is a valid dig region, NOT 81 separate
+        // spots to search. Always dig at the center once the device shakes.
+        if (hotColdTileIndex > 0)
         {
-            status = iceMountain ? "Ice Mountain dig attempted; waiting for clue progress"
-                                 : "9x9 hot/cold area searched; manual review";
+            status = "Hot/cold center dig attempted; checking clue progress";
             return;
         }
-        int dx = (hotColdTileIndex % 9) - 4;
-        int dy = (hotColdTileIndex / 9) - 4;
-        WorldPoint guess = iceMountain ? center : new WorldPoint(center.getX()+dx, center.getY()+dy, 0);
-        if (!guess.equals(player))
+        if (!center.equals(player))
         {
-            status = iceMountain ? "Walking to Ice Mountain dig tile"
-                                 : "Checking hot/cold dig tile " + (hotColdTileIndex+1) + "/" + digTileCount;
-            if (!Rs2Player.isMoving()) Rs2Walker.walkTo(guess, 0);
+            status = "Walking to known hot/cold dig center";
+            if (!Rs2Player.isMoving()) Rs2Walker.walkTo(center, 0);
             delay(1_500);
             return;
         }
+        status = "Digging at known hot/cold center";
         boolean clicked = Rs2Inventory.interact("Spade", "Dig");
-        diagnostic("Hot/cold dig clicked=" + clicked + " tile=" + guess);
+        diagnostic("Hot/cold center dig clicked=" + clicked + " tile=" + center);
         if (clicked)
         {
-            hotColdTileIndex++;
+            hotColdTileIndex = 1;
             requestClueVerification();
             delay(2_000);
         }
-        else status = "Cannot dig at device location";
+        else
+        {
+            status = "Cannot dig at known hot/cold center";
+        }
     }
 
     private static int itemId(String name)
