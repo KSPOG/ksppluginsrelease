@@ -494,8 +494,11 @@ public class KspLocalMuleCoordinatorService
 
     private void setConfiguredTrader(String name)
     {
+        // Shutdown and hot reload may race the coordinator's last tick.
+        KSPTradeReceiverConfig current = config;
+        if (stopping || current == null) return;
         String value = name == null ? "" : name.trim();
-        if (!value.equals(config.traderName()))
+        if (!value.equals(current.traderName()))
         {
             configManager.setConfiguration("KSPTradeReceiver", "traderName", value);
         }
@@ -503,13 +506,14 @@ public class KspLocalMuleCoordinatorService
 
     private void restoreManualTrader()
     {
-        if (manualTraderBackup == null)
+        // prepareHotUnload may invoke shutdown before start(), or more than once.
+        // Never attempt to read an absent config or overwrite a user's trader.
+        KSPTradeReceiverConfig current = config;
+        if (current == null) return;
+        String backup = manualTraderBackup == null ? "" : manualTraderBackup;
+        if (!backup.equals(current.traderName()))
         {
-            manualTraderBackup = "";
-        }
-        if (!manualTraderBackup.equals(config.traderName()))
-        {
-            configManager.setConfiguration("KSPTradeReceiver", "traderName", manualTraderBackup);
+            configManager.setConfiguration("KSPTradeReceiver", "traderName", backup);
         }
     }
 
@@ -550,8 +554,16 @@ public class KspLocalMuleCoordinatorService
             currentServer.close();
         }
 
-        restoreManualTrader();
-        resetTracking();
-        status = "Stopped";
+        try
+        {
+            restoreManualTrader();
+        }
+        finally
+        {
+            config = null;
+            manualTraderBackup = "";
+            resetTracking();
+            status = "Stopped";
+        }
     }
 }
