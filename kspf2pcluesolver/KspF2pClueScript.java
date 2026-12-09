@@ -79,6 +79,7 @@ public final class KspF2pClueScript extends Script
     private long nextActionAt, nextReadAt, nextBankAt, offerPlacedAt;
     private int activePurchaseId = -1;
     private int hotColdAreaIndex, hotColdTileIndex;
+    private long lastHotColdDigAt;
     private long deviceRequestedAt;
     private int deviceAttempts;
     private boolean waitingForDevice;
@@ -107,6 +108,7 @@ public final class KspF2pClueScript extends Script
         bankChecked.clear();
         activePurchaseId = -1;
         hotColdAreaIndex = hotColdTileIndex = 0;
+        lastHotColdDigAt = 0L;
         deviceRequestedAt = 0;
         deviceAttempts = 0;
         deviceFeedback = waitingForDevice = deviceShaking = false;
@@ -484,6 +486,7 @@ public final class KspF2pClueScript extends Script
         clueName = candidate.label;
         bankChecked.clear();
         hotColdAreaIndex = hotColdTileIndex = 0;
+        lastHotColdDigAt = 0L;
         deviceRequestedAt = 0;
         deviceAttempts = 0;
         deviceFeedback = deviceShaking = waitingForDevice = false;
@@ -1248,9 +1251,16 @@ public final class KspF2pClueScript extends Script
         // RuneLite's HotColdLocation stores the center of the beginner dig
         // area. The surrounding 9x9 is a valid dig region, NOT 81 separate
         // spots to search. Always dig at the center once the device shakes.
-        if (hotColdTileIndex > 0)
+        if (hotColdTileIndex >= 3)
         {
-            status = "Hot/cold center dig attempted; checking clue progress";
+            status = "Hot/cold center dig did not advance clue after 3 tries; manual review";
+            return;
+        }
+        // If a successful click has not advanced the clue, retry the same
+        // known tile after verification. Never search surrounding tiles.
+        if (hotColdTileIndex > 0 && System.currentTimeMillis() - lastHotColdDigAt < 12_000L)
+        {
+            status = "Waiting for hot/cold clue progress after center dig";
             return;
         }
         if (!center.equals(player))
@@ -1265,7 +1275,8 @@ public final class KspF2pClueScript extends Script
         diagnostic("Hot/cold center dig clicked=" + clicked + " tile=" + center);
         if (clicked)
         {
-            hotColdTileIndex = 1;
+            hotColdTileIndex++;
+            lastHotColdDigAt = System.currentTimeMillis();
             requestClueVerification();
             delay(2_000);
         }
