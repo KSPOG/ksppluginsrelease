@@ -33,7 +33,7 @@ public class KspF2pGatheringProfitOverlay extends OverlayPanel
             return super.render(graphics);
         }
 
-        panelComponent.setPreferredSize(new Dimension(260, 0));
+        panelComponent.setPreferredSize(new Dimension(script.isCombatMode() ? 320 : 260, 0));
         panelComponent.getChildren().add(TitleComponent.builder()
                 .text("KSP F2P Gathering Profit v" + KspF2pGatheringProfitPlugin.VERSION)
                 .build());
@@ -53,8 +53,11 @@ public class KspF2pGatheringProfitOverlay extends OverlayPanel
                     .left("Gear").right(script.getGearHint()).build());
         }
         panelComponent.getChildren().add(LineComponent.builder().left("Location").right(script.getLocation()).build());
-        panelComponent.getChildren().add(LineComponent.builder().left("World hops").right(Integer.toString(script.getHops())).build());
-        panelComponent.getChildren().add(LineComponent.builder().left("Escape").right(script.getEscape().name()).build());
+        if (!script.isCombatMode())
+        {
+            panelComponent.getChildren().add(LineComponent.builder().left("World hops").right(Integer.toString(script.getHops())).build());
+            panelComponent.getChildren().add(LineComponent.builder().left("Escape").right(script.getEscape().name()).build());
+        }
         if (!script.isCombatMode())
             panelComponent.getChildren().add(LineComponent.builder().left("Est XP/h").right(String.format("%,d", script.getXpHour())).build());
         panelComponent.getChildren().add(LineComponent.builder().left("Actual XP/h").right(String.format("%,d", script.getActualXpHour())).build());
