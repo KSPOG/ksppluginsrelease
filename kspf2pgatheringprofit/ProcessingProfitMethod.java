@@ -9,6 +9,10 @@ import net.runelite.api.Skill;
 public enum ProcessingProfitMethod
 {
     CHOCOLATE_DUST(Skill.COOKING, 1, "Chocolate dust", 1975, 1973, 1, 0, 0, "Knife", 946, 1800, false),
+    PASTRY_DOUGH(Skill.COOKING, 1, "Pastry dough", 1953, 1933, 1, 1937, 1, null, 0, 1200, false),
+    PIE_SHELL(Skill.COOKING, 1, "Pie shell", 2315, 2313, 1, 1953, 1, null, 0, 1450, false),
+    UNCOOKED_BERRY_PIE(Skill.COOKING, 10, "Uncooked berry pie", 2321, 2315, 1, 1951, 1, null, 0, 1400, false),
+    CHOCOLATE_CAKE(Skill.COOKING, 50, "Chocolate cake", 1897, 1891, 1, 1973, 1, null, 0, 1800, false),
     SOFT_CLAY(Skill.CRAFTING, 1, "Soft clay", 1761, 434, 1, 1937, 1, null, 0, 1300, false),
     CUT_SAPPHIRE(Skill.CRAFTING, 20, "Sapphire", 1607, 1623, 1, 0, 0, "Chisel", 1755, 2000, false),
     CUT_EMERALD(Skill.CRAFTING, 27, "Emerald", 1605, 1621, 1, 0, 0, "Chisel", 1755, 2000, false),
