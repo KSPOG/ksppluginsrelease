@@ -53,13 +53,15 @@ final class KspF2pCombatController
         "Adamant arrow", "Mithril arrow", "Steel arrow", "Iron arrow", "Bronze arrow"
     };
 
-    private KspF2pGatheringProfitConfig config;
-    private CombatProfitMethod method;
-    private WorldPoint center;
-    private String status = "Selecting combat profit target";
-    private long started, lastSelect, attackPendingUntil, lootPendingUntil;
-    private long grossLootGp, currentLootPrice;
-    private int lootedItems, failures, pendingLootId = -1, pendingLootBefore;
+    private volatile KspF2pGatheringProfitConfig config;
+    private volatile CombatProfitMethod method;
+    private volatile WorldPoint center;
+    private volatile String status = "Selecting combat profit target";
+    private volatile String gearDescription = "-";
+    private volatile long grossLootGp;
+    private volatile int lootedItems, failures;
+    private long started, lastSelect, attackPendingUntil, lootPendingUntil, currentLootPrice;
+    private int pendingLootId = -1, pendingLootBefore;
     private String pendingEquipment;
     private boolean bankingForLoot;
     private boolean checkedStarterWeapon;
@@ -70,6 +72,7 @@ final class KspF2pCombatController
         method = null;
         center = null;
         status = "Selecting combat profit target";
+        gearDescription = "-";
         started = System.currentTimeMillis();
         lastSelect = attackPendingUntil = lootPendingUntil = grossLootGp = currentLootPrice = 0L;
         lootedItems = failures = 0;
@@ -87,6 +90,7 @@ final class KspF2pCombatController
         pendingLootId = -1;
         pendingEquipment = null;
         status = "Stopped";
+        gearDescription = "-";
     }
 
     void tick()
@@ -234,6 +238,7 @@ final class KspF2pCombatController
                     selected.name(), combat, ranged, config.combatStyle(),
                     selected.guideGpHour, center, center == null ? "nearby-only" : "surface");
             status = "Selected " + selected.npcName;
+            gearDescription = recommendedGear();
         }
     }
 
@@ -508,9 +513,8 @@ final class KspF2pCombatController
     String status() { return status; }
     String methodName() { return method == null ? "-" : method.name(); }
     String location() { return center == null ? "Nearby target" : center.getX() + "," + center.getY(); }
-    String gearHint()
+    private String recommendedGear()
     {
-        if (method == null) return "-";
         if (isRanged())
             return Rs2Player.getRealSkillLevel(Skill.RANGED) >= 40
                     ? "Maple bow / green d'hide" : "Shortbow / leather";
@@ -520,6 +524,7 @@ final class KspF2pCombatController
         if (defence >= 20) return "Mithril / scimitar";
         return "Iron / scimitar";
     }
+    String gearHint() { return gearDescription; }
     int guideGpHour() { return method == null ? 0 : method.guideGpHour; }
     int measuredLootGpHour()
     {
