@@ -15,12 +15,17 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
     String GROUP = "ksp-f2p-gathering-profit";
 
     enum Objective { MAX_GP, MAX_XP, BALANCED, GP_PRIORITY, XP_PRIORITY }
-    enum SkillMode { AUTO, MINING, WOODCUTTING, FISHING }
+    enum SkillMode { AUTO, MINING, WOODCUTTING, FISHING, COMBAT }
     enum MiningTarget { AUTO, COPPER, TIN, IRON, COAL, MITHRIL, ADAMANTITE, RUNITE }
     enum WoodcuttingTarget { AUTO, TREE, OAK, WILLOW, YEW }
     enum FishingTarget { AUTO, SHRIMPS_ANCHOVIES, TROUT_SALMON, LOBSTER, TUNA_SWORDFISH }
+    enum CombatStyle { MELEE, RANGED }
+    enum CombatTarget {
+        AUTO, CHICKENS, COWS, IMPS, WIZARDS, HILL_GIANTS, ELEMENTAL_WIZARDS,
+        MOSS_GIANTS, CHAOS_DWARVES, ANKOU, OGRESSES, OGRE_SHAMANS
+    }
 
-    @ConfigItem(keyName = "skillMode", name = "Skill", description = "AUTO can choose between supported F2P gathering skills.", position = 0)
+    @ConfigItem(keyName = "skillMode", name = "Skill", description = "COMBAT runs profit-focused monster farming; AUTO retains its original skilling-only selection.", position = 0)
     default SkillMode skillMode() { return SkillMode.AUTO; }
 
     @ConfigItem(keyName = "objective", name = "Objective", description = "How GP and XP are prioritized.", position = 1)
@@ -88,4 +93,40 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
     @ConfigItem(keyName = "wildernessEscapeHp", name = "Emergency HP %", description = "Runite escape triggers below this HP percentage.", position = 19)
     @Range(min = 10, max = 100)
     default int wildernessEscapeHp() { return 65; }
+    @ConfigItem(keyName = "combatTarget", name = "Combat target",
+            description = "AUTO selects profitable, level-appropriate targets; dungeon/quest targets require being nearby.", position = 20)
+    default CombatTarget combatTarget() { return CombatTarget.AUTO; }
+
+    @ConfigItem(keyName = "combatStyle", name = "Combat style",
+            description = "Melee or Ranged; Magic spellcasting is not automated in this version.", position = 21)
+    default CombatStyle combatStyle() { return CombatStyle.MELEE; }
+
+    @ConfigItem(keyName = "combatAutoGear", name = "Prepare combat weapon",
+            description = "Withdraw and wield a suitable scimitar or bow if no weapon is equipped.", position = 22)
+    default boolean combatAutoGear() { return true; }
+
+    @ConfigItem(keyName = "combatFood", name = "Combat food",
+            description = "Food to eat and replenish from the bank. Food must already be in the bank.", position = 23)
+    default String combatFood() { return "Trout"; }
+
+    @Range(min = 10, max = 80)
+    @ConfigItem(keyName = "combatEatAtPercent", name = "Eat at HP (%)",
+            description = "Heal at or below this health percentage before attacking again.", position = 24)
+    default int combatEatAtPercent() { return 55; }
+
+    @Range(min = 0, max = 100000)
+    @ConfigItem(keyName = "combatMinLootGp", name = "Minimum loot (GP)",
+            description = "Take owned ground items worth this much or the target's preferred drops.", position = 25)
+    default int combatMinLootGp() { return 250; }
+
+    @Range(min = 5, max = 30)
+    @ConfigItem(keyName = "combatAreaRadius", name = "Combat area radius",
+            description = "NPC search and target-area radius. No NPC outside this radius is attacked.", position = 26)
+    default int combatAreaRadius() { return 16; }
+
+    @Range(min = 2, max = 20)
+    @ConfigItem(keyName = "combatLootRadius", name = "Combat loot radius",
+            description = "Maximum distance to search for owned loot around the player.", position = 27)
+    default int combatLootRadius() { return 10; }
+
 }
