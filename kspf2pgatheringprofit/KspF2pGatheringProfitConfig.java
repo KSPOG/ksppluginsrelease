@@ -194,4 +194,14 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
             description = "Do not buy inputs unless modeled hourly net margin exceeds this amount.", position = 6, section = geSection)
     default int geMinProfitGpHour() { return 2500; }
 
+    @Range(min = 0, max = 10000000)
+    @ConfigItem(keyName = "geSellBatchValueGp", name = "Sell batch value (GP)",
+            description = "Sell accumulated plugin outputs once estimated value reaches this threshold.", position = 7, section = geSection)
+    default int geSellBatchValueGp() { return 25000; }
+
+    @Range(min = 1, max = 120)
+    @ConfigItem(keyName = "geSellIntervalMinutes", name = "Sell interval (minutes)",
+            description = "Sell accumulated outputs after this time even when the value threshold is not reached.", position = 8, section = geSection)
+    default int geSellIntervalMinutes() { return 20; }
+
 }
