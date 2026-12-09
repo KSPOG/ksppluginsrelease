@@ -25,7 +25,7 @@ import org.slf4j.LoggerFactory;
 final class KspF2pProcessingController
 {
     private static final Logger LOG = LoggerFactory.getLogger(KspF2pProcessingController.class);
-    private static final WorldPoint F2P_FURNACE = new WorldPoint(3274, 3186, 0);
+    private static final WorldPoint F2P_FURNACE = new WorldPoint(3273, 3186, 0);
     private static final long ACTION_GAP_MS = 1_350L;
     private static final long NO_PROGRESS_MS = 12_000L;
     private final Map<Integer, Integer> priceCache = new HashMap<>();
