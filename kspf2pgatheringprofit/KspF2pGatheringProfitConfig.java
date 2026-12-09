@@ -21,8 +21,10 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
     enum FishingTarget { AUTO, SHRIMPS_ANCHOVIES, TROUT_SALMON, LOBSTER, TUNA_SWORDFISH }
     enum CombatStyle { MELEE, RANGED }
     enum CombatTarget {
-        AUTO, CHICKENS, COWS, IMPS, WIZARDS, HILL_GIANTS, ELEMENTAL_WIZARDS,
-        MOSS_GIANTS, CHAOS_DWARVES, ANKOU, OGRESSES, OGRE_SHAMANS
+        AUTO, CHICKENS, COWS, MONKEYS, BEARS, IMPS, WIZARDS,
+        DARK_WIZARDS, ZAMORAK_MONKS, HILL_GIANTS, ELEMENTAL_WIZARDS,
+        MOSS_GIANTS, FLESH_CRAWLERS, GIANT_SPIDERS, LESSER_DEMONS,
+        CHAOS_DWARVES, ANKOU, OGRESSES, OGRE_SHAMANS
     }
 
     @ConfigItem(keyName = "skillMode", name = "Skill", description = "COMBAT runs profit-focused monster farming; AUTO retains its original skilling-only selection.", position = 0)
