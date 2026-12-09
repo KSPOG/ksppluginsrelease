@@ -204,6 +204,10 @@ final class KspF2pProcessingController
         if (remaining < recipe.firstAmount
                 || recipe.secondId > 0 && Rs2Inventory.itemQuantity(recipe.secondId) < recipe.secondAmount)
         {
+            // Bank travel and withdrawal are not processing stalls. Restart
+            // the production watchdog only after the next actual click.
+            lastProgressAt = 0L;
+            failures = 0;
             if (!Rs2Bank.isOpen())
             {
                 status = "Opening bank for " + recipe.outputName;
