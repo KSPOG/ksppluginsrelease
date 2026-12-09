@@ -60,6 +60,7 @@ final class KspF2pCombatController
     private volatile long grossLootGp;
     private volatile int lootedItems, failures;
     private long started, lastSelect, attackPendingUntil, lootPendingUntil, currentLootPrice;
+    private long suppliesBlockedUntil;
     private int pendingLootId = -1, pendingLootBefore;
     private String pendingEquipment;
     private long pendingEquipDispatchedAt;
@@ -75,6 +76,7 @@ final class KspF2pCombatController
         gearDescription = "-";
         started = System.currentTimeMillis();
         lastSelect = attackPendingUntil = lootPendingUntil = grossLootGp = currentLootPrice = 0L;
+        suppliesBlockedUntil = 0L;
         lootedItems = failures = 0;
         pendingLootId = -1;
         pendingEquipment = null;
@@ -123,6 +125,9 @@ final class KspF2pCombatController
             status = "Combat gear unavailable - configure bank / restart";
             return;
         }
+        // Keep retrying supply shortages, but not every 600ms.
+        if (suppliesBlockedUntil > now && !Rs2Inventory.hasItem(config.combatFood())) return;
+        suppliesBlockedUntil = 0L;
 
         int hp = Rs2Player.getBoostedSkillLevel(Skill.HITPOINTS);
         int maxHp = Rs2Player.getRealSkillLevel(Skill.HITPOINTS);
@@ -211,6 +216,7 @@ final class KspF2pCombatController
                 // Dungeon/quest targets are eligible only when their NPCs are
                 // already loaded near us; never path blindly into gated areas.
                 if (!candidate.simpleSurfaceLocation && !npcNearby(candidate)) continue;
+                if (!config.combatAllowDangerousAuto() && dangerousAutoTarget(candidate)) continue;
                 if (selected == null || priority(candidate) > priority(selected))
                     selected = candidate;
             }
@@ -250,6 +256,22 @@ final class KspF2pCombatController
                     selected.guideGpHour, center, center == null ? "nearby-only" : "surface");
             status = "Selected " + selected.npcName;
             gearDescription = recommendedGear();
+        }
+    }
+
+    private boolean dangerousAutoTarget(CombatProfitMethod candidate)
+    {
+        switch (candidate)
+        {
+            case OGRESSES:
+            case OGRE_SHAMANS:
+            case ANKOU:
+            case CHAOS_DWARVES:
+            case LESSER_DEMONS:
+            case DARK_WIZARDS:
+                return true;
+            default:
+                return false;
         }
     }
 
@@ -404,9 +426,10 @@ final class KspF2pCombatController
     {
         // A level-one chicken account can fight unarmed, but first attempt
         // to acquire its best accessible weapon once at the bank.
-        if (config.combatAutoGear()
-                && !(isRanged() ? wearingBow() : Rs2Equipment.isWearing(EquipmentInventorySlot.WEAPON))
-                && (isRanged() || method != CombatProfitMethod.CHICKENS || !checkedStarterWeapon))
+        if (isRanged() && !wearingBow()) return false;
+        if (config.combatAutoGear() && !isRanged()
+                && !Rs2Equipment.isWearing(EquipmentInventorySlot.WEAPON)
+                && (method != CombatProfitMethod.CHICKENS || !checkedStarterWeapon))
             return false;
         if (isRanged() && !wearingArrows()) return false;
         if (method != CombatProfitMethod.CHICKENS && !Rs2Inventory.hasItem(config.combatFood()))
@@ -422,8 +445,17 @@ final class KspF2pCombatController
             KspVerifiedBank.walkToBankAndOpenBank();
             return false;
         }
-        if (bankingForLoot) depositLootAtBank();
+        if (bankingForLoot || Rs2Inventory.emptySlotCount() < 4)
+            depositLootAtBank();
         bankingForLoot = false;
+
+        if (isRanged() && !config.combatAutoGear() && !wearingBow())
+        {
+            status = "Equip a shortbow before using Ranged mode";
+            gearBlocked = true;
+            Rs2Bank.closeBank();
+            return false;
+        }
 
         if (config.combatAutoGear()
                 && !(isRanged() ? wearingBow() : Rs2Equipment.isWearing(EquipmentInventorySlot.WEAPON))
@@ -486,7 +518,8 @@ final class KspF2pCombatController
         }
         if (food <= 0 && method != CombatProfitMethod.CHICKENS)
         {
-            status = "Missing food: " + config.combatFood() + " (bank empty)";
+            status = "Missing food: " + config.combatFood() + " (bank empty; retry in 30s)";
+            suppliesBlockedUntil = System.currentTimeMillis() + 30_000L;
             Rs2Bank.closeBank();
             return false;
         }
