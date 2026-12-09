@@ -32,7 +32,9 @@ final class KspF2pProcessingController
     private KspF2pProfitGe ge;
     private int unsoldProduced;
     private long productionClickAt, lastConfirmedProductionAt;
-    private boolean productionStarted;
+    private boolean productionStarted, awaitingProductionWidget;
+    private int pendingOutputBeforeDeposit, pendingOutputDepositId;
+    private String pendingOutputDepositName;
     private long priceCacheAt, nextActionAt, lastProgressAt, lastPickAt;
     private long bankAttemptAt, nextBankDiagnosticAt;
     private int lastOutputCount, lastInputCount, failures;
@@ -47,7 +49,9 @@ final class KspF2pProcessingController
         this.ge = ge;
         unsoldProduced = 0;
         productionClickAt = lastConfirmedProductionAt = 0L;
-        productionStarted = false;
+        productionStarted = awaitingProductionWidget = false;
+        pendingOutputBeforeDeposit = pendingOutputDepositId = 0;
+        pendingOutputDepositName = null;
         method = null;
         priceCache.clear();
         priceCacheAt = nextActionAt = lastProgressAt = lastPickAt = 0L;
@@ -159,13 +163,14 @@ final class KspF2pProcessingController
     void choose(ProcessingProfitMethod next)
     {
         if (next == method) return;
+        confirmDepositedOutputs();
         method = next;
         nextActionAt = lastProgressAt = bankAttemptAt = 0L;
         lastOutputCount = next == null ? 0 : Rs2Inventory.itemQuantity(next.outputId);
         lastInputCount = next == null ? 0 : Rs2Inventory.itemQuantity(next.firstId);
         unsoldProduced = 0;
         productionClickAt = lastConfirmedProductionAt = 0L;
-        productionStarted = false;
+        productionStarted = awaitingProductionWidget = false;
         if (next == null)
         {
             status = "No profitable stocked processing recipe";
@@ -193,6 +198,7 @@ final class KspF2pProcessingController
         }
 
         long now = System.currentTimeMillis();
+        confirmDepositedOutputs();
         int produced = Rs2Inventory.itemQuantity(recipe.outputId);
         int remaining = Rs2Inventory.itemQuantity(recipe.firstId);
         if (lastProgressAt > 0L && (produced > lastOutputCount || remaining < lastInputCount))
@@ -206,6 +212,7 @@ final class KspF2pProcessingController
             lastProgressAt = now;
             lastConfirmedProductionAt = now;
             productionStarted = true;
+            if (!recipe.furnace) productionClickAt = 0L;
             failures = 0;
         }
         lastOutputCount = produced;
@@ -262,8 +269,9 @@ final class KspF2pProcessingController
                 status = "Depositing finished outputs";
                 if (unsoldProduced > 0 && produced > 0 && ge != null)
                 {
-                    ge.recordSale(recipe.outputId, recipe.outputName, Math.min(unsoldProduced, produced));
-                    unsoldProduced = 0;
+                    pendingOutputDepositId = recipe.outputId;
+                    pendingOutputBeforeDeposit = produced;
+                    pendingOutputDepositName = recipe.outputName;
                 }
                 Rs2Bank.depositAll();
                 nextActionAt = now + ACTION_GAP_MS;
@@ -323,8 +331,16 @@ final class KspF2pProcessingController
         }
         bankAttemptAt = 0L;
 
-        // A furnace click or production-widget selection is asynchronous:
-        // do not reclick merely because the animation pauses between bars.
+        // A furnace/combine click only opens the production widget. Acknowledge
+        // that transition once, then select Make-All a single time.
+        if (awaitingProductionWidget && (Rs2Widget.isSmithingWidgetOpen()
+                || Rs2Widget.isProductionWidgetOpen()))
+        {
+            awaitingProductionWidget = false;
+            productionClickAt = 0L;
+        }
+        // A running batch may pause briefly between bars. No re-click until
+        // a full no-progress window or exhausted inputs.
         if (productionClickAt > 0L)
         {
             long anchor = Math.max(productionClickAt, lastConfirmedProductionAt);
@@ -400,13 +416,33 @@ final class KspF2pProcessingController
                         .nearestOnClientThread();
                 if (furnace != null && furnace.isReachable())
                 {
-                    if (furnace.click("Smelt")) productionClickAt = now;
+                    if (furnace.click("Smelt"))
+                    {
+                        productionClickAt = now;
+                        awaitingProductionWidget = true;
+                    }
                 }
                 else status = "Waiting for reachable Al Kharid furnace";
             }
         }
         if (lastProgressAt == 0L) lastProgressAt = now;
         nextActionAt = now + ACTION_GAP_MS;
+    }
+
+    private void confirmDepositedOutputs()
+    {
+        if (pendingOutputDepositId <= 0 || ge == null) return;
+        int left = Rs2Inventory.itemQuantity(pendingOutputDepositId);
+        if (left >= pendingOutputBeforeDeposit) return;
+        int deposited = pendingOutputBeforeDeposit - left;
+        int toSell = Math.min(unsoldProduced, deposited);
+        if (toSell > 0)
+        {
+            ge.recordSale(pendingOutputDepositId, pendingOutputDepositName, toSell);
+            unsoldProduced -= toSell;
+        }
+        pendingOutputDepositId = pendingOutputBeforeDeposit = 0;
+        pendingOutputDepositName = null;
     }
 
     static Skill skillForMode(KspF2pGatheringProfitConfig.SkillMode mode)
