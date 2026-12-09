@@ -1,6 +1,7 @@
 package net.runelite.client.plugins.microbot.kspf2pgatheringprofit;
 
 import net.runelite.api.Player;
+import net.runelite.api.NPCComposition;
 import net.runelite.api.ObjectID;
 import net.runelite.api.Skill;
 import net.runelite.api.coords.WorldPoint;
@@ -87,6 +88,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     private volatile boolean halted;
 
     private long lastEval, start, noNodeSince, lastHop, lastGatherClick;
+    private long lastFishingActionDiagnosticAt;
     private int miningStartXp, woodcuttingStartXp, fishingStartXp, lastInventoryQuantity, lastUnitValue;
 
     public boolean run(KspF2pGatheringProfitConfig config)
@@ -99,7 +101,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         escape = EscapeState.SAFE;
         gpHour = xpHour = realGpHour = failures = hops = gathered = 0;
         halted = false;
-        lastEval = noNodeSince = lastHop = lastGatherClick = 0L;
+        lastEval = noNodeSince = lastHop = lastGatherClick = lastFishingActionDiagnosticAt = 0L;
         start = System.currentTimeMillis();
         miningStartXp = skillXp(Skill.MINING);
         woodcuttingStartXp = skillXp(Skill.WOODCUTTING);
@@ -751,10 +753,37 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
 
         if (method.skill == Skill.FISHING)
         {
+            // Different fishing spots share the name "Fishing spot" but
+            // expose different menu options. Query the actual RuneLite NPC
+            // definition before choosing a spot; Microbot's click(action)
+            // requires an EXACT action match, not a shortened alias.
+            final String requiredAction = method.action;
             Rs2NpcModel spot = Microbot.getRs2NpcCache().query()
                     .withName(method.nodeName)
-                    .nearestOnClientThread();
-            clicked = spot != null && spot.click(method.action);
+                    .where(npc -> {
+                        NPCComposition definition = Microbot.getClient().getNpcDefinition(npc.getId());
+                        if (definition == null || definition.getActions() == null) return false;
+                        for (String action : definition.getActions())
+                            if (requiredAction.equalsIgnoreCase(action)) return true;
+                        return false;
+                    })
+                    .nearestOnClientThread(20);
+            if (spot == null)
+            {
+                status = "No fishing spot exposing " + requiredAction + " in range";
+                long now = System.currentTimeMillis();
+                if (now - lastFishingActionDiagnosticAt >= 15_000L)
+                {
+                    LOG.warn("KSP F2P fishing action unavailable | method={} requiredAction={} player={} (NPC definitions checked)",
+                            method.name(), requiredAction, Rs2Player.getWorldLocation());
+                    lastFishingActionDiagnosticAt = now;
+                }
+                // Do not feed mismatched actions to the NPC click API
+                // every scheduler tick or hop due to the wrong spot type.
+                lastGatherClick = now;
+                return;
+            }
+            clicked = spot.click(requiredAction);
         }
         else
         {
