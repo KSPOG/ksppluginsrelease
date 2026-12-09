@@ -223,7 +223,7 @@ final class KspF2pCombatController
     private boolean npcNearby(CombatProfitMethod candidate)
     {
         return Microbot.getRs2NpcCache().query()
-                .where(npc -> candidate.npcName.equalsIgnoreCase(npc.getName()))
+                .where(npc -> candidate.matchesNpc(npc.getName()))
                 .where(npc -> !npc.isDead())
                 .nearestOnClientThread(config.combatAreaRadius()) != null;
     }
@@ -232,7 +232,7 @@ final class KspF2pCombatController
     {
         WorldPoint player = Rs2Player.getWorldLocation();
         return Microbot.getRs2NpcCache().query()
-                .where(npc -> method.npcName.equalsIgnoreCase(npc.getName()))
+                .where(npc -> method.matchesNpc(npc.getName()))
                 .where(npc -> !npc.isDead())
                 .where(npc -> !npc.isInteracting() || npc.isInteractingWithPlayer())
                 .where(npc -> npc.getHealthRatio() < 0 || npc.isInteractingWithPlayer())
