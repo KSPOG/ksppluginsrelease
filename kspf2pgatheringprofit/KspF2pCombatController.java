@@ -734,7 +734,7 @@ final class KspF2pCombatController
 
     String status() { return status; }
     String methodName() { return method == null ? "-" : method.name(); }
-    String location() { return center == null ? "Nearby target" : center.getX() + "," + center.getY(); }
+    String location() { return KspF2pProfitLocationNames.combat(center, method); }
     private String recommendedGear()
     {
         if (isRanged())

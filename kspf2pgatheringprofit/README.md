@@ -1,4 +1,4 @@
-# KSP F2P Gathering Profit v0.0.19
+# KSP F2P Gathering Profit v0.0.20
 
 Profit-oriented F2P gathering, combat, Cooking, Crafting and Smithing for `KSPOG/ksppluginsrelease`.
 
@@ -344,6 +344,23 @@ may not be considered until a later bank refresh/re-evaluation.
   level-100 XP request.
 - Sample the client-thread skill state at most once per second to avoid
   repeated reads or UI-induced performance loss.
+
+## v0.0.20 Readable location names
+
+- The overlay's **Location** row shows the selected destination by a
+  readable, stable in-game area name, not `x,y` tile coordinates.
+- Examples: `3086,3229` → `Draynor Village Fishing Spots`;
+  `3104,3424` → `Barbarian Village Fishing Spots`;
+  `2924,3178` → `Musa Point Fishing Spots`.
+- Named destinations cover the known fishing, mining and woodcutting
+  points in `GatheringMethod`, plus routed Lumbridge chickens/cows
+  in `CombatProfitMethod`. Underground mines and Wilderness runite
+  use separate descriptive names.
+- Combat methods that select nearby loaded NPCs without a fixed
+  destination display `Nearby combat area`. Unrecognized gathering
+  anchors use their skill's area type rather than guessing a town.
+- Coordinates remain unchanged internally for pathfinding, banking
+  and area restrictions. This is a **presentation-only** improvement.
 
 ## Build
 
