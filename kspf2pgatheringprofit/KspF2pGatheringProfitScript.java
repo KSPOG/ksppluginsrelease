@@ -1350,7 +1350,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     {
         return isCombatMode() ? combatController.location()
                 : isProcessingMode() ? "Bank / furnace"
-                : location == null ? "-" : location.getX() + "," + location.getY();
+                : KspF2pProfitLocationNames.gathering(location, method);
     }
     public String getGearHint() { return isCombatMode() ? combatController.gearHint() : "-"; }
     public EscapeState getEscape() { return escape; }
