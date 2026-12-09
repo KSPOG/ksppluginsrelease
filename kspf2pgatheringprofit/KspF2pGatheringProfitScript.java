@@ -163,6 +163,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
             }
             if (isProcessingSkill(selected))
             {
+                if (!auditProcessingBank()) return;
                 processingController.tick(config);
                 return;
             }
@@ -227,7 +228,9 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
      */
     private boolean auditProcessingBank()
     {
-        if (!config.autoIncludeProcessing() || initialBankAuditComplete) return true;
+        boolean processingEnabled = config.autoIncludeProcessing()
+                || isProcessingSkill(config.skillMode());
+        if (!processingEnabled || initialBankAuditComplete) return true;
         if (Rs2Bank.getBankLiveEpoch() > 0)
         {
             initialBankAuditComplete = true;
