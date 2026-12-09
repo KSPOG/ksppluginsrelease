@@ -140,10 +140,11 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
                 if (!auditProcessingBank()) return;
                 long now = System.currentTimeMillis();
                 long decisionInterval = Math.max(1, config.reevaluateMinutes()) * 60_000L;
-                if (effectiveMode == null || now - lastAutoDecisionAt >= decisionInterval)
+                if (effectiveMode == null || now - lastAutoDecisionAt >= decisionInterval
+                        || isProcessingSkill(effectiveMode) && processingController.method() == null)
                 {
                     if (!Rs2Player.isInCombat() && !Rs2Player.isInteracting()
-                            && !Rs2Player.isAnimating())
+                            && !Rs2Player.isAnimating() && !Rs2Bank.isOpen())
                         evaluateAutoProfit();
                 }
                 selected = effectiveMode;
@@ -162,9 +163,6 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
             }
             if (isProcessingSkill(selected))
             {
-                if (processingController.method() == null)
-                    processingController.choose(processingController.selectBest(config,
-                            KspF2pProcessingController.skillForMode(selected)));
                 processingController.tick(config);
                 return;
             }
