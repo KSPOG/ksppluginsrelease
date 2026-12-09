@@ -42,6 +42,7 @@ final class KspF2pProfitGe
     private boolean hold;
     private long collectionPendingAt;
     private int collectionPendingItemId;
+    private GrandExchangeSlots collectionSlot;
     private volatile String status = "GE idle";
     private volatile long spent, received;
 
@@ -53,6 +54,7 @@ final class KspF2pProfitGe
         hold = false;
         collectionPendingAt = 0L;
         collectionPendingItemId = 0;
+        collectionSlot = null;
         status = "GE idle";
     }
 
@@ -62,6 +64,7 @@ final class KspF2pProfitGe
         pending = preparing = null;
         collectionPendingAt = 0L;
         collectionPendingItemId = 0;
+        collectionSlot = null;
         status = "GE stopped";
     }
 
@@ -161,19 +164,20 @@ final class KspF2pProfitGe
 
         if (collectionPendingAt > 0L)
         {
-            if (System.currentTimeMillis() - collectionPendingAt < 5_000L)
+            long since = System.currentTimeMillis() - collectionPendingAt;
+            if (since < 2_500L || !isSlotEmpty(collectionSlot))
             {
-                status = "Waiting for GE collect acknowledgement";
-                return true;
-            }
-            // No second collect/offer before a bank refresh can resolve.
-            if (Rs2Bank.getBankLiveEpoch() <= 0)
-            {
-                status = "GE collection awaiting bank verification";
+                if (since > 15_000L)
+                {
+                    status = "GE collection not confirmed after 15s; manual review";
+                    hold = true;
+                }
+                else status = "Waiting for GE collect acknowledgement";
                 return true;
             }
             collectionPendingAt = 0L;
             collectionPendingItemId = 0;
+            collectionSlot = null;
         }
         if (pending != null) return monitorPending();
         if (preparing != null) return prepare(config);
@@ -370,16 +374,28 @@ final class KspF2pProfitGe
         return Microbot.getClientThread().runOnClientThreadOptional(() -> {
             GrandExchangeOffer[] offers = Microbot.getClient().getGrandExchangeOffers();
             if (offers == null) return null;
-            // Do not collect or overwrite offers from another plugin/run.
-            // One KSP offer at a time; block when pre-existing offers exist.
+            // Do not touch another script's offer. Use the first EMPTY
+            // free-to-play slot, never abort or collect unrelated offers.
             int max = Math.min(F2P_SLOTS, Math.min(offers.length, GrandExchangeSlots.values().length));
             for (int i = 0; i < max; i++)
             {
-                GrandExchangeOffer o = offers[i];
-                if (o != null && o.getState() != GrandExchangeOfferState.EMPTY) return null;
+                GrandExchangeOffer offer = offers[i];
+                if (offer == null || offer.getState() == GrandExchangeOfferState.EMPTY)
+                    return GrandExchangeSlots.values()[i];
             }
-            return max > 0 ? GrandExchangeSlots.values()[0] : null;
+            return null;
         }).orElse(null);
+    }
+
+    private boolean isSlotEmpty(GrandExchangeSlots slot)
+    {
+        if (slot == null) return false;
+        return Microbot.getClientThread().runOnClientThreadOptional(() -> {
+            GrandExchangeOffer[] offers = Microbot.getClient().getGrandExchangeOffers();
+            if (offers == null || slot.ordinal() >= offers.length) return false;
+            GrandExchangeOffer offer = offers[slot.ordinal()];
+            return offer == null || offer.getState() == GrandExchangeOfferState.EMPTY;
+        }).orElse(false);
     }
 
     private boolean monitorPending()
@@ -430,6 +446,7 @@ final class KspF2pProfitGe
                     trade.action, trade.itemId, trade.quantity, trade.price);
             pending = null;
             collectionPendingItemId = trade.itemId;
+            collectionSlot = trade.slot;
             collectionPendingAt = System.currentTimeMillis();
             nextActionAt = now + INTERACT_DELAY_MS;
             return true;
