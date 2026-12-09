@@ -15,14 +15,23 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
     @ConfigSection(name = "Combat Profit", description = "Monster profit, gear, food and loot controls", position = 50)
     String combatSection = "combatProfit";
 
+    @ConfigSection(name = "Processing Profit", description = "F2P Cooking, Crafting and Smithing", position = 60)
+    String processingSection = "processingProfit";
+
     String GROUP = "ksp-f2p-gathering-profit";
 
     enum Objective { MAX_GP, MAX_XP, BALANCED, GP_PRIORITY, XP_PRIORITY }
-    enum SkillMode { AUTO, MINING, WOODCUTTING, FISHING, COMBAT }
+    enum SkillMode { AUTO, MINING, WOODCUTTING, FISHING, COMBAT, COOKING, CRAFTING, SMITHING }
     enum MiningTarget { AUTO, COPPER, TIN, IRON, COAL, MITHRIL, ADAMANTITE, RUNITE }
     enum WoodcuttingTarget { AUTO, TREE, OAK, WILLOW, YEW }
     enum FishingTarget { AUTO, SHRIMPS_ANCHOVIES, TROUT_SALMON, LOBSTER, TUNA_SWORDFISH }
-    enum CombatStyle { MELEE, RANGED }
+    enum CombatStyle { AUTO, MELEE, RANGED }
+    enum ProcessingTarget {
+        AUTO, CHOCOLATE_DUST, PASTRY_DOUGH, PIE_SHELL, UNCOOKED_BERRY_PIE,
+        CHOCOLATE_CAKE, SOFT_CLAY, CUT_SAPPHIRE, CUT_EMERALD,
+        CUT_RUBY, CUT_DIAMOND, BRONZE_BAR, IRON_BAR, SILVER_BAR,
+        STEEL_BAR, GOLD_BAR, MITHRIL_BAR, ADAMANTITE_BAR, RUNITE_BAR
+    }
     enum CombatTarget {
         AUTO, CHICKENS, COWS, MONKEYS, BEARS, IMPS, WIZARDS,
         DARK_WIZARDS, ZAMORAK_MONKS, HILL_GIANTS, ELEMENTAL_WIZARDS,
@@ -30,7 +39,7 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
         CHAOS_DWARVES, ANKOU, OGRESSES, OGRE_SHAMANS
     }
 
-    @ConfigItem(keyName = "skillMode", name = "Skill", description = "COMBAT runs profit-focused monster farming; AUTO retains its original skilling-only selection.", position = 0)
+    @ConfigItem(keyName = "skillMode", name = "Skill", description = "AUTO compares F2P gathering and combat profit methods; COMBAT chooses only monsters.", position = 0)
     default SkillMode skillMode() { return SkillMode.AUTO; }
 
     @ConfigItem(keyName = "objective", name = "Objective", description = "How GP and XP are prioritized.", position = 1)
@@ -98,13 +107,17 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
     @ConfigItem(keyName = "wildernessEscapeHp", name = "Emergency HP %", description = "Runite escape triggers below this HP percentage.", position = 19)
     @Range(min = 10, max = 100)
     default int wildernessEscapeHp() { return 65; }
+    @ConfigItem(keyName = "autoIncludeCombat", name = "Combat in Skill AUTO",
+            description = "Let Skill=AUTO select combat as well as Mining, Woodcutting and Fishing.", position = 19, section = combatSection)
+    default boolean autoIncludeCombat() { return true; }
+
     @ConfigItem(keyName = "combatTarget", name = "Combat target",
             description = "AUTO selects profitable, level-appropriate targets; dungeon/quest targets require being nearby.", position = 20, section = combatSection)
     default CombatTarget combatTarget() { return CombatTarget.AUTO; }
 
     @ConfigItem(keyName = "combatStyle", name = "Combat style",
-            description = "Melee or Ranged; Magic spellcasting is not automated in this version.", position = 21, section = combatSection)
-    default CombatStyle combatStyle() { return CombatStyle.MELEE; }
+            description = "AUTO selects a suitable melee or Ranged style by your unlocked levels; Magic is not automated.", position = 21, section = combatSection)
+    default CombatStyle combatStyle() { return CombatStyle.AUTO; }
 
     @ConfigItem(keyName = "combatAutoGear", name = "Prepare combat weapon",
             description = "Withdraw and wield a suitable scimitar or bow if no weapon is equipped.", position = 22, section = combatSection)
@@ -137,5 +150,13 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
     @ConfigItem(keyName = "combatAllowDangerousAuto", name = "Auto-select dangerous combat",
             description = "Opt into auto-selecting nearby ogresses, ankou and other high-risk monsters.", position = 28, section = combatSection)
     default boolean combatAllowDangerousAuto() { return false; }
+
+    @ConfigItem(keyName = "autoIncludeProcessing", name = "Processing in Skill AUTO",
+            description = "AUTO compares positive-margin, stocked Cooking/Crafting/Smithing recipes with gathering and combat.", position = 29, section = processingSection)
+    default boolean autoIncludeProcessing() { return true; }
+
+    @ConfigItem(keyName = "processingTarget", name = "Processing recipe",
+            description = "AUTO chooses a profitable recipe for the selected processing skill.", position = 30, section = processingSection)
+    default ProcessingTarget processingTarget() { return ProcessingTarget.AUTO; }
 
 }

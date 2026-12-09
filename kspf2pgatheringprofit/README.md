@@ -1,12 +1,34 @@
-# KSP F2P Gathering Profit v0.0.8
+# KSP F2P Gathering Profit v0.0.9
 
-Profit-oriented F2P skilling **and combat** for `KSPOG/ksppluginsrelease`.
+Profit-oriented F2P gathering, combat, Cooking, Crafting and Smithing for `KSPOG/ksppluginsrelease`.
 
 ## Modes
 
-The existing Skill selector now includes `COMBAT` alongside `AUTO`, `MINING`,
-`WOODCUTTING`, and `FISHING`. **AUTO remains the original gathering-only
-mode**, to avoid unexpectedly initiating combat on a skiller account.
+The Skill selector includes `AUTO`, `MINING`, `WOODCUTTING`, `FISHING`,
+`COMBAT`, `COOKING`, `CRAFTING`, and `SMITHING`.
+
+**AUTO now compares the expected profits** of unlocked gathering methods, safe
+combat candidates and profitable Cooking/Crafting/Smithing recipes that can
+actually be made from available bank or inventory stock. Select a skill to
+restrict the method family. `Combat in Skill AUTO` and `Processing in Skill
+AUTO` both default to **enabled** and can be switched off independently.
+For combat, `Combat style = AUTO` now chooses an appropriate melee/Ranged
+style based on skills and available gear. `Combat target = AUTO` selects
+the most attractive eligible monster.
+
+The automatic planner makes one initial bank audit when processing is
+enabled, then periodically re-evaluates market value and available supplies.
+It will not intentionally initiate higher-risk combat without the separate
+dangerous-target opt-in. The objective and GP/XP weighting are shared across
+method families; XP comparisons outside gathering are conservative
+heuristics rather than measured rates.
+
+This version's **processing is bank-stock only**. It does *not* automatically
+purchase missing ore, food, gems or other processing inputs at the GE, and
+will not select a processing recipe with a non-positive estimated margin.
+`Projected margin/h` is an estimate based on GE prices, recipe throughput,
+input costs and an estimated 2% sale tax; it excludes travel and other
+unmodeled expenses. Do not treat it as guaranteed profit.
 
 Select **Skill = COMBAT** to activate the independent combat controller.
 `Combat target = AUTO` picks the strongest appropriate supported candidate
@@ -62,7 +84,7 @@ PvP and Deadman worlds.
 
 ### Combat gear and food
 
-`Combat style` is `MELEE` or `RANGED`. With **Prepare combat weapon**
+`Combat style` is `AUTO`, `MELEE` or `RANGED`. With **Prepare combat weapon**
 enabled, the controller can withdraw/equip the highest available level-
 appropriate **scimitar** or **shortbow**, plus suitable **arrows** for Ranged.
 It does **not** automatically select full armour or configure autocast.
@@ -100,6 +122,37 @@ buy supplies on the Grand Exchange; stock the bank first.
   as 0 GP but may still be collected.
 - Counts combat XP separately from gathering XP.
 
+## Cooking, Crafting and Smithing processing
+
+Choose **Skill = COOKING**, **CRAFTING** or **SMITHING** to restrict
+processing to one skill, or set Skill to **AUTO** to compare processing
+against gathering and combat. The `Processing recipe` dropdown provides
+an optional fixed recipe. `AUTO` chooses the best available recipe with
+a positive modeled margin.
+
+| Skill | Supported F2P recipes | Minimum level |
+|---|---|---|
+| Cooking | Chocolate dust, Pastry dough, Pie shells | 1 |
+| Cooking | Uncooked berry pies | 10 |
+| Cooking | Chocolate cakes | 50 |
+| Crafting | Soft clay | 1 |
+| Crafting | Cut sapphires, emeralds, rubies, diamonds | 20, 27, 34, 43 |
+| Smithing | Bronze, iron, silver, steel, gold, mithril, adamantite, runite bars | 1, 15, 20, 30, 40, 50, 70, 85 |
+
+For Cooking and Crafting, items are combined from the bank using Microbot's
+inventory-combine and production-widget helpers. For Smithing, the controller
+visits the **Al Kharid furnace at (3273, 3186, 0)** and smelts the selected
+bar. It bank-deposits the results and refills the inputs between batches.
+The iron recipe uses a 50% furnace success assumption when estimating
+profit. No item or bar is assumed unlocked merely because its market rate
+is high: the required skill level and materials must be available.
+
+Processing reports output value and **approximate realized margin**.
+The estimate assumes inputs were valued at current GE prices, not their
+historical purchase cost, and does not model every failed production or
+secondary container return. Full equipment/recipe execution and live
+smelting-widget behavior must still be verified in the client.
+
 ## Existing gathering methods
 
 Mining: Copper, Tin, Iron, Coal, Mithril, Adamantite, Runite.
@@ -109,7 +162,7 @@ Woodcutting: Trees, Oak, Willow, Yew.
 Fishing: Shrimps/Anchovies, Trout/Salmon, Lobster, Tuna/Swordfish.
 
 Original gathering progression, world hopping, tools, banking and Karamja
-ferries are unchanged by `Skill = COMBAT`.
+ferries remain in their original modes.
 
 ## Sources
 
