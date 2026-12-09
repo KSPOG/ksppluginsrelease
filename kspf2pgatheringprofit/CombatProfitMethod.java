@@ -13,10 +13,10 @@ import net.runelite.api.coords.WorldPoint;
  */
 public enum CombatProfitMethod
 {
-    CHICKENS("Chicken", 1, 1, 0, true, new WorldPoint(3235, 3295, 0),
-            "Feather", "Bones"),
-    COWS("Cow", 12, 1, 0, true, new WorldPoint(3174, 3336, 0),
-            "Cowhide", "Bones", "Raw beef"),
+    CHICKENS("Chicken", 1, 1, 0, true, new WorldPoint(3229, 3298, 0),
+            "Feather"),
+    COWS("Cow", 12, 1, 0, true, new WorldPoint(3252, 3270, 0),
+            "Cowhide"),
     MONKEYS("Monkey", 5, 1, 32_000, false, null, "Monkey bones"),
     BEARS("Bear", 30, 1, 15_000, false, null, "Bear fur"),
     IMPS("Imp", 25, 1, 49_000, false, null,
