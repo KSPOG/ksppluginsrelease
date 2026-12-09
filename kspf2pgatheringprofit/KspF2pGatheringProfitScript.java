@@ -234,8 +234,15 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         if (Rs2Bank.getBankLiveEpoch() > 0)
         {
             initialBankAuditComplete = true;
-            if (Rs2Bank.isOpen()) Rs2Bank.closeBank();
-            return false;
+            if (config.skillMode() == KspF2pGatheringProfitConfig.SkillMode.AUTO
+                    && Rs2Bank.isOpen())
+            {
+                Rs2Bank.closeBank();
+                return false;
+            }
+            // In a manual processing mode, keep the already-open bank so
+            // the recipe can withdraw materials without an extra round trip.
+            return true;
         }
         long now = System.currentTimeMillis();
         if (bankAuditStartedAt == 0L) bankAuditStartedAt = now;
