@@ -206,25 +206,9 @@ final class KspF2pCombatController
 
     private void selectMethod(long now)
     {
-        CombatProfitMethod forced = CombatProfitMethod.selected(config.combatTarget());
-        CombatProfitMethod selected = forced;
+        CombatProfitMethod selected = previewAutoCandidate();
         int combat = combatLevel();
         int ranged = Rs2Player.getRealSkillLevel(Skill.RANGED);
-        if (forced == null)
-        {
-            for (CombatProfitMethod candidate : CombatProfitMethod.values())
-            {
-                if (combat < candidate.recommendedCombat) continue;
-                if (config.combatStyle() == KspF2pGatheringProfitConfig.CombatStyle.RANGED
-                        && ranged < candidate.recommendedRanged) continue;
-                // Dungeon/quest targets are eligible only when their NPCs are
-                // already loaded near us; never path blindly into gated areas.
-                if (!candidate.simpleSurfaceLocation && !npcNearby(candidate)) continue;
-                if (!config.combatAllowDangerousAuto() && dangerousAutoTarget(candidate)) continue;
-                if (selected == null || priority(candidate) > priority(selected))
-                    selected = candidate;
-            }
-        }
         lastSelect = now;
         if (selected == null)
         {
@@ -261,6 +245,58 @@ final class KspF2pCombatController
             status = "Selected " + selected.npcName;
             gearDescription = recommendedGear();
         }
+    }
+
+    /** A selection preview shared by COMBAT and the cross-skill AUTO planner. */
+    CombatProfitMethod previewAutoCandidate()
+    {
+        if (config == null) return null;
+        final int combat = combatLevel();
+        final int ranged = Rs2Player.getRealSkillLevel(Skill.RANGED);
+        if (combat <= 0) return null;
+
+        CombatProfitMethod forced = CombatProfitMethod.selected(config.combatTarget());
+        if (forced != null)
+        {
+            if (combat < forced.recommendedCombat ||
+                    (config.combatStyle() == KspF2pGatheringProfitConfig.CombatStyle.RANGED &&
+                            ranged < forced.recommendedRanged)) return null;
+            if (config.skillMode() == KspF2pGatheringProfitConfig.SkillMode.AUTO &&
+                    !forced.simpleSurfaceLocation && !npcNearby(forced)) return null;
+            return forced;
+        }
+
+        CombatProfitMethod best = null;
+        for (CombatProfitMethod candidate : CombatProfitMethod.values())
+        {
+            if (combat < candidate.recommendedCombat) continue;
+            if (config.combatStyle() == KspF2pGatheringProfitConfig.CombatStyle.RANGED &&
+                    ranged < candidate.recommendedRanged) continue;
+            if (!candidate.simpleSurfaceLocation && !npcNearby(candidate)) continue;
+            if (!config.combatAllowDangerousAuto() && dangerousAutoTarget(candidate)) continue;
+            if (best == null || priority(candidate) > priority(best)) best = candidate;
+        }
+        return best;
+    }
+
+    /** Conservative gross-profit heuristic, not a promise of net income. */
+    int projectedProfitPerHour(CombatProfitMethod candidate)
+    {
+        if (candidate == null) return 0;
+        if (candidate == CombatProfitMethod.COWS)
+            return (int) Math.min(Integer.MAX_VALUE, 120L * priceForItem(1739));
+        if (candidate == CombatProfitMethod.CHICKENS)
+            return (int) Math.min(Integer.MAX_VALUE, 300L * priceForItem(314));
+        return Math.max(0, (int) (candidate.guideGpHour * .75));
+    }
+
+    private long priceForItem(int id)
+    {
+        WikiPrice price = Rs2GrandExchange.getRealTimePrices(id);
+        if (price == null) return 0;
+        int sell = Math.min(price.buyPrice, price.sellPrice);
+        if (sell <= 0) sell = Math.max(price.buyPrice, price.sellPrice);
+        return Math.max(0, sell);
     }
 
     private boolean dangerousAutoTarget(CombatProfitMethod candidate)
@@ -551,7 +587,13 @@ final class KspF2pCombatController
 
     private boolean isRanged()
     {
-        return config.combatStyle() == KspF2pGatheringProfitConfig.CombatStyle.RANGED;
+        if (config.combatStyle() == KspF2pGatheringProfitConfig.CombatStyle.RANGED) return true;
+        if (config.combatStyle() == KspF2pGatheringProfitConfig.CombatStyle.MELEE) return false;
+        int ranged = Rs2Player.getRealSkillLevel(Skill.RANGED);
+        int melee = Math.max(Rs2Player.getRealSkillLevel(Skill.ATTACK),
+                             Rs2Player.getRealSkillLevel(Skill.STRENGTH));
+        return method != null && ranged >= Math.max(20, method.recommendedRanged)
+                && ranged >= melee + 10;
     }
 
     private boolean wearingBow()
