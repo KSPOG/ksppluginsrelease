@@ -33,18 +33,28 @@ public class KspF2pGatheringProfitOverlay extends OverlayPanel
             return super.render(graphics);
         }
 
-        panelComponent.setPreferredSize(new Dimension(script.isCombatMode() ? 320 : 260, 0));
+        panelComponent.setPreferredSize(new Dimension(
+                script.isCombatMode() || script.isProcessingMode() ? 320 : 260, 0));
         panelComponent.getChildren().add(TitleComponent.builder()
                 .text("KSP F2P Gathering Profit v" + KspF2pGatheringProfitPlugin.VERSION)
                 .build());
+        panelComponent.getChildren().add(LineComponent.builder().left("Skill").right(script.getActiveSkill()).build());
         panelComponent.getChildren().add(LineComponent.builder().left("Status").right(script.getStatus()).build());
         panelComponent.getChildren().add(LineComponent.builder().left("Method").right(script.getMethodName()).build());
         panelComponent.getChildren().add(LineComponent.builder()
-                .left(script.isCombatMode() ? "Guide GP/h*" : "Est GP/h")
+                .left(script.isCombatMode() ? "Guide GP/h*" : script.isProcessingMode() ? "Projected margin/h*" : "Est GP/h")
                 .right(script.isCombatMode() && script.getGpHour() == 0 ? "-" : String.format("%,d", script.getGpHour())).build());
-        panelComponent.getChildren().add(LineComponent.builder()
-                .left(script.isCombatMode() ? "Loot GP/h**" : "Measured GP/h")
-                .right(String.format("%,d", script.getRealGpHour())).build());
+        if (!script.isProcessingMode())
+            panelComponent.getChildren().add(LineComponent.builder()
+                    .left(script.isCombatMode() ? "Loot GP/h**" : "Measured GP/h")
+                    .right(String.format("%,d", script.getRealGpHour())).build());
+        if (script.isProcessingMode())
+        {
+            panelComponent.getChildren().add(LineComponent.builder()
+                    .left("Gross output value").right(String.format("%,d", script.getCombatLootGp())).build());
+            panelComponent.getChildren().add(LineComponent.builder()
+                    .left("Realized margin**").right(String.format("%,d", script.getProcessingMargin())).build());
+        }
         if (script.isCombatMode())
         {
             panelComponent.getChildren().add(LineComponent.builder()
@@ -53,24 +63,27 @@ public class KspF2pGatheringProfitOverlay extends OverlayPanel
                     .left("Gear").right(script.getGearHint()).build());
         }
         panelComponent.getChildren().add(LineComponent.builder().left("Location").right(script.getLocation()).build());
-        if (!script.isCombatMode())
+        if (!script.isCombatMode() && !script.isProcessingMode())
         {
             panelComponent.getChildren().add(LineComponent.builder().left("World hops").right(Integer.toString(script.getHops())).build());
             panelComponent.getChildren().add(LineComponent.builder().left("Escape").right(script.getEscape().name()).build());
         }
-        if (!script.isCombatMode())
+        if (!script.isCombatMode() && !script.isProcessingMode())
             panelComponent.getChildren().add(LineComponent.builder().left("Est XP/h").right(String.format("%,d", script.getXpHour())).build());
         panelComponent.getChildren().add(LineComponent.builder().left("Actual XP/h").right(String.format("%,d", script.getActualXpHour())).build());
         panelComponent.getChildren().add(LineComponent.builder().left("XP gained").right(String.format("%,d", script.getXpGained())).build());
         panelComponent.getChildren().add(LineComponent.builder()
-                .left(script.isCombatMode() ? "Items looted" : "Failures")
-                .right(Integer.toString(script.isCombatMode() ? script.getGathered() : script.getFailures())).build());
+                .left(script.isCombatMode() ? "Items looted" : script.isProcessingMode() ? "Items made" : "Failures")
+                .right(Integer.toString(script.isCombatMode() || script.isProcessingMode() ? script.getGathered() : script.getFailures())).build());
         if (script.isCombatMode())
         {
             panelComponent.getChildren().add(LineComponent.builder().left("Failures")
                     .right(Integer.toString(script.getFailures())).build());
             panelComponent.getChildren().add(LineComponent.builder().left("*Guide / **Gross loot").right("Not net profit").build());
         }
+        if (script.isProcessingMode())
+            panelComponent.getChildren().add(LineComponent.builder()
+                    .left("*Price estimate").right("**Before travel").build());
 
         Instant started = plugin.getStarted();
         if (started != null)
