@@ -1,4 +1,4 @@
-# KSP F2P Gathering Profit v0.0.13
+# KSP F2P Gathering Profit v0.0.14
 
 Profit-oriented F2P gathering, combat, Cooking, Crafting and Smithing for `KSPOG/ksppluginsrelease`.
 
@@ -23,9 +23,10 @@ dangerous-target opt-in. The objective and GP/XP weighting are shared across
 method families; XP comparisons outside gathering are conservative
 heuristics rather than measured rates.
 
-This version's **processing is bank-stock only**. It does *not* automatically
-purchase missing ore, food, gems or other processing inputs at the GE, and
-will not select a processing recipe with a non-positive estimated margin.
+**Processing now supports optional automatic GE purchases** for missing
+recipe ingredients and tools, subject to coin reserve, spending limits and
+a positive projected profit margin. It does not purchase unrelated supplies,
+perform quests, or borrow other plugins' GE offers.
 `Projected margin/h` is an estimate based on GE prices, recipe throughput,
 input costs and an estimated 2% sale tax; it excludes travel and other
 unmodeled expenses. Do not treat it as guaranteed profit.
@@ -104,8 +105,8 @@ Food is configurable (default `Trout`). The controller eats at the
 configured HP percentage, attempts to bank when food is exhausted and
 stops attacking if critically low on HP without food. A missing food
 bank stock triggers a 30-second retry guard instead of a rapid bank loop.
-It does **not**
-buy supplies on the Grand Exchange; stock the bank first.
+Combat food and ranged ammunition still require bank stock; only the
+supported processing recipes automatically purchase required GE inputs.
 
 ### Combat looting and accounting
 
@@ -221,6 +222,40 @@ ferries remain in their original modes.
 - The plugin logs the exact selected booth ID/coordinates or Banker
   coordinates before interaction, and logs missing targets without
   redirecting the player to another guild or restricted destination.
+
+## v0.0.14 Grand Exchange and production reliability
+
+- **Auto Buy / Sell:** The **Grand Exchange Automation** section enables
+  GE trading (default on), buying missing processing inputs, and selling
+  verified outputs gathered, looted or produced during this plugin run.
+  Only these tracked quantities may be sold; unrelated bank contents
+  are never intentionally liquidated.
+- **Profit checks:** Compare current estimated output sell prices with
+  input buy prices, estimated GE tax and processing throughput. Reject
+  insufficient-margin production purchases, missing market prices and
+  orders above the configured budget/coin reserve.
+- **Offer state:** One plugin-owned GE offer at a time; uses available F2P
+  slots and waits for live slot state and collection acknowledgement.
+  No modification, cancellation or collection of unrelated GE offers.
+  A partial/unconfirmed or long-running offer pauses for manual review
+  rather than generating duplicate purchases or sales.
+- **Banking:** When banking, choose the nearest accessible whitelisted
+  F2P bank based on the player location. If a stale GE bank destination
+  is still pinned after travelling to Al Kharid, reselect Al Kharid Bank
+  when no bank walk is active. GE trading itself must still travel to
+  the Grand Exchange.
+- **Furnace:** Clicking Smelt to open the interface is now a separate
+  acknowledgement step from choosing Make-All. While production is
+  active, wait for inventory progress; after 12 seconds without
+  progress retry, with a maximum of three attempts.
+- **Bank actions:** Withdraw/deposit operations wait for inventory
+  acknowledgment before retrying; no repeated every-tick clicks.
+- **Overlay:** Shows GE state, approximate trade spend and sale value.
+
+**Accounting note:** GE spend/sale totals currently use order prices
+rather than the exact confirmed fills; they are estimates, not realized
+profit. Unfilled offers, trade limits, price changes, travel, consumables
+and other market risks still require careful live testing.
 
 ## Build
 
