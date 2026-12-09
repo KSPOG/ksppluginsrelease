@@ -1,4 +1,4 @@
-# KSP F2P Gathering Profit v0.0.17
+# KSP F2P Gathering Profit v0.0.18
 
 Profit-oriented F2P gathering, combat, Cooking, Crafting and Smithing for `KSPOG/ksppluginsrelease`.
 
@@ -308,6 +308,24 @@ and other market risks still require careful live testing.
 **AUTO bank audit tradeoff:** inventory-ready starts intentionally defer
 the initial bank scan; higher-profit methods requiring banked ingredients
 may not be considered until a later bank refresh/re-evaluation.
+
+## v0.0.18 Ignore inactive bank booth objects
+
+- Fix an observed bank-interaction loop at Draynor: object `10527` is
+  named `Bank booth` but Microbot reports `actions=[]`, so it cannot
+  perform `Bank`. Earlier code chose the nearest object only by name
+  and reachability and retried it indefinitely.
+- The F2P bank selector now queries RuneLite's **effective object
+  composition and actions** before selection. Select only nearby,
+  reachable booths whose actual menu contains the `Bank` action.
+  Non-interactive variants are ignored even when they are closer.
+- Search nearby reachable **Banker** NPCs with a verified `Bank`
+  menu action as a fallback. A booth click returning false does not
+  prevent trying a valid nearby Banker.
+- Leave a five-second bank-widget acknowledgement window after
+  interaction and throttle missing-target warnings to 15 seconds.
+- Preserve the chosen nearest **accessible F2P bank** and existing
+  distance restrictions that exclude Cook's Guild and far-away objects.
 
 ## Build
 
