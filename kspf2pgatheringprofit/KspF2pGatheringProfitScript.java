@@ -62,6 +62,11 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
 
     private KspF2pGatheringProfitConfig config;
     private final KspF2pCombatController combatController = new KspF2pCombatController();
+    private final KspF2pProcessingController processingController = new KspF2pProcessingController();
+    private volatile KspF2pGatheringProfitConfig.SkillMode effectiveMode;
+    private long lastAutoDecisionAt, bankAuditStartedAt;
+    private boolean initialBankAuditComplete;
+    private int cookingStartXp, craftingStartXp, smithingStartXp;
     private int attackStartXp, strengthStartXp, defenceStartXp, rangedStartXp,
             magicStartXp, hitpointsStartXp, prayerStartXp;
     private volatile long lastCombatXpSampleAt;
@@ -100,6 +105,13 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         hitpointsStartXp = skillXp(Skill.HITPOINTS);
         prayerStartXp = skillXp(Skill.PRAYER);
         combatController.start(config);
+        processingController.start();
+        effectiveMode = config.skillMode() == KspF2pGatheringProfitConfig.SkillMode.AUTO ? null : config.skillMode();
+        lastAutoDecisionAt = bankAuditStartedAt = 0L;
+        initialBankAuditComplete = false;
+        cookingStartXp = skillXp(Skill.COOKING);
+        craftingStartXp = skillXp(Skill.CRAFTING);
+        smithingStartXp = skillXp(Skill.SMITHING);
         lastCombatXpSampleAt = 0L;
         cachedCombatXpGained = 0;
         lastInventoryQuantity = 0;
@@ -119,17 +131,45 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
                 return;
             }
 
-            // Combat owns its own targeting, looting, healing and banking.
-            // Skilling's gathering-method state must not run in combat mode.
-            if (config.skillMode() == KspF2pGatheringProfitConfig.SkillMode.COMBAT)
+            KspF2pGatheringProfitConfig.SkillMode selected = config.skillMode();
+            if (selected == KspF2pGatheringProfitConfig.SkillMode.AUTO)
+            {
+                if (!auditProcessingBank()) return;
+                long now = System.currentTimeMillis();
+                long decisionInterval = Math.max(1, config.reevaluateMinutes()) * 60_000L;
+                if (effectiveMode == null || now - lastAutoDecisionAt >= decisionInterval)
+                {
+                    if (!Rs2Player.isInCombat() && !Rs2Player.isInteracting()
+                            && !Rs2Player.isAnimating())
+                        evaluateAutoProfit();
+                }
+                selected = effectiveMode;
+                if (selected == null)
+                {
+                    status = "No unlocked, stocked profitable method; retrying";
+                    return;
+                }
+            }
+            else effectiveMode = selected;
+
+            if (selected == KspF2pGatheringProfitConfig.SkillMode.COMBAT)
             {
                 combatController.tick();
+                return;
+            }
+            if (isProcessingSkill(selected))
+            {
+                if (processingController.method() == null)
+                    processingController.choose(processingController.selectBest(config,
+                            KspF2pProcessingController.skillForMode(selected)));
+                processingController.tick(config);
                 return;
             }
 
             trackYield();
             if (method != null && method.wilderness() && wildernessSafety()) return;
-            if (method == null || System.currentTimeMillis() - lastEval >= config.reevaluateMinutes() * 60_000L) evaluate();
+            if (method == null || (config.skillMode() != KspF2pGatheringProfitConfig.SkillMode.AUTO
+                    && System.currentTimeMillis() - lastEval >= config.reevaluateMinutes() * 60_000L)) evaluate();
             if (method == null)
             {
                 halt("No unlocked method for selected skill/target (Mining "
@@ -169,6 +209,112 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         {
             recover(ex.getClass().getSimpleName());
             Microbot.log("KSP F2P Gathering Profit: " + ex.getMessage());
+        }
+    }
+
+    private static boolean isProcessingSkill(KspF2pGatheringProfitConfig.SkillMode mode)
+    {
+        return mode == KspF2pGatheringProfitConfig.SkillMode.COOKING
+                || mode == KspF2pGatheringProfitConfig.SkillMode.CRAFTING
+                || mode == KspF2pGatheringProfitConfig.SkillMode.SMITHING;
+    }
+
+    /**
+     * A single initial bank audit is necessary before stock-based processing
+     * prices can compete with gathering and combat. An inaccessible bank never
+     * blocks the other modes forever.
+     */
+    private boolean auditProcessingBank()
+    {
+        if (!config.autoIncludeProcessing() || initialBankAuditComplete) return true;
+        if (Rs2Bank.getBankLiveEpoch() > 0)
+        {
+            initialBankAuditComplete = true;
+            if (Rs2Bank.isOpen()) Rs2Bank.closeBank();
+            return false;
+        }
+        long now = System.currentTimeMillis();
+        if (bankAuditStartedAt == 0L) bankAuditStartedAt = now;
+        if (now - bankAuditStartedAt > 45_000L)
+        {
+            initialBankAuditComplete = true;
+            status = "Bank audit timed out; using available methods";
+            return true;
+        }
+        status = "Auditing bank inputs for profitable processing";
+        KspVerifiedBank.walkToBankAndOpenBank();
+        return false;
+    }
+
+    /**
+     * Cross-skill profit planner. Prices, stock and level requirements must
+     * support a candidate; guide estimates and XP heuristics are not net
+     * realized income. It only switches while safe to do so.
+     */
+    private void evaluateAutoProfit()
+    {
+        evaluate();
+        KspF2pGatheringProfitConfig.SkillMode winner = method == null ? null : toMode(method.skill);
+        double best = method == null ? -1 : score(gpHour, xpHour);
+        String chosen = method == null ? "none" : method.name();
+        int comparableGp = method == null ? 0 : gpHour;
+
+        if (config.autoIncludeCombat())
+        {
+            CombatProfitMethod combat = combatController.previewAutoCandidate();
+            if (combat != null)
+            {
+                int combatGp = combatController.projectedProfitPerHour(combat);
+                double rating = score(combatGp, Math.max(2_000, combat.recommendedCombat * 250));
+                if (rating > best)
+                {
+                    best = rating;
+                    comparableGp = combatGp;
+                    winner = KspF2pGatheringProfitConfig.SkillMode.COMBAT;
+                    chosen = combat.name();
+                }
+            }
+        }
+
+        ProcessingProfitMethod processing = config.autoIncludeProcessing()
+                ? processingController.selectBest(config, null) : null;
+        if (processing != null)
+        {
+            int processingGp = processingController.projectedProfitPerHour(processing);
+            int estimatedXp = processing.skill == Skill.COOKING ? 3_000
+                    : processing.skill == Skill.CRAFTING ? 11_000 : 9_000;
+            double rating = score(processingGp, estimatedXp);
+            if (rating > best)
+            {
+                best = rating;
+                comparableGp = processingGp;
+                winner = toMode(processing.skill);
+                chosen = processing.name();
+            }
+        }
+
+        if (winner != null && isProcessingSkill(winner)) processingController.choose(processing);
+        if (winner != effectiveMode)
+        {
+            log.info("KSP F2P AUTO method selected | skill={} method={} projectedGpHour={} objective={}",
+                    winner, chosen, comparableGp, config.objective());
+        }
+        effectiveMode = winner;
+        status = winner == null ? "No profitable method" : "AUTO: " + chosen;
+        lastAutoDecisionAt = System.currentTimeMillis();
+    }
+
+    private static KspF2pGatheringProfitConfig.SkillMode toMode(Skill skill)
+    {
+        switch (skill)
+        {
+            case MINING: return KspF2pGatheringProfitConfig.SkillMode.MINING;
+            case WOODCUTTING: return KspF2pGatheringProfitConfig.SkillMode.WOODCUTTING;
+            case FISHING: return KspF2pGatheringProfitConfig.SkillMode.FISHING;
+            case COOKING: return KspF2pGatheringProfitConfig.SkillMode.COOKING;
+            case CRAFTING: return KspF2pGatheringProfitConfig.SkillMode.CRAFTING;
+            case SMITHING: return KspF2pGatheringProfitConfig.SkillMode.SMITHING;
+            default: throw new IllegalArgumentException("Unsupported profit skill " + skill);
         }
     }
 
