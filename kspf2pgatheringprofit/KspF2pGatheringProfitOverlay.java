@@ -10,9 +10,17 @@ import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Locale;
 
+/**
+ * Compact, grouped status display. Avoids wrapping long GE status strings
+ * into the adjacent fields (previously "GE sale queued ... batching locally"
+ * occupied three or four lines in the 260px panel).
+ */
 public class KspF2pGatheringProfitOverlay extends OverlayPanel
 {
+    private static final int PANEL_WIDTH = 306;
+    private static final int MAX_VALUE_LENGTH = 33;
     private final KspF2pGatheringProfitPlugin plugin;
 
     @Inject
@@ -24,84 +32,110 @@ public class KspF2pGatheringProfitOverlay extends OverlayPanel
         setNaughty();
     }
 
+    private void section(String heading)
+    {
+        panelComponent.getChildren().add(TitleComponent.builder().text(heading).build());
+    }
+
+    private void line(String label, String value)
+    {
+        panelComponent.getChildren().add(LineComponent.builder()
+                .left(label).right(clip(value)).build());
+    }
+
+    private static String clip(String value)
+    {
+        if (value == null || value.isEmpty()) return "-";
+        String clean = value.replace('\n', ' ').replace('\r', ' ').trim();
+        return clean.length() <= MAX_VALUE_LENGTH ? clean
+                : clean.substring(0, MAX_VALUE_LENGTH - 3) + "...";
+    }
+
+    private static String humanize(String text)
+    {
+        if (text == null || text.isEmpty() || "-".equals(text)) return "-";
+        String[] parts = text.toLowerCase(Locale.ROOT).replace('_', ' ').split(" ");
+        StringBuilder out = new StringBuilder();
+        for (String part : parts)
+        {
+            if (part.isEmpty()) continue;
+            if (out.length() > 0) out.append(' ');
+            out.append(Character.toUpperCase(part.charAt(0))).append(part.substring(1));
+        }
+        return out.toString();
+    }
+
+    private static String shortStatus(String raw)
+    {
+        if (raw == null) return "-";
+        if (raw.startsWith("Gathering:")) return "Gathering";
+        if (raw.startsWith("Walking:")) return "Travelling to resources";
+        if (raw.startsWith("GE sale queued")) return "Batching locally";
+        if (raw.startsWith("GE ") && raw.length() > MAX_VALUE_LENGTH)
+            return clip(raw.substring(3));
+        return clip(raw);
+    }
+
+    private static String gp(long value)
+    {
+        return String.format("%,d GP", value);
+    }
+
     @Override
     public Dimension render(Graphics2D graphics)
     {
         KspF2pGatheringProfitScript script = plugin.getScript();
-        if (script == null)
-        {
-            return super.render(graphics);
-        }
+        if (script == null) return super.render(graphics);
 
-        panelComponent.setPreferredSize(new Dimension(
-                script.isCombatMode() || script.isProcessingMode() ? 320 : 260, 0));
-        panelComponent.getChildren().add(TitleComponent.builder()
-                .text("KSP F2P Gathering Profit v" + KspF2pGatheringProfitPlugin.VERSION)
-                .build());
-        panelComponent.getChildren().add(LineComponent.builder().left("Skill").right(script.getActiveSkill()).build());
-        panelComponent.getChildren().add(LineComponent.builder().left("Status").right(script.getStatus()).build());
-        panelComponent.getChildren().add(LineComponent.builder()
-                .left("GE").right(script.getGeStatus()).build());
+        panelComponent.setPreferredSize(new Dimension(PANEL_WIDTH, 0));
+        section("KSP F2P Profit  v" + KspF2pGatheringProfitPlugin.VERSION);
+
+        line("Skill", humanize(script.getActiveSkill()));
+        line("Method", humanize(script.getMethodName()));
+        line("Activity", shortStatus(script.getStatus()));
+        line("GE", shortStatus(script.getGeStatus()));
+        if (script.getGeQueuedValue() > 0)
+            line("Queued sales", gp(script.getGeQueuedValue()));
+
+        section("PROFIT");
+        line(script.isProcessingMode() ? "Projected margin/h" : "Est. GP/h",
+                gp(script.getGpHour()));
+        if (!script.isProcessingMode())
+            line(script.isCombatMode() ? "Gross loot/h" : "Measured GP/h",
+                    gp(script.getRealGpHour()));
+        else
+            line("Estimated margin", gp(script.getProcessingMargin()));
+
+        if (script.isCombatMode())
+            line("Loot value", gp(script.getCombatLootGp()));
         if (script.getGeSpent() > 0 || script.getGeReceived() > 0)
         {
-            panelComponent.getChildren().add(LineComponent.builder()
-                    .left("GE spend (est)").right(String.format("%,d", script.getGeSpent())).build());
-            panelComponent.getChildren().add(LineComponent.builder()
-                    .left("GE sales (est)").right(String.format("%,d", script.getGeReceived())).build());
+            line("GE spent (estimate)", gp(script.getGeSpent()));
+            line("GE sales (estimate)", gp(script.getGeReceived()));
         }
-        panelComponent.getChildren().add(LineComponent.builder().left("Method").right(script.getMethodName()).build());
-        panelComponent.getChildren().add(LineComponent.builder()
-                .left(script.isCombatMode() ? "Guide GP/h*" : script.isProcessingMode() ? "Projected margin/h*" : "Est GP/h")
-                .right(script.isCombatMode() && script.getGpHour() == 0 ? "-" : String.format("%,d", script.getGpHour())).build());
-        if (!script.isProcessingMode())
-            panelComponent.getChildren().add(LineComponent.builder()
-                    .left(script.isCombatMode() ? "Loot GP/h**" : "Measured GP/h")
-                    .right(String.format("%,d", script.getRealGpHour())).build());
-        if (script.isProcessingMode())
-        {
-            panelComponent.getChildren().add(LineComponent.builder()
-                    .left("Gross output value").right(String.format("%,d", script.getCombatLootGp())).build());
-            panelComponent.getChildren().add(LineComponent.builder()
-                    .left("Realized margin**").right(String.format("%,d", script.getProcessingMargin())).build());
-        }
-        if (script.isCombatMode())
-        {
-            panelComponent.getChildren().add(LineComponent.builder()
-                    .left("Loot value").right(String.format("%,d", script.getCombatLootGp())).build());
-            panelComponent.getChildren().add(LineComponent.builder()
-                    .left("Gear").right(script.getGearHint()).build());
-        }
-        panelComponent.getChildren().add(LineComponent.builder().left("Location").right(script.getLocation()).build());
-        if (!script.isCombatMode() && !script.isProcessingMode())
-        {
-            panelComponent.getChildren().add(LineComponent.builder().left("World hops").right(Integer.toString(script.getHops())).build());
-            panelComponent.getChildren().add(LineComponent.builder().left("Escape").right(script.getEscape().name()).build());
-        }
-        if (!script.isCombatMode() && !script.isProcessingMode())
-            panelComponent.getChildren().add(LineComponent.builder().left("Est XP/h").right(String.format("%,d", script.getXpHour())).build());
-        panelComponent.getChildren().add(LineComponent.builder().left("Actual XP/h").right(String.format("%,d", script.getActualXpHour())).build());
-        panelComponent.getChildren().add(LineComponent.builder().left("XP gained").right(String.format("%,d", script.getXpGained())).build());
-        panelComponent.getChildren().add(LineComponent.builder()
-                .left(script.isCombatMode() ? "Items looted" : script.isProcessingMode() ? "Items made" : "Failures")
-                .right(Integer.toString(script.isCombatMode() || script.isProcessingMode() ? script.getGathered() : script.getFailures())).build());
-        if (script.isCombatMode())
-        {
-            panelComponent.getChildren().add(LineComponent.builder().left("Failures")
-                    .right(Integer.toString(script.getFailures())).build());
-            panelComponent.getChildren().add(LineComponent.builder().left("*Guide / **Gross loot").right("Not net profit").build());
-        }
-        if (script.isProcessingMode())
-            panelComponent.getChildren().add(LineComponent.builder()
-                    .left("*Price estimate").right("**Before travel").build());
 
+        section("SESSION");
+        line("XP/h", String.format("%,d", script.getActualXpHour()));
+        line("XP gained", String.format("%,d", script.getXpGained()));
+        if (script.isCombatMode())
+        {
+            line("Items looted", String.format("%,d", script.getGathered()));
+            line("Gear", script.getGearHint());
+        }
+        else if (script.isProcessingMode())
+            line("Items produced", String.format("%,d", script.getGathered()));
+        else if (script.getHops() > 0)
+            line("World hops", String.format("%,d", script.getHops()));
+
+        if (script.getFailures() > 0)
+            line("Failures", Integer.toString(script.getFailures()));
+        line("Location", script.getLocation());
         Instant started = plugin.getStarted();
         if (started != null)
         {
-            long seconds = Duration.between(started, Instant.now()).getSeconds();
-            panelComponent.getChildren().add(LineComponent.builder()
-                    .left("Runtime")
-                    .right(String.format("%02d:%02d:%02d", seconds / 3600, (seconds % 3600) / 60, seconds % 60))
-                    .build());
+            long seconds = Math.max(0, Duration.between(started, Instant.now()).getSeconds());
+            line("Runtime", String.format("%02d:%02d:%02d",
+                    seconds / 3600, (seconds % 3600) / 60, seconds % 60));
         }
 
         return super.render(graphics);

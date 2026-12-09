@@ -168,6 +168,22 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
             KspF2pGatheringProfitConfig.SkillMode selected = config.skillMode();
             if (selected == KspF2pGatheringProfitConfig.SkillMode.AUTO)
             {
+                // Pick from current inventory before scheduling any initial
+                // bank audit. If a valid selected method can already run,
+                // opening a bank adds no value and can interrupt gathering.
+                if (!initialBankAuditComplete && effectiveMode == null
+                        && !Rs2Bank.isOpen() && Rs2Bank.getBankLiveEpoch() <= 0
+                        && !Rs2Player.isMoving()
+                        && Rs2Walker.getCurrentTarget() == null)
+                {
+                    evaluateAutoProfit();
+                    if (methodCanStartFromInventory())
+                    {
+                        initialBankAuditComplete = true;
+                        LOG.info("KSP F2P AUTO bank audit deferred | method={} inventory inputs sufficient",
+                                getMethodName());
+                    }
+                }
                 if (!auditProcessingBank()) return;
                 long now = System.currentTimeMillis();
                 long decisionInterval = Math.max(1, config.reevaluateMinutes()) * 60_000L;
@@ -258,11 +274,37 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
      * prices can compete with gathering and combat. An inaccessible bank never
      * blocks the other modes forever.
      */
+    private boolean methodCanStartFromInventory()
+    {
+        if (isProcessingSkill(effectiveMode))
+            return processingController.hasInventoryInputs(processingController.method());
+        if (effectiveMode == KspF2pGatheringProfitConfig.SkillMode.MINING
+                || effectiveMode == KspF2pGatheringProfitConfig.SkillMode.WOODCUTTING
+                || effectiveMode == KspF2pGatheringProfitConfig.SkillMode.FISHING)
+            return method != null && loadoutReady();
+        return false;
+    }
+
     private boolean auditProcessingBank()
     {
         boolean processingEnabled = config.autoIncludeProcessing()
                 || isProcessingSkill(config.skillMode());
         if (!processingEnabled || initialBankAuditComplete) return true;
+        // A selected processing recipe can start directly with inventory
+        // inputs. Manual processing modes also get this fast path.
+        if (isProcessingSkill(config.skillMode())
+                && processingController.method() == null)
+        {
+            ProcessingProfitMethod ready = processingController.selectBest(
+                    config, KspF2pProcessingController.skillForMode(config.skillMode()));
+            if (processingController.hasInventoryInputs(ready))
+                processingController.choose(ready);
+        }
+        if (methodCanStartFromInventory())
+        {
+            initialBankAuditComplete = true;
+            return true;
+        }
         if (Rs2Bank.isOpen())
         {
             initialBankAuditComplete = true;
@@ -1149,6 +1191,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     }
 
     public String getGeStatus() { return geController.status(); }
+    public long getGeQueuedValue() { return geController.queuedSaleValue(); }
     public long getGeSpent() { return geController.spent(); }
     public long getGeReceived() { return geController.received(); }
 

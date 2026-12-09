@@ -122,6 +122,19 @@ final class KspF2pProcessingController
         return quote == null ? 0 : Math.max(0, quote.buyPrice);
     }
 
+    /**
+     * The inventory alone can support a batch. Checking the bank to
+     * evaluate unrelated recipes is unnecessary in this case.
+     */
+    boolean hasInventoryInputs(ProcessingProfitMethod recipe)
+    {
+        if (recipe == null) return false;
+        return Rs2Inventory.itemQuantity(recipe.firstId) >= recipe.firstAmount
+                && (recipe.secondId == 0
+                    || Rs2Inventory.itemQuantity(recipe.secondId) >= recipe.secondAmount)
+                && (recipe.toolId == 0 || Rs2Inventory.hasItem(recipe.toolId));
+    }
+
     boolean hasStock(ProcessingProfitMethod recipe)
     {
         if (recipe == null) return false;
