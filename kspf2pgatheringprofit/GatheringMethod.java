@@ -5,6 +5,14 @@ import net.runelite.api.coords.WorldPoint;
 
 public enum GatheringMethod
 {
+    COPPER(Skill.MINING, 1, "Rocks", "Mine", "Copper ore", 436, 700, 12000, null,
+            new WorldPoint(3284, 3363, 0)),
+    TIN(Skill.MINING, 1, "Rocks", "Mine", "Tin ore", 438, 700, 12000, null,
+            new WorldPoint(3284, 3363, 0)),
+    TREE(Skill.WOODCUTTING, 1, "Tree", "Chop down", "Logs", 1511, 850, 21000, null,
+            new WorldPoint(3161, 3456, 0)),
+    SHRIMPS_ANCHOVIES(Skill.FISHING, 1, "Fishing spot", "Net", "Raw shrimps", 317, 700, 10000, "Small fishing net",
+            new WorldPoint(3086, 3229, 0)),
     IRON(Skill.MINING, 15, "Iron rocks", "Mine", "Iron ore", 440, 900, 45000, null,
             new WorldPoint(3284, 3363, 0), new WorldPoint(3175, 3368, 0)),
     COAL(Skill.MINING, 30, "Coal rocks", "Mine", "Coal", 453, 500, 25000, null,

@@ -1,6 +1,7 @@
 package net.runelite.client.plugins.microbot.kspf2pgatheringprofit;
 
 import net.runelite.api.Player;
+import net.runelite.api.gameval.ObjectID;
 import net.runelite.api.Skill;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.plugins.microbot.Microbot;
@@ -34,6 +35,12 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     private static final WorldPoint PORT_SARIM_DOCK = new WorldPoint(3029, 3217, 0);
     private static final WorldPoint KARAMJA_DOCK = new WorldPoint(2956, 3146, 0);
     private static final String[] KARAMJA_SAILORS = {"Seaman Lorris", "Seaman Thresnor", "Captain Tobias"};
+    private static final Set<Integer> COPPER_ROCK_IDS = new HashSet<>(Arrays.asList(
+            ObjectID.COPPER_ROCKS, ObjectID.COPPER_ROCKS_10943,
+            ObjectID.COPPER_ROCKS_11161, ObjectID.COPPER_ROCKS_37944));
+    private static final Set<Integer> TIN_ROCK_IDS = new HashSet<>(Arrays.asList(
+            ObjectID.TIN_ROCKS, ObjectID.TIN_ROCKS_11360,
+            ObjectID.TIN_ROCKS_11361, ObjectID.TIN_ROCKS_37945));
     private static final String COINS = "Coins";
     private static final int KARAMJA_MIN_DEPARTURE_COINS = 60;
     private static final int KARAMJA_MIN_RETURN_COINS = 30;
@@ -102,7 +109,10 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
             if (method == null || System.currentTimeMillis() - lastEval >= config.reevaluateMinutes() * 60_000L) evaluate();
             if (method == null)
             {
-                halt("No unlocked method");
+                halt("No unlocked method for selected skill/target (Mining "
+                        + Rs2Player.getRealSkillLevel(Skill.MINING)
+                        + ", Woodcutting " + Rs2Player.getRealSkillLevel(Skill.WOODCUTTING)
+                        + ", Fishing " + Rs2Player.getRealSkillLevel(Skill.FISHING) + ")");
                 return;
             }
 
@@ -259,6 +269,8 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
 
     private int productQuantity(GatheringMethod candidate)
     {
+        if (candidate == GatheringMethod.SHRIMPS_ANCHOVIES)
+            return Rs2Inventory.count("Raw shrimps") + Rs2Inventory.count("Raw anchovies");
         if (candidate == GatheringMethod.TROUT_SALMON)
             return Rs2Inventory.count("Raw trout") + Rs2Inventory.count("Raw salmon");
         if (candidate == GatheringMethod.TUNA_SWORDFISH)
@@ -269,6 +281,8 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     private boolean isMethodProduct(String name)
     {
         if (name == null || method == null) return false;
+        if (method == GatheringMethod.SHRIMPS_ANCHOVIES)
+            return name.equalsIgnoreCase("Raw shrimps") || name.equalsIgnoreCase("Raw anchovies");
         if (method == GatheringMethod.TROUT_SALMON)
             return name.equalsIgnoreCase("Raw trout") || name.equalsIgnoreCase("Raw salmon");
         if (method == GatheringMethod.TUNA_SWORDFISH)
@@ -526,9 +540,17 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         }
         else
         {
-            Rs2TileObjectModel node = Microbot.getRs2TileObjectCache().query()
-                    .withName(method.nodeName)
-                    .nearestOnClientThread(20);
+            // Low-level copper and tin rocks are both named "Rocks".
+            // Identify them by the exact OSRS rock object IDs rather than
+            // clicking a nearby iron rock or the wrong ore.
+            Rs2TileObjectModel node = (method == GatheringMethod.COPPER || method == GatheringMethod.TIN)
+                    ? Microbot.getRs2TileObjectCache().query()
+                        .where(rock -> (method == GatheringMethod.COPPER
+                                ? COPPER_ROCK_IDS : TIN_ROCK_IDS).contains(rock.getId()))
+                        .nearestOnClientThread(20)
+                    : Microbot.getRs2TileObjectCache().query()
+                        .withName(method.nodeName)
+                        .nearestOnClientThread(20);
             clicked = node != null && node.click(method.action);
         }
 
