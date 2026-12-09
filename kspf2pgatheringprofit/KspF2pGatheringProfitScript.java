@@ -150,6 +150,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
                 saleDepositId = saleDepositBefore = 0;
                 saleDepositName = null;
             }
+            combatController.flushConfirmedDeposits();
             // GE owns the scheduler while placing/monitoring/collecting an
             // offer, preventing competing bank and production clicks.
             if (geController.tick(config)) return;
