@@ -3,6 +3,7 @@ package net.runelite.client.plugins.microbot.kspf2pgatheringprofit;
 import net.runelite.api.Player;
 import net.runelite.api.NPCComposition;
 import net.runelite.api.ObjectID;
+import net.runelite.api.Experience;
 import net.runelite.api.Skill;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.plugins.microbot.Microbot;
@@ -22,6 +23,9 @@ import net.runelite.client.plugins.microbot.util.security.Login;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 
 import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -79,6 +83,9 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
             magicStartXp, hitpointsStartXp, prayerStartXp;
     private volatile long lastCombatXpSampleAt;
     private volatile int cachedCombatXpGained;
+    private long skillProgressSampleAt;
+    private KspF2pGatheringProfitConfig.SkillMode skillProgressMode;
+    private List<SkillProgress> cachedSkillProgress = Collections.emptyList();
     private volatile GatheringMethod method;
     private volatile GatheringMethod preparedMethod;
     private volatile WorldPoint location;
@@ -126,6 +133,9 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         craftingStartXp = skillXp(Skill.CRAFTING);
         smithingStartXp = skillXp(Skill.SMITHING);
         lastCombatXpSampleAt = 0L;
+        skillProgressSampleAt = 0L;
+        skillProgressMode = null;
+        cachedSkillProgress = Collections.emptyList();
         cachedCombatXpGained = 0;
         lastInventoryQuantity = 0;
         lastUnitValue = 0;
@@ -1190,6 +1200,127 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         status = "Stopped: " + reason;
     }
 
+    /**
+     * Immutable real-level progress snapshot. Combat level is not a single XP
+     * skill, so combat displays the trained primary combat skill and HP.
+     */
+    public static final class SkillProgress
+    {
+        public final Skill skill;
+        public final int level;
+        public final int currentXp;
+        public final int xpToNext;
+        public final int xpIntoLevel;
+        public final int levelXpSpan;
+        public final int percentage;
+
+        private SkillProgress(Skill skill, int level, int xp)
+        {
+            this.skill = skill;
+            this.level = Math.max(1, Math.min(99, level));
+            this.currentXp = Math.max(0, xp);
+            if (this.level >= 99)
+            {
+                xpToNext = 0;
+                xpIntoLevel = 1;
+                levelXpSpan = 1;
+                percentage = 100;
+            }
+            else
+            {
+                int levelStart = Experience.getXpForLevel(this.level);
+                int nextLevel = Experience.getXpForLevel(this.level + 1);
+                levelXpSpan = Math.max(1, nextLevel - levelStart);
+                xpIntoLevel = Math.max(0, Math.min(levelXpSpan, currentXp - levelStart));
+                xpToNext = Math.max(0, nextLevel - currentXp);
+                percentage = (int) Math.min(100L, 100L * xpIntoLevel / levelXpSpan);
+            }
+        }
+    }
+
+    /**
+     * One client-thread snapshot per second, reused by the overlay. Sampling
+     * real levels/XP together avoids mixed level and XP values on level-up.
+     */
+    public synchronized List<SkillProgress> getSkillProgress()
+    {
+        KspF2pGatheringProfitConfig.SkillMode mode = effectiveMode;
+        if (mode == null) return Collections.emptyList();
+        long now = System.currentTimeMillis();
+        if (mode == skillProgressMode && now - skillProgressSampleAt < 1_000L)
+            return cachedSkillProgress;
+
+        final Skill primary;
+        final Skill secondary;
+        if (mode == KspF2pGatheringProfitConfig.SkillMode.COMBAT)
+        {
+            // Use the combat skill with the largest recorded gain this
+            // session. Otherwise choose the configured weapon style.
+            Skill[] candidates = {Skill.ATTACK, Skill.STRENGTH, Skill.DEFENCE,
+                    Skill.RANGED, Skill.MAGIC, Skill.PRAYER};
+            int[] baseline = {attackStartXp, strengthStartXp, defenceStartXp,
+                    rangedStartXp, magicStartXp, prayerStartXp};
+            int[] combatXp = Microbot.getClientThread().runOnClientThreadOptional(() -> {
+                if (Microbot.getClient() == null) return null;
+                int[] values = new int[candidates.length];
+                for (int i = 0; i < candidates.length; i++)
+                    values[i] = Microbot.getClient().getSkillExperience(candidates[i]);
+                return values;
+            }).orElse(null);
+            Skill chosen = config != null
+                    && config.combatStyle() == KspF2pGatheringProfitConfig.CombatStyle.RANGED
+                    ? Skill.RANGED : Skill.ATTACK;
+            int highest = 0;
+            if (combatXp != null)
+                for (int i = 0; i < candidates.length; i++)
+                {
+                    int gained = combatXp[i] - baseline[i];
+                    if (gained > highest)
+                    {
+                        highest = gained;
+                        chosen = candidates[i];
+                    }
+                }
+            primary = chosen;
+            secondary = Skill.HITPOINTS;
+        }
+        else
+        {
+            switch (mode)
+            {
+                case MINING: primary = Skill.MINING; break;
+                case WOODCUTTING: primary = Skill.WOODCUTTING; break;
+                case FISHING: primary = Skill.FISHING; break;
+                case COOKING: primary = Skill.COOKING; break;
+                case CRAFTING: primary = Skill.CRAFTING; break;
+                case SMITHING: primary = Skill.SMITHING; break;
+                default: return Collections.emptyList();
+            }
+            secondary = null;
+        }
+
+        int[] values = Microbot.getClientThread().runOnClientThreadOptional(() -> {
+            if (Microbot.getClient() == null) return null;
+            if (secondary == null)
+                return new int[]{Microbot.getClient().getRealSkillLevel(primary),
+                        Microbot.getClient().getSkillExperience(primary)};
+            return new int[]{Microbot.getClient().getRealSkillLevel(primary),
+                    Microbot.getClient().getSkillExperience(primary),
+                    Microbot.getClient().getRealSkillLevel(secondary),
+                    Microbot.getClient().getSkillExperience(secondary)};
+        }).orElse(null);
+        if (values == null) return cachedSkillProgress;
+
+        List<SkillProgress> result = new ArrayList<>(secondary == null ? 1 : 2);
+        result.add(new SkillProgress(primary, values[0], values[1]));
+        if (secondary != null)
+            result.add(new SkillProgress(secondary, values[2], values[3]));
+        cachedSkillProgress = Collections.unmodifiableList(result);
+        skillProgressMode = mode;
+        skillProgressSampleAt = now;
+        return cachedSkillProgress;
+    }
+
     public String getGeStatus() { return geController.status(); }
     public long getGeQueuedValue() { return geController.queuedSaleValue(); }
     public long getGeSpent() { return geController.spent(); }
@@ -1307,6 +1438,9 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         processingController.reset();
         geController.reset();
         effectiveMode = null;
+        skillProgressSampleAt = 0L;
+        skillProgressMode = null;
+        cachedSkillProgress = Collections.emptyList();
         method = null;
         preparedMethod = null;
         location = null;
