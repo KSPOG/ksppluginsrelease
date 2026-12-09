@@ -13,6 +13,9 @@ Select **Skill = COMBAT** to activate the independent combat controller.
 based on level recommendations and a comparative guide estimate. It can travel
 automatically to the straightforward surface chicken/cow fields; other targets
 are selected in AUTO only when their NPCs are already loaded nearby.
+Dangerous nearby targets (Ogresses, Ankou, Chaos Dwarves, Lesser Demons,
+Dark Wizards) additionally require **Auto-select dangerous combat**.
+This option defaults to **off**.
 
 **High-level dungeon and quest-gated targets:** choose the target manually and
 walk into the correct room first. This version does not claim to solve
@@ -42,6 +45,10 @@ For Ogress Warriors/Shamans, you must have access to Corsair Cove Dungeon.
 | Ogress Warriors | 70 | 60 | Nearby only, quest area | Rune drops, runes |
 | Ogress Shamans | 85 | 80 | Nearby only, quest area | Rune drops, runes |
 
+The surface destinations are the Lumbridge north chicken farm (3229,3298,0)
+and east cow field (3252,3270,0). The controller will never intentionally
+route a high-level target through an unknown locked dungeon entrance.
+
 The levels are **conservative automation recommendations**, not game-enforced
 requirements. The guide estimates come from the OSRS Wiki F2P money-making
 guide and may include processing or gameplay steps this plugin does not do.
@@ -49,7 +56,9 @@ Guide estimates are for comparison only and are *not* net earnings.
 
 **Not yet automated:** Magic spell selection/casting, Obor, Bryophyta,
 safespot positioning, tanning cowhides, and quest/key acquisition.
-Do not enable riskier targets on an unprepared account.
+Do not enable riskier targets on an unprepared account. With
+**Avoid Wilderness** enabled, combat also refuses to run on Wilderness,
+PvP and Deadman worlds.
 
 ### Combat gear and food
 
@@ -71,7 +80,9 @@ Suggested gear progression:
 
 Food is configurable (default `Trout`). The controller eats at the
 configured HP percentage, attempts to bank when food is exhausted and
-stops attacking if critically low on HP without food. It does **not**
+stops attacking if critically low on HP without food. A missing food
+bank stock triggers a 30-second retry guard instead of a rapid bank loop.
+It does **not**
 buy supplies on the Grand Exchange; stock the bank first.
 
 ### Combat looting and accounting
