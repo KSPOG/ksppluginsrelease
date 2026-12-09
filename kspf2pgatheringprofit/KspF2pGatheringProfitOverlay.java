@@ -3,6 +3,7 @@ package net.runelite.client.plugins.microbot.kspf2pgatheringprofit;
 import net.runelite.client.ui.overlay.OverlayPanel;
 import net.runelite.client.ui.overlay.OverlayPosition;
 import net.runelite.client.ui.overlay.components.LineComponent;
+import net.runelite.client.ui.overlay.components.ProgressBarComponent;
 import net.runelite.client.ui.overlay.components.TitleComponent;
 
 import javax.inject.Inject;
@@ -11,6 +12,7 @@ import java.awt.Graphics2D;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
+import java.util.List;
 
 /**
  * Compact, grouped status display. Avoids wrapping long GE status strings
@@ -96,6 +98,32 @@ public class KspF2pGatheringProfitOverlay extends OverlayPanel
         line("GE", shortStatus(script.getGeStatus()));
         if (script.getGeQueuedValue() > 0)
             line("Queued sales", gp(script.getGeQueuedValue()));
+
+        List<KspF2pGatheringProfitScript.SkillProgress> skillLevels = script.getSkillProgress();
+        if (!skillLevels.isEmpty())
+        {
+            section("SKILL PROGRESS");
+            for (KspF2pGatheringProfitScript.SkillProgress progress : skillLevels)
+            {
+                String skillName = humanize(progress.skill.name());
+                line(skillName, "Level " + progress.level + " / 99");
+
+                // RuneLite's native progress bar handles scaling in the
+                // overlay layout, rather than drawing graphics by hand.
+                ProgressBarComponent bar = new ProgressBarComponent();
+                bar.setMinimum(0);
+                bar.setMaximum(progress.levelXpSpan);
+                bar.setValue(progress.xpIntoLevel);
+                bar.setLabelDisplayMode(ProgressBarComponent.LabelDisplayMode.PERCENTAGE);
+                panelComponent.getChildren().add(bar);
+
+                if (progress.level < 99)
+                    line("To level " + (progress.level + 1),
+                            String.format("%,d XP", progress.xpToNext));
+                else
+                    line("Level 99", "Maximum level");
+            }
+        }
 
         section("PROFIT");
         line(script.isProcessingMode() ? "Projected margin/h" : "Est. GP/h",
