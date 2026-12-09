@@ -64,6 +64,8 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     private final KspF2pCombatController combatController = new KspF2pCombatController();
     private int attackStartXp, strengthStartXp, defenceStartXp, rangedStartXp,
             magicStartXp, hitpointsStartXp, prayerStartXp;
+    private volatile long lastCombatXpSampleAt;
+    private volatile int cachedCombatXpGained;
     private volatile GatheringMethod method;
     private volatile GatheringMethod preparedMethod;
     private volatile WorldPoint location;
@@ -98,6 +100,8 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         hitpointsStartXp = skillXp(Skill.HITPOINTS);
         prayerStartXp = skillXp(Skill.PRAYER);
         combatController.start(config);
+        lastCombatXpSampleAt = 0L;
+        cachedCombatXpGained = 0;
         lastInventoryQuantity = 0;
         lastUnitValue = 0;
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(this::loop, 0, 600, TimeUnit.MILLISECONDS);
@@ -919,17 +923,43 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
 
     public int getXpGained()
     {
-        if (isCombatMode())
-            return Math.max(0, skillXp(Skill.ATTACK) - attackStartXp)
-                    + Math.max(0, skillXp(Skill.STRENGTH) - strengthStartXp)
-                    + Math.max(0, skillXp(Skill.DEFENCE) - defenceStartXp)
-                    + Math.max(0, skillXp(Skill.RANGED) - rangedStartXp)
-                    + Math.max(0, skillXp(Skill.MAGIC) - magicStartXp)
-                    + Math.max(0, skillXp(Skill.HITPOINTS) - hitpointsStartXp)
-                    + Math.max(0, skillXp(Skill.PRAYER) - prayerStartXp);
+        if (isCombatMode()) return combatXpGained();
         return Math.max(0, skillXp(Skill.MINING) - miningStartXp)
                 + Math.max(0, skillXp(Skill.WOODCUTTING) - woodcuttingStartXp)
                 + Math.max(0, skillXp(Skill.FISHING) - fishingStartXp);
+    }
+
+    private synchronized int combatXpGained()
+    {
+        long now = System.currentTimeMillis();
+        if (lastCombatXpSampleAt > 0L && now - lastCombatXpSampleAt < 1_000L)
+            return cachedCombatXpGained;
+
+        // Sample all seven combat skills in a single client-thread callback.
+        int[] xp = Microbot.getClientThread().runOnClientThreadOptional(() -> {
+            if (Microbot.getClient() == null) return null;
+            return new int[] {
+                Microbot.getClient().getSkillExperience(Skill.ATTACK),
+                Microbot.getClient().getSkillExperience(Skill.STRENGTH),
+                Microbot.getClient().getSkillExperience(Skill.DEFENCE),
+                Microbot.getClient().getSkillExperience(Skill.RANGED),
+                Microbot.getClient().getSkillExperience(Skill.MAGIC),
+                Microbot.getClient().getSkillExperience(Skill.HITPOINTS),
+                Microbot.getClient().getSkillExperience(Skill.PRAYER)
+            };
+        }).orElse(null);
+        if (xp != null)
+        {
+            cachedCombatXpGained = Math.max(0, xp[0] - attackStartXp)
+                    + Math.max(0, xp[1] - strengthStartXp)
+                    + Math.max(0, xp[2] - defenceStartXp)
+                    + Math.max(0, xp[3] - rangedStartXp)
+                    + Math.max(0, xp[4] - magicStartXp)
+                    + Math.max(0, xp[5] - hitpointsStartXp)
+                    + Math.max(0, xp[6] - prayerStartXp);
+            lastCombatXpSampleAt = now;
+        }
+        return cachedCombatXpGained;
     }
 
     public int getActualXpHour()
