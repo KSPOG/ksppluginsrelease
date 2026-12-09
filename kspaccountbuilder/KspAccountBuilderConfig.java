@@ -204,7 +204,7 @@ public interface KspAccountBuilderConfig extends Config
     )
     default boolean doBreaks()
     {
-        return true;
+        return false;
     }
 
     @Range(min = 5, max = 300)
