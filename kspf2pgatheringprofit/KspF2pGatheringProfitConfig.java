@@ -15,14 +15,22 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
     @ConfigSection(name = "Combat Profit", description = "Monster profit, gear, food and loot controls", position = 50)
     String combatSection = "combatProfit";
 
+    @ConfigSection(name = "Processing Profit", description = "F2P Cooking, Crafting and Smithing", position = 60)
+    String processingSection = "processingProfit";
+
     String GROUP = "ksp-f2p-gathering-profit";
 
     enum Objective { MAX_GP, MAX_XP, BALANCED, GP_PRIORITY, XP_PRIORITY }
-    enum SkillMode { AUTO, MINING, WOODCUTTING, FISHING, COMBAT }
+    enum SkillMode { AUTO, MINING, WOODCUTTING, FISHING, COMBAT, COOKING, CRAFTING, SMITHING }
     enum MiningTarget { AUTO, COPPER, TIN, IRON, COAL, MITHRIL, ADAMANTITE, RUNITE }
     enum WoodcuttingTarget { AUTO, TREE, OAK, WILLOW, YEW }
     enum FishingTarget { AUTO, SHRIMPS_ANCHOVIES, TROUT_SALMON, LOBSTER, TUNA_SWORDFISH }
     enum CombatStyle { AUTO, MELEE, RANGED }
+    enum ProcessingTarget {
+        AUTO, CHOCOLATE_DUST, SOFT_CLAY, CUT_SAPPHIRE, CUT_EMERALD,
+        CUT_RUBY, CUT_DIAMOND, BRONZE_BAR, IRON_BAR, SILVER_BAR,
+        STEEL_BAR, GOLD_BAR, MITHRIL_BAR, ADAMANTITE_BAR, RUNITE_BAR
+    }
     enum CombatTarget {
         AUTO, CHICKENS, COWS, MONKEYS, BEARS, IMPS, WIZARDS,
         DARK_WIZARDS, ZAMORAK_MONKS, HILL_GIANTS, ELEMENTAL_WIZARDS,
@@ -141,5 +149,13 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
     @ConfigItem(keyName = "combatAllowDangerousAuto", name = "Auto-select dangerous combat",
             description = "Opt into auto-selecting nearby ogresses, ankou and other high-risk monsters.", position = 28, section = combatSection)
     default boolean combatAllowDangerousAuto() { return false; }
+
+    @ConfigItem(keyName = "autoIncludeProcessing", name = "Processing in Skill AUTO",
+            description = "AUTO compares positive-margin, stocked Cooking/Crafting/Smithing recipes with gathering and combat.", position = 29, section = processingSection)
+    default boolean autoIncludeProcessing() { return true; }
+
+    @ConfigItem(keyName = "processingTarget", name = "Processing recipe",
+            description = "AUTO chooses a profitable recipe for the selected processing skill.", position = 30, section = processingSection)
+    default ProcessingTarget processingTarget() { return ProcessingTarget.AUTO; }
 
 }
