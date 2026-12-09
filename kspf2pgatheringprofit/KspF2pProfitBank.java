@@ -1,7 +1,9 @@
 package net.runelite.client.plugins.microbot.kspf2pgatheringprofit;
 
 import net.runelite.api.coords.WorldPoint;
-import net.runelite.client.plugins.microbot.kspbank.KspVerifiedBank;
+import net.runelite.client.plugins.microbot.Microbot;
+import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
+import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.bank.enums.BankLocation;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
@@ -31,6 +33,8 @@ final class KspF2pProfitBank
         BankLocation.LUMBRIDGE_FRONT
     };
     private static final int BANK_APPROACH_DISTANCE = 7;
+    private static final int BANK_ENTITY_RADIUS = 12;
+    private static final int BANK_CLICK_RADIUS = 9;
 
     private static BankLocation destination;
     private static long lastWalkRequestAt;
@@ -84,16 +88,57 @@ final class KspF2pProfitBank
         if (now - lastOpenAttemptAt < 2_500L) return false;
         lastOpenAttemptAt = now;
 
-        // Only interact after reaching the selected ordinary bank. At this
-        // distance, nearby bank booths/bankers belong to that bank.
-        boolean opened = KspVerifiedBank.openBank();
-        if (opened || Rs2Bank.isOpen())
+        // A bank *destination* does not constrain KspVerifiedBank.openBank():
+        // that helper searches EVERY loaded booth, which led it to the
+        // Cook's Guild booth at 3147,3449 even while standing at the GE.
+        // Query both entity type AND coordinates before issuing any click.
+        Rs2TileObjectModel booth = Microbot.getRs2TileObjectCache().query()
+                .fromWorldView()
+                .withName("Bank booth")
+                .within(target, BANK_ENTITY_RADIUS)
+                .within(BANK_CLICK_RADIUS)
+                .nearestOnClientThread();
+
+        if (booth != null && booth.isReachable())
         {
-            reset();
-            return true;
+            LOG.info("KSP F2P bank interaction | destination={} type=booth id={} tile={} player={}",
+                    destination, booth.getId(), booth.getWorldLocation(), player);
+            if (booth.click("Bank"))
+                return confirmOpened();
+            return false;
         }
-        LOG.debug("KSP F2P bank open pending | bank={} player={}", destination, player);
+
+        // Grand Exchange and other F2P banks expose Banker NPCs. Do not
+        // ignore them merely because an unrelated booth exists in the scene.
+        Rs2NpcModel banker = Microbot.getRs2NpcCache().query()
+                .fromWorldView()
+                .withName("Banker")
+                .within(target, BANK_ENTITY_RADIUS)
+                .within(BANK_CLICK_RADIUS)
+                .nearestOnClientThread();
+        if (banker != null && banker.isReachable())
+        {
+            LOG.info("KSP F2P bank interaction | destination={} type=banker tile={} player={}",
+                    destination, banker.getWorldLocation(), player);
+            if (banker.click("Bank"))
+                return confirmOpened();
+            return false;
+        }
+
+        // Never invoke a global booth scan or click a distant/members-only
+        // target. The current trip remains pinned to the same F2P bank.
+        LOG.warn("KSP F2P bank target missing/unreachable | destination={} target={} player={} booth={} banker={}",
+                destination, target, player,
+                booth == null ? "none" : booth.getWorldLocation(),
+                banker == null ? "none" : banker.getWorldLocation());
         return false;
+    }
+
+    private static boolean confirmOpened()
+    {
+        if (!Rs2Bank.isOpen()) return false;
+        reset();
+        return true;
     }
 
     private static BankLocation chooseBank(WorldPoint player)
