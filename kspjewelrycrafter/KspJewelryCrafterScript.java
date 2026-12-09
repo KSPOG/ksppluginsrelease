@@ -256,8 +256,7 @@ public class KspJewelryCrafterScript extends KspBreakAwareScript
             }
             else
             {
-                state = JewelryCrafterState.BANKING;
-                status = "Checking existing inputs";
+                routeToInputsOrRestock("Checking existing inputs");
             }
             return;
         }
@@ -285,9 +284,37 @@ public class KspJewelryCrafterScript extends KspBreakAwareScript
         }
         else
         {
-            state = JewelryCrafterState.BANKING;
-            status = "Preparing " + selected.getOutputName();
+            routeToInputsOrRestock("Preparing " + selected.getOutputName());
         }
+    }
+
+    /**
+     * The profitability decision needs no furnace interaction. If a valid bank
+     * snapshot already proves that the selected recipe lacks a mould or a
+     * complete set of inputs, go directly to GE. A missing bank snapshot
+     * still requires the normal furnace-bank audit before we can decide.
+     *
+     * Keeping this decision in EVALUATING avoids the redundant journey
+     * GE -> furnace bank -> GE before the first purchase.
+     */
+    private void routeToInputsOrRestock(String bankStatus)
+    {
+        if (Rs2Bank.getBankLiveEpoch() > 0 && activeRecipe != null)
+        {
+            int mouldId = recipeMouldId();
+            boolean mouldAvailable = mouldId > 0
+                    && (inventoryCountById(mouldId) > 0 || bankCountById(mouldId) > 0);
+            if (!mouldAvailable || availableInputUnits() <= 0)
+            {
+                state = JewelryCrafterState.TRAVEL_TO_GE;
+                status = "Bank stock insufficient - restocking at GE";
+                log.info("KSP Jewelry Crafter skipping furnace bank: recipe={} mouldAvailable={} inputUnits={}",
+                        activeRecipe.getOutputName(), mouldAvailable, availableInputUnits());
+                return;
+            }
+        }
+        state = JewelryCrafterState.BANKING;
+        status = bankStatus;
     }
 
     private JewelryRecipe chooseRecipe()
