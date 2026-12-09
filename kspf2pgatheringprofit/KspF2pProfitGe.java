@@ -69,7 +69,7 @@ final class KspF2pProfitGe
     }
 
     String status() { return status; }
-    boolean isBusy() { return pending != null || preparing != null || !sales.isEmpty() || hold; }
+    boolean isBusy() { return pending != null || preparing != null || hold; }
     long spent() { return spent; }
     long received() { return received; }
 
