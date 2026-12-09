@@ -212,6 +212,7 @@ final class KspF2pCombatController
         lastSelect = now;
         if (selected == null)
         {
+            method = null;
             status = "No safe combat target (combat " + combat + ", ranged " + ranged + ")";
             return;
         }
@@ -274,9 +275,35 @@ final class KspF2pCombatController
                     ranged < candidate.recommendedRanged) continue;
             if (!candidate.simpleSurfaceLocation && !npcNearby(candidate)) continue;
             if (!config.combatAllowDangerousAuto() && dangerousAutoTarget(candidate)) continue;
+            if (!suppliesForAuto(candidate)) continue;
             if (best == null || priority(candidate) > priority(best)) best = candidate;
         }
         return best;
+    }
+
+    private boolean suppliesForAuto(CombatProfitMethod candidate)
+    {
+        // AUTO may always start with chickens, but cannot select higher-risk
+        // fights that will immediately stall with no banked food.
+        if (candidate != CombatProfitMethod.CHICKENS
+                && !Rs2Inventory.hasItem(config.combatFood())
+                && !Rs2Bank.hasItem(config.combatFood())) return false;
+        if (config.combatStyle() == KspF2pGatheringProfitConfig.CombatStyle.RANGED)
+            return hasBowAndArrows();
+        return true;
+    }
+
+    private boolean hasBowAndArrows()
+    {
+        boolean bow = wearingBow();
+        if (!bow)
+            for (String item : BOWS)
+                bow |= Rs2Inventory.hasItem(item) || Rs2Bank.hasItem(item);
+        boolean arrows = wearingArrows();
+        if (!arrows)
+            for (String item : ARROWS)
+                arrows |= Rs2Inventory.hasItem(item) || Rs2Bank.hasItem(item);
+        return bow && arrows;
     }
 
     /** Conservative gross-profit heuristic, not a promise of net income. */
@@ -593,7 +620,7 @@ final class KspF2pCombatController
         int melee = Math.max(Rs2Player.getRealSkillLevel(Skill.ATTACK),
                              Rs2Player.getRealSkillLevel(Skill.STRENGTH));
         return method != null && ranged >= Math.max(20, method.recommendedRanged)
-                && ranged >= melee + 10;
+                && ranged >= melee + 10 && hasBowAndArrows();
     }
 
     private boolean wearingBow()
