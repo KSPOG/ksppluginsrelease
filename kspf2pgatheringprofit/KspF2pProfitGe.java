@@ -188,7 +188,7 @@ final class KspF2pProfitGe
                 if (!Rs2Bank.isOpen())
                 {
                     status = "Verifying bought inputs at nearest bank";
-                    KspF2pProfitBank.open();
+                    openNearestBank();
                     return true;
                 }
                 long present = (long) bankCount(collectionPendingItemId)
@@ -294,7 +294,7 @@ final class KspF2pProfitGe
             int carried = Rs2Inventory.itemQuantity(trade.itemId);
             if (carried < trade.quantity)
             {
-                if (!KspF2pProfitBank.open())
+                if (!openNearestBank())
                 {
                     status = "Banking to withdraw sale output " + trade.name;
                     return true;
@@ -318,7 +318,7 @@ final class KspF2pProfitGe
             long needed = (long) trade.quantity * trade.price + config.geCoinReserve();
             if (Rs2Inventory.itemQuantity(COINS) < needed)
             {
-                if (!KspF2pProfitBank.open())
+                if (!openNearestBank())
                 {
                     status = "Banking for GE purchase coins";
                     return true;
@@ -376,6 +376,17 @@ final class KspF2pProfitGe
                     trade.action, trade.itemId, slot);
         nextActionAt = System.currentTimeMillis() + INTERACT_DELAY_MS;
         return true;
+    }
+
+    private boolean openNearestBank()
+    {
+        if (Rs2GrandExchange.isOpen())
+        {
+            status = "Closing GE before opening nearest F2P bank";
+            Rs2GrandExchange.closeExchange();
+            return false;
+        }
+        return KspF2pProfitBank.open();
     }
 
     private boolean ensureExchange()
