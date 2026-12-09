@@ -1,6 +1,8 @@
 package net.runelite.client.plugins.microbot.kspf2pgatheringprofit;
 
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.ObjectComposition;
+import net.runelite.api.NPCComposition;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
@@ -35,10 +37,14 @@ final class KspF2pProfitBank
     private static final int BANK_APPROACH_DISTANCE = 7;
     private static final int BANK_ENTITY_RADIUS = 12;
     private static final int BANK_CLICK_RADIUS = 9;
+    private static final long BANK_INTERACTION_ACK_MS = 5_000L;
+    private static final long MISSING_TARGET_LOG_MS = 15_000L;
 
     private static BankLocation destination;
     private static long lastWalkRequestAt;
     private static long lastOpenAttemptAt;
+    private static long lastMissingTargetLogAt;
+    private static int lastClickedEntityId = -1;
 
     private KspF2pProfitBank() {}
 
@@ -47,6 +53,8 @@ final class KspF2pProfitBank
         destination = null;
         lastWalkRequestAt = 0L;
         lastOpenAttemptAt = 0L;
+        lastMissingTargetLogAt = 0L;
+        lastClickedEntityId = -1;
     }
 
     static synchronized boolean open()
@@ -96,7 +104,9 @@ final class KspF2pProfitBank
 
         if (Rs2Player.isMoving()) return false;
         long now = System.currentTimeMillis();
-        if (now - lastOpenAttemptAt < 2_500L) return false;
+        // A bank click is asynchronous. Give the bank widget sufficient
+        // time to appear instead of sending duplicate clicks every tick.
+        if (now - lastOpenAttemptAt < BANK_INTERACTION_ACK_MS) return false;
         lastOpenAttemptAt = now;
 
         // A bank *destination* does not constrain KspVerifiedBank.openBank():
@@ -108,15 +118,18 @@ final class KspF2pProfitBank
                 .withName("Bank booth")
                 .within(target, BANK_ENTITY_RADIUS)
                 .within(BANK_CLICK_RADIUS)
+                // World objects named "Bank booth" may be decorations or
+                // inactive variants. Only an exposed Bank action is usable.
+                .where(KspF2pProfitBank::hasBankAction)
                 .nearestOnClientThread();
 
         if (booth != null && booth.isReachable())
         {
+            lastClickedEntityId = booth.getId();
             LOG.info("KSP F2P bank interaction | destination={} type=booth id={} tile={} player={}",
                     destination, booth.getId(), booth.getWorldLocation(), player);
-            if (booth.click("Bank"))
-                return confirmOpened();
-            return false;
+            booth.click("Bank");
+            return confirmOpened();
         }
 
         // Grand Exchange and other F2P banks expose Banker NPCs. Do not
@@ -126,22 +139,50 @@ final class KspF2pProfitBank
                 .withName("Banker")
                 .within(target, BANK_ENTITY_RADIUS)
                 .within(BANK_CLICK_RADIUS)
+                .where(KspF2pProfitBank::hasBankAction)
                 .nearestOnClientThread();
         if (banker != null && banker.isReachable())
         {
-            LOG.info("KSP F2P bank interaction | destination={} type=banker tile={} player={}",
-                    destination, banker.getWorldLocation(), player);
-            if (banker.click("Bank"))
-                return confirmOpened();
-            return false;
+            lastClickedEntityId = banker.getId();
+            LOG.info("KSP F2P bank interaction | destination={} type=banker id={} tile={} player={}",
+                    destination, banker.getId(), banker.getWorldLocation(), player);
+            banker.click("Bank");
+            return confirmOpened();
         }
 
         // Never invoke a global booth scan or click a distant/members-only
         // target. The current trip remains pinned to the same F2P bank.
-        LOG.warn("KSP F2P bank target missing/unreachable | destination={} target={} player={} booth={} banker={}",
-                destination, target, player,
-                booth == null ? "none" : booth.getWorldLocation(),
-                banker == null ? "none" : banker.getWorldLocation());
+        if (now - lastMissingTargetLogAt >= MISSING_TARGET_LOG_MS)
+        {
+            lastMissingTargetLogAt = now;
+            LOG.warn("KSP F2P bank no usable Bank action | destination={} target={} player={} booth={} banker={} lastClickedId={}",
+                    destination, target, player,
+                    booth == null ? "none" : booth.getWorldLocation(),
+                    banker == null ? "none" : banker.getWorldLocation(), lastClickedEntityId);
+        }
+        return false;
+    }
+
+    private static boolean hasBankAction(Rs2TileObjectModel object)
+    {
+        if (object == null) return false;
+        ObjectComposition composition = object.getObjectComposition();
+        return composition != null && containsBankAction(composition.getActions());
+    }
+
+    private static boolean hasBankAction(Rs2NpcModel npc)
+    {
+        if (npc == null) return false;
+        NPCComposition definition = Microbot.getClient().getNpcDefinition(npc.getId());
+        return definition != null && containsBankAction(definition.getActions());
+    }
+
+    private static boolean containsBankAction(String[] actions)
+    {
+        if (actions == null) return false;
+        for (String action : actions)
+            if (action != null && "Bank".equalsIgnoreCase(action.trim()))
+                return true;
         return false;
     }
 
