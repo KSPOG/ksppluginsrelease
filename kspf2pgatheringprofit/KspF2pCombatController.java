@@ -3,7 +3,6 @@ package net.runelite.client.plugins.microbot.kspf2pgatheringprofit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.TimeUnit;
 import net.runelite.api.EquipmentInventorySlot;
 import net.runelite.api.WorldType;
 import net.runelite.api.Skill;
@@ -63,8 +62,9 @@ final class KspF2pCombatController
     private long started, lastSelect, attackPendingUntil, lootPendingUntil, currentLootPrice;
     private int pendingLootId = -1, pendingLootBefore;
     private String pendingEquipment;
-    private boolean bankingForLoot;
-    private boolean checkedStarterWeapon;
+    private long pendingEquipDispatchedAt;
+    private int pendingEquipAttempts;
+    private boolean gearBlocked, bankingForLoot, checkedStarterWeapon;
 
     void start(KspF2pGatheringProfitConfig config)
     {
@@ -78,6 +78,9 @@ final class KspF2pCombatController
         lootedItems = failures = 0;
         pendingLootId = -1;
         pendingEquipment = null;
+        pendingEquipDispatchedAt = 0L;
+        pendingEquipAttempts = 0;
+        gearBlocked = false;
         bankingForLoot = false;
         checkedStarterWeapon = false;
     }
@@ -89,6 +92,7 @@ final class KspF2pCombatController
         center = null;
         pendingLootId = -1;
         pendingEquipment = null;
+        gearBlocked = false;
         status = "Stopped";
         gearDescription = "-";
     }
@@ -114,6 +118,11 @@ final class KspF2pCombatController
             selectMethod(now);
         }
         if (method == null) return;
+        if (gearBlocked)
+        {
+            status = "Combat gear unavailable - configure bank / restart";
+            return;
+        }
 
         int hp = Rs2Player.getBoostedSkillLevel(Skill.HITPOINTS);
         int maxHp = Rs2Player.getRealSkillLevel(Skill.HITPOINTS);
@@ -234,6 +243,8 @@ final class KspF2pCombatController
             attackPendingUntil = 0L;
             bankingForLoot = false;
             checkedStarterWeapon = false;
+            gearBlocked = false;
+            pendingEquipment = null;
             LOG.info("KSP F2P combat selected | method={} combat={} ranged={} style={} guideGpHour={} location={} areaMode={}",
                     selected.name(), combat, ranged, config.combatStyle(),
                     selected.guideGpHour, center, center == null ? "nearby-only" : "surface");
@@ -331,6 +342,13 @@ final class KspF2pCombatController
         return Math.max(0, sell);
     }
 
+    private void queueEquip(String name)
+    {
+        pendingEquipment = name;
+        pendingEquipAttempts = 0;
+        pendingEquipDispatchedAt = 0L;
+    }
+
     private void equipPendingItem()
     {
         if (pendingEquipment == null) return;
@@ -339,16 +357,47 @@ final class KspF2pCombatController
             Rs2Bank.closeBank();
             return;
         }
+        // The game can acknowledge the click one or more ticks before the
+        // equipment container updates. Never treat a dispatched click as
+        // confirmation or immediately return to the bank.
+        if (Rs2Equipment.isWearing(pendingEquipment))
+        {
+            LOG.info("KSP F2P combat gear confirmed | item={}", pendingEquipment);
+            pendingEquipment = null;
+            pendingEquipDispatchedAt = 0L;
+            return;
+        }
         if (!Rs2Inventory.hasItem(pendingEquipment))
         {
-            LOG.warn("KSP F2P combat equip cancelled | missing item={}", pendingEquipment);
-            pendingEquipment = null;
+            if (pendingEquipDispatchedAt > 0L
+                    && System.currentTimeMillis() - pendingEquipDispatchedAt < 3_000L)
+            {
+                status = "Waiting for equipped gear";
+                return;
+            }
+            LOG.warn("KSP F2P combat equip failed: item not in inventory or equipment | item={}", pendingEquipment);
+            gearBlocked = true;
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (pendingEquipDispatchedAt > 0L && now - pendingEquipDispatchedAt < 2_500L)
+        {
+            status = "Waiting for Wield/Wear acknowledgement";
+            return;
+        }
+        if (pendingEquipAttempts >= 3)
+        {
+            LOG.warn("KSP F2P combat equip failed after {} attempts | item={}",
+                    pendingEquipAttempts, pendingEquipment);
+            gearBlocked = true;
             return;
         }
         status = "Equipping " + pendingEquipment;
-        String name = pendingEquipment;
-        if (Rs2Inventory.interact(name, "Wield") || Rs2Inventory.interact(name, "Wear"))
-            pendingEquipment = null;
+        boolean clicked = Rs2Inventory.interact(pendingEquipment, "Wield")
+                || Rs2Inventory.interact(pendingEquipment, "Wear");
+        pendingEquipAttempts++;
+        pendingEquipDispatchedAt = now;
+        if (!clicked) failures++;
     }
 
     private boolean loadoutReady()
@@ -389,13 +438,15 @@ final class KspF2pCombatController
                     Rs2Bank.withdrawX(weapon, 1, true);
                     return false;
                 }
-                pendingEquipment = weapon;
+                queueEquip(weapon);
                 Rs2Bank.closeBank();
                 return false;
             }
             if (method != CombatProfitMethod.CHICKENS || isRanged())
             {
+                LOG.warn("KSP F2P combat missing suitable weapon | style={} method={}", config.combatStyle(), method);
                 status = "No usable combat weapon in bank";
+                gearBlocked = true;
                 Rs2Bank.closeBank();
                 return false;
             }
@@ -408,7 +459,7 @@ final class KspF2pCombatController
             {
                 if (Rs2Inventory.hasItem(arrow))
                 {
-                    pendingEquipment = arrow;
+                    queueEquip(arrow);
                     Rs2Bank.closeBank();
                     return false;
                 }
@@ -419,7 +470,9 @@ final class KspF2pCombatController
                     return false;
                 }
             }
+            LOG.warn("KSP F2P combat missing compatible arrows | method={}", method);
             status = "No arrows available in bank";
+            gearBlocked = true;
             Rs2Bank.closeBank();
             return false;
         }
