@@ -79,6 +79,7 @@ public final class KspF2pClueScript extends Script
     private long nextActionAt, nextReadAt, nextBankAt, offerPlacedAt;
     private int activePurchaseId = -1;
     private int hotColdAreaIndex, hotColdTileIndex;
+    private long lastHotColdDigAt;
     private long deviceRequestedAt;
     private int deviceAttempts;
     private boolean waitingForDevice;
@@ -107,6 +108,7 @@ public final class KspF2pClueScript extends Script
         bankChecked.clear();
         activePurchaseId = -1;
         hotColdAreaIndex = hotColdTileIndex = 0;
+        lastHotColdDigAt = 0L;
         deviceRequestedAt = 0;
         deviceAttempts = 0;
         deviceFeedback = waitingForDevice = deviceShaking = false;
@@ -484,6 +486,7 @@ public final class KspF2pClueScript extends Script
         clueName = candidate.label;
         bankChecked.clear();
         hotColdAreaIndex = hotColdTileIndex = 0;
+        lastHotColdDigAt = 0L;
         deviceRequestedAt = 0;
         deviceAttempts = 0;
         deviceFeedback = deviceShaking = waitingForDevice = false;
@@ -1245,34 +1248,42 @@ public final class KspF2pClueScript extends Script
             status = "Awaiting hot/cold device reading";
             return;
         }
-        boolean iceMountain = BeginnerClueCatalog.ICE_MOUNTAIN_HOT_COLD_TILE.equals(center);
-        int digTileCount = iceMountain ? 1 : 81;
-        if (hotColdTileIndex >= digTileCount)
+        // RuneLite's HotColdLocation stores the center of the beginner dig
+        // area. The surrounding 9x9 is a valid dig region, NOT 81 separate
+        // spots to search. Always dig at the center once the device shakes.
+        if (hotColdTileIndex >= 3)
         {
-            status = iceMountain ? "Ice Mountain dig attempted; waiting for clue progress"
-                                 : "9x9 hot/cold area searched; manual review";
+            status = "Hot/cold center dig did not advance clue after 3 tries; manual review";
             return;
         }
-        int dx = (hotColdTileIndex % 9) - 4;
-        int dy = (hotColdTileIndex / 9) - 4;
-        WorldPoint guess = iceMountain ? center : new WorldPoint(center.getX()+dx, center.getY()+dy, 0);
-        if (!guess.equals(player))
+        // If a successful click has not advanced the clue, retry the same
+        // known tile after verification. Never search surrounding tiles.
+        if (hotColdTileIndex > 0 && System.currentTimeMillis() - lastHotColdDigAt < 12_000L)
         {
-            status = iceMountain ? "Walking to Ice Mountain dig tile"
-                                 : "Checking hot/cold dig tile " + (hotColdTileIndex+1) + "/" + digTileCount;
-            if (!Rs2Player.isMoving()) Rs2Walker.walkTo(guess, 0);
+            status = "Waiting for hot/cold clue progress after center dig";
+            return;
+        }
+        if (!center.equals(player))
+        {
+            status = "Walking to known hot/cold dig center";
+            if (!Rs2Player.isMoving()) Rs2Walker.walkTo(center, 0);
             delay(1_500);
             return;
         }
+        status = "Digging at known hot/cold center";
         boolean clicked = Rs2Inventory.interact("Spade", "Dig");
-        diagnostic("Hot/cold dig clicked=" + clicked + " tile=" + guess);
+        diagnostic("Hot/cold center dig clicked=" + clicked + " tile=" + center);
         if (clicked)
         {
             hotColdTileIndex++;
+            lastHotColdDigAt = System.currentTimeMillis();
             requestClueVerification();
             delay(2_000);
         }
-        else status = "Cannot dig at device location";
+        else
+        {
+            status = "Cannot dig at known hot/cold center";
+        }
     }
 
     private static int itemId(String name)
