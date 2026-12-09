@@ -1,7 +1,7 @@
 package net.runelite.client.plugins.microbot.kspf2pgatheringprofit;
 
 import net.runelite.api.Player;
-import net.runelite.api.gameval.ObjectID;
+import net.runelite.api.ObjectID;
 import net.runelite.api.Skill;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.plugins.microbot.Microbot;
