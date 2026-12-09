@@ -22,7 +22,7 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
     enum MiningTarget { AUTO, COPPER, TIN, IRON, COAL, MITHRIL, ADAMANTITE, RUNITE }
     enum WoodcuttingTarget { AUTO, TREE, OAK, WILLOW, YEW }
     enum FishingTarget { AUTO, SHRIMPS_ANCHOVIES, TROUT_SALMON, LOBSTER, TUNA_SWORDFISH }
-    enum CombatStyle { MELEE, RANGED }
+    enum CombatStyle { AUTO, MELEE, RANGED }
     enum CombatTarget {
         AUTO, CHICKENS, COWS, MONKEYS, BEARS, IMPS, WIZARDS,
         DARK_WIZARDS, ZAMORAK_MONKS, HILL_GIANTS, ELEMENTAL_WIZARDS,
@@ -30,7 +30,7 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
         CHAOS_DWARVES, ANKOU, OGRESSES, OGRE_SHAMANS
     }
 
-    @ConfigItem(keyName = "skillMode", name = "Skill", description = "COMBAT runs profit-focused monster farming; AUTO retains its original skilling-only selection.", position = 0)
+    @ConfigItem(keyName = "skillMode", name = "Skill", description = "AUTO compares F2P gathering and combat profit methods; COMBAT chooses only monsters.", position = 0)
     default SkillMode skillMode() { return SkillMode.AUTO; }
 
     @ConfigItem(keyName = "objective", name = "Objective", description = "How GP and XP are prioritized.", position = 1)
@@ -98,13 +98,17 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
     @ConfigItem(keyName = "wildernessEscapeHp", name = "Emergency HP %", description = "Runite escape triggers below this HP percentage.", position = 19)
     @Range(min = 10, max = 100)
     default int wildernessEscapeHp() { return 65; }
+    @ConfigItem(keyName = "autoIncludeCombat", name = "Combat in Skill AUTO",
+            description = "Let Skill=AUTO select combat as well as Mining, Woodcutting and Fishing.", position = 19, section = combatSection)
+    default boolean autoIncludeCombat() { return true; }
+
     @ConfigItem(keyName = "combatTarget", name = "Combat target",
             description = "AUTO selects profitable, level-appropriate targets; dungeon/quest targets require being nearby.", position = 20, section = combatSection)
     default CombatTarget combatTarget() { return CombatTarget.AUTO; }
 
     @ConfigItem(keyName = "combatStyle", name = "Combat style",
-            description = "Melee or Ranged; Magic spellcasting is not automated in this version.", position = 21, section = combatSection)
-    default CombatStyle combatStyle() { return CombatStyle.MELEE; }
+            description = "AUTO selects a suitable melee or Ranged style by your unlocked levels; Magic is not automated.", position = 21, section = combatSection)
+    default CombatStyle combatStyle() { return CombatStyle.AUTO; }
 
     @ConfigItem(keyName = "combatAutoGear", name = "Prepare combat weapon",
             description = "Withdraw and wield a suitable scimitar or bow if no weapon is equipped.", position = 22, section = combatSection)
