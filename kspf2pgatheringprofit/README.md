@@ -234,6 +234,10 @@ ferries remain in their original modes.
   input buy prices, estimated GE tax and processing throughput. Reject
   insufficient-margin production purchases, missing market prices and
   orders above the configured budget/coin reserve.
+- **Sale batching:** Defaults to selling after 25,000 GP of tracked outputs
+  or 20 minutes, whichever happens first. This avoids returning to GE
+  after every Al Kharid furnace batch. When more inputs cannot be
+  afforded, queued outputs can be sold earlier to replenish coins.
 - **Offer state:** One plugin-owned GE offer at a time; uses available F2P
   slots and waits for live slot state and collection acknowledgement.
   No modification, cancellation or collection of unrelated GE offers.
