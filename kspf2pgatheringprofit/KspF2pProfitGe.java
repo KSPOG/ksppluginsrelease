@@ -47,13 +47,13 @@ final class KspF2pProfitGe
     private boolean collectionWasBuy;
     private int collectionBankBefore, collectionQuantity;
     private volatile String status = "GE idle";
-    private volatile long spent, received;
+    private volatile long spent, received, queuedSaleValue;
 
     void start()
     {
         sales.clear();
         pending = preparing = null;
-        nextActionAt = spent = received = 0L;
+        nextActionAt = spent = received = queuedSaleValue = 0L;
         hold = forceSale = false;
         firstSaleQueuedAt = 0L;
         collectionPendingAt = 0L;
@@ -68,7 +68,7 @@ final class KspF2pProfitGe
     {
         sales.clear();
         pending = preparing = null;
-        firstSaleQueuedAt = 0L;
+        firstSaleQueuedAt = queuedSaleValue = 0L;
         forceSale = false;
         collectionPendingAt = 0L;
         collectionPendingItemId = 0;
@@ -82,6 +82,7 @@ final class KspF2pProfitGe
     boolean isBusy() { return pending != null || preparing != null || hold; }
     long spent() { return spent; }
     long received() { return received; }
+    long queuedSaleValue() { return queuedSaleValue; }
 
     void recordSale(int itemId, String name, int quantity)
     {
@@ -223,6 +224,7 @@ final class KspF2pProfitGe
             long value = 0L;
             for (Sale queued : sales)
                 value += (long) queued.quantity * quote(queued.itemId, false);
+            queuedSaleValue = value;
             long waited = firstSaleQueuedAt == 0L ? 0L
                     : System.currentTimeMillis() - firstSaleQueuedAt;
             if (!forceSale && value < config.geSellBatchValueGp()
