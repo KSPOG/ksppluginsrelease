@@ -8,6 +8,10 @@ import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.MicrobotConfig;
 import net.runelite.client.plugins.microbot.kspsupport.KspBreakAwareScript;
 import net.runelite.client.plugins.microbot.util.menu.NewMenuEntry;
+import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
+import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
+import net.runelite.client.plugins.microbot.util.grandexchange.Rs2GrandExchange;
+import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 import net.runelite.client.plugins.microbot.util.misc.Rs2UiHelper;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 
@@ -95,6 +99,15 @@ public class KspAutoRunScript extends KspBreakAwareScript
         }
 
         final int runEnergy = runState.runEnergy;
+        // Never initiate Toggle Run while a modal interface owns input.
+        // Keep the pending-toggle confirmation lifecycle intact; only
+        // reject a NEW toggle, and invalidate its disabled-state latch.
+        if (runState.blocked && runToggleRequestedAt == 0L)
+        {
+            runDisabledObservedAt = 0L;
+            state = "paused: dialogue/bank/widget open";
+            return;
+        }
         if (runState.runEnabled)
         {
             // Only a toggle submitted by this script owns an energy-cycle latch.
@@ -261,7 +274,7 @@ public class KspAutoRunScript extends KspBreakAwareScript
                     // may be enabled by another script before this client action runs.
                     // Toggle Run is non-idempotent, so invoking in that case would
                     // disable it again.
-                    if (Rs2Player.isRunEnabled())
+                    if (Rs2Player.isRunEnabled() || isBlockingInterfaceOpen())
                     {
                         return false;
                     }
@@ -298,9 +311,30 @@ public class KspAutoRunScript extends KspBreakAwareScript
         return Microbot.getClientThread()
                 .runOnClientThreadOptional(() -> new RunState(
                         Rs2Player.getRunEnergy(),
-                        Rs2Player.isRunEnabled()
+                        Rs2Player.isRunEnabled(),
+                        isBlockingInterfaceOpen()
                 ))
                 .orElse(null);
+    }
+
+    /**
+     * Checks Microbot's current RuneLite-backed UI state. Inventory/chatbox,
+     * minimap and skill tabs are deliberately not counted as modal widgets.
+     * This guard is checked both on each polling snapshot and immediately
+     * before dispatching the non-idempotent Toggle Run invocation.
+     */
+    private boolean isBlockingInterfaceOpen()
+    {
+        return Rs2Bank.isOpen()
+                || Rs2Bank.collectionBoxIsOpen()
+                || Rs2GrandExchange.isOpen()
+                || Rs2Dialogue.isInDialogue()
+                || Rs2Widget.isProductionWidgetOpen()
+                || Rs2Widget.isSmithingWidgetOpen()
+                || Rs2Widget.isGoldCraftingWidgetOpen()
+                || Rs2Widget.isSilverCraftingWidgetOpen()
+                || Rs2Widget.isDepositBoxWidgetOpen()
+                || Microbot.getClient().isMenuOpen();
     }
 
     private boolean isClientLoggedIn()
@@ -315,11 +349,13 @@ public class KspAutoRunScript extends KspBreakAwareScript
     {
         private final int runEnergy;
         private final boolean runEnabled;
+        private final boolean blocked;
 
-        private RunState(int runEnergy, boolean runEnabled)
+        private RunState(int runEnergy, boolean runEnabled, boolean blocked)
         {
             this.runEnergy = runEnergy;
             this.runEnabled = runEnabled;
+            this.blocked = blocked;
         }
     }
 
