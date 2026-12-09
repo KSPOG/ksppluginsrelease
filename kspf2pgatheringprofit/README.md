@@ -1,4 +1,4 @@
-# KSP F2P Gathering Profit v0.0.11
+# KSP F2P Gathering Profit v0.0.12
 
 Profit-oriented F2P gathering, combat, Cooking, Crafting and Smithing for `KSPOG/ksppluginsrelease`.
 
@@ -194,6 +194,19 @@ ferries remain in their original modes.
   eight seconds.
 - Logs now show the recipe, inventory input counts, bank-travel
   progress and any subsequent retry, making future loops diagnosable.
+
+## v0.0.12 Accessible F2P bank routing
+
+- All bank requests from the gathering, processing and combat controllers
+  now use a shared F2P-specific bank router, rather than a nearest-bank
+  discovery that may select inaccessible Cook's Guild or members banks.
+- The router chooses from known accessible F2P bank locations using the
+  coordinates provided by Microbot's BankLocation catalogue.
+- The selected bank remains fixed for the duration of a trip. A new
+  bank walk is not sent during movement or an active walker route.
+- The plugin only attempts Bank interactions upon reaching the selected
+  bank; no distant or guild-only Bank interaction is attempted.
+- The destination is reset when banking completes or when the plugin starts.
 
 ## Build
 
