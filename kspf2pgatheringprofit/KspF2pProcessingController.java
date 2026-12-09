@@ -81,8 +81,8 @@ final class KspF2pProcessingController
     {
         if (recipe == null) return 0;
         long outputPrice = unitPrice(recipe.outputId);
-        long ingredients = (long) recipe.firstAmount * unitPrice(recipe.firstId)
-                + (long) recipe.secondAmount * unitPrice(recipe.secondId);
+        long ingredients = (long) recipe.firstAmount * inputPrice(recipe.firstId)
+                + (long) recipe.secondAmount * inputPrice(recipe.secondId);
         if (outputPrice <= 0 || ingredients <= 0) return 0;
         // The F2P iron furnace success rate is 50% without a special effect.
         long netUnit = (recipe == ProcessingProfitMethod.IRON_BAR ? outputPrice / 2 : outputPrice)
@@ -103,10 +103,17 @@ final class KspF2pProcessingController
         Integer value = priceCache.get(id);
         if (value != null) return value;
         WikiPrice quote = Rs2GrandExchange.getRealTimePrices(id);
-        int sell = quote == null ? 0 : Math.min(quote.buyPrice, quote.sellPrice);
-        if (sell <= 0 && quote != null) sell = Math.max(quote.buyPrice, quote.sellPrice);
+        int sell = quote == null ? 0 : quote.sellPrice;
         priceCache.put(id, Math.max(0, sell));
         return Math.max(0, sell);
+    }
+
+    /** Use the instant-buy quote for inputs; the instant-sell quote for outputs. */
+    private int inputPrice(int id)
+    {
+        if (id <= 0) return 0;
+        WikiPrice quote = Rs2GrandExchange.getRealTimePrices(id);
+        return quote == null ? 0 : Math.max(0, quote.buyPrice);
     }
 
     boolean hasStock(ProcessingProfitMethod recipe)
@@ -207,8 +214,8 @@ final class KspF2pProcessingController
             made += gain;
             unsoldProduced += gain;
             grossOutputValue += gain * (long) unitPrice(recipe.outputId);
-            inputCost += gain * ((long) recipe.firstAmount * unitPrice(recipe.firstId)
-                    + (long) recipe.secondAmount * unitPrice(recipe.secondId));
+            inputCost += gain * ((long) recipe.firstAmount * inputPrice(recipe.firstId)
+                    + (long) recipe.secondAmount * inputPrice(recipe.secondId));
             lastProgressAt = now;
             lastConfirmedProductionAt = now;
             productionStarted = true;
