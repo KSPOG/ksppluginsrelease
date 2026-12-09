@@ -1,4 +1,4 @@
-# KSP F2P Gathering Profit v0.0.15
+# KSP F2P Gathering Profit v0.0.16
 
 Profit-oriented F2P gathering, combat, Cooking, Crafting and Smithing for `KSPOG/ksppluginsrelease`.
 
@@ -274,6 +274,20 @@ and other market risks still require careful live testing.
   Show a readable status and throttle diagnostics to 15 seconds.
 - Verified Microbot's `Rs2NpcModel.click(String)` matches menu actions
   case-insensitively and KSP Direct Fishing uses `Small Net`.
+
+## v0.0.16 Fishing bank/loadout false-stop fix
+
+- Fix the reported `Stopped: Bank/loadout` at Draynor while beginning
+  `SHRIMPS_ANCHOVIES`. The plugin previously counted every 600ms tick
+  where the character was still walking to, or opening, the bank as a
+  failed loadout attempt. Five pending ticks could exceed the failure
+  limit before the banker became available.
+- Walking and opening the bank are ordinary pending states; only real
+  failed operations should increase the failure counter.
+- Skip the initial/repeated bank loadout entirely when the character
+  already carries the required usable tool, including `Small fishing net`.
+- Once a bank visit is actually required, retain the nearest accessible
+  F2P bank routing and do not route to inaccessible Cook's Guild.
 
 ## Build
 
