@@ -1,8 +1,10 @@
 package net.runelite.client.plugins.microbot.kspf2pgatheringprofit;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import net.runelite.api.EquipmentInventorySlot;
 import net.runelite.api.WorldType;
 import net.runelite.api.Skill;
@@ -60,7 +62,8 @@ final class KspF2pCombatController
     private volatile long grossLootGp;
     private volatile int lootedItems, failures;
     private long started, lastSelect, attackPendingUntil, lootPendingUntil, currentLootPrice;
-    private long suppliesBlockedUntil;
+    private long suppliesBlockedUntil, priceCacheAt;
+    private final Map<Integer, Long> priceCache = new HashMap<>();
     private int pendingLootId = -1, pendingLootBefore;
     private String pendingEquipment;
     private long pendingEquipDispatchedAt;
@@ -76,7 +79,8 @@ final class KspF2pCombatController
         gearDescription = "-";
         started = System.currentTimeMillis();
         lastSelect = attackPendingUntil = lootPendingUntil = grossLootGp = currentLootPrice = 0L;
-        suppliesBlockedUntil = 0L;
+        suppliesBlockedUntil = priceCacheAt = 0L;
+        priceCache.clear();
         lootedItems = failures = 0;
         pendingLootId = -1;
         pendingEquipment = null;
@@ -310,6 +314,7 @@ final class KspF2pCombatController
                 .where(item -> item != null && !item.isDespawned())
                 .where(Rs2TileItemModel::isLootAble)
                 .where(Rs2TileItemModel::isOwned)
+                .within(config.combatLootRadius())
                 .where(item -> method.preferredDrop(item.getName())
                         || worth(item) * Math.max(1, item.getQuantity()) >= config.combatMinLootGp())
                 .where(item -> center == null || item.getWorldLocation().distanceTo2D(center)
@@ -356,12 +361,25 @@ final class KspF2pCombatController
 
     private long worth(Rs2TileItemModel item)
     {
+        long now = System.currentTimeMillis();
+        if (priceCacheAt == 0L || now - priceCacheAt >= 60_000L)
+        {
+            priceCache.clear();
+            priceCacheAt = now;
+        }
+        Long cached = priceCache.get(item.getId());
+        if (cached != null) return cached;
         WikiPrice price = Rs2GrandExchange.getRealTimePrices(item.getId());
-        if (price == null) return 0L;
-        int sell = Math.min(price.buyPrice, price.sellPrice);
-        if (sell <= 0) sell = Math.max(price.buyPrice, price.sellPrice);
-        // A unit price: the confirmed inventory delta is multiplied only once.
-        return Math.max(0, sell);
+        int sell = 0;
+        if (price != null)
+        {
+            sell = Math.min(price.buyPrice, price.sellPrice);
+            if (sell <= 0) sell = Math.max(price.buyPrice, price.sellPrice);
+        }
+        // Unit price: the confirmed inventory delta is multiplied only once.
+        long value = Math.max(0, sell);
+        priceCache.put(item.getId(), value);
+        return value;
     }
 
     private void queueEquip(String name)
