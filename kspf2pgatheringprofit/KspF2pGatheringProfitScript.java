@@ -512,7 +512,14 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
 
     private boolean ensureMethodLoadout()
     {
-        if (preparedMethod == method && loadoutReady()) return true;
+        // AUTO may choose a new method while its required tool is already in
+        // inventory. Do not visit a bank just because preparedMethod differs.
+        if (loadoutReady())
+        {
+            preparedMethod = method;
+            failures = 0;
+            return true;
+        }
 
         if (method.karamjaFishing() && isKaramja())
         {
@@ -563,7 +570,11 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         status = "Banking for " + method.name() + " inputs";
         if (!KspF2pProfitBank.open())
         {
-            recover("Bank/loadout");
+            // Moving to a bank, opening its booth and waiting for the bank UI
+            // are asynchronous normal states. They are NOT failed attempts.
+            // In v0.0.15 this called recover() each scheduler tick, exhausting
+            // the failure limit before the character could reach Draynor bank.
+            status = "Travelling to nearest F2P bank for " + method.name() + " tool";
             return false;
         }
 
