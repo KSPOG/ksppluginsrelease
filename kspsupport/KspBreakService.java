@@ -36,6 +36,7 @@ public final class KspBreakService
     private volatile ScheduledExecutorService timer;
     private volatile KspBreakConfig config;
     private volatile BooleanSupplier automationActive = () -> true;
+    private volatile String ownerName = "unknown";
     private volatile long generation;
     private long nextBreakAt, lastTick, lastCombatAt, breakEndsAt, duration, lastActionAt;
     private int world;
@@ -52,15 +53,22 @@ public final class KspBreakService
     {
         shutdown();
         automationActive = java.util.Objects.requireNonNull(isAutomationActive, "isAutomationActive");
-        config = settings;
+        config = java.util.Objects.requireNonNull(settings, "settings");
+        ownerName = java.util.Arrays.stream(settings.getClass().getInterfaces())
+                .filter(type -> KspBreakConfig.class.isAssignableFrom(type) && type != KspBreakConfig.class)
+                .map(Class::getSimpleName)
+                .findFirst().orElse(settings.getClass().getSimpleName());
         enabled = settings.doBreaks();
         lastTick = System.currentTimeMillis();
         lastCombatAt = 0;
-        if (enabled)
-        {
-            stopPlugin(BREAK_HANDLER);
-            scheduleNext(lastTick);
-        }
+        nextBreakAt = 0L;
+        // A standalone Microbot break handler is independent of this plugin's
+        // Do Breaks toggle. Disable it for a KSP-owned client regardless of
+        // whether this particular plugin opted into breaks.
+        stopPlugin(BREAK_HANDLER);
+        if (enabled) scheduleNext(lastTick);
+        log.info("KSP break policy | owner={} enabled={} nextBreakAt={}",
+                ownerName, enabled, enabled ? nextBreakAt : "disabled");
         timer = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread thread = new Thread(r, "KSP break timer");
             thread.setDaemon(true);
@@ -87,8 +95,17 @@ public final class KspBreakService
         if (current.doBreaks() != enabled)
         {
             enabled = current.doBreaks();
-            if (enabled) { stopPlugin(BREAK_HANDLER); scheduleNext(now); }
-            else if (pauseOwned) breakEndsAt = now; // Finish login before releasing our pause.
+            if (enabled)
+            {
+                stopPlugin(BREAK_HANDLER);
+                scheduleNext(now);
+            }
+            else
+            {
+                nextBreakAt = 0L; // Invalidate all scheduled deadlines.
+                if (pauseOwned) breakEndsAt = now; // Recover login before releasing our pause.
+            }
+            log.info("KSP break policy changed | owner={} enabled={}", ownerName, enabled);
         }
         if (Microbot.isLoggedIn() && Rs2Combat.inCombat()) lastCombatAt = now;
         if (!pauseOwned)
@@ -115,7 +132,9 @@ public final class KspBreakService
                     || Rs2Widget.isWidgetVisible(InterfaceID.Tradeconfirm.TRADE2ACCEPT)) return;
             synchronized (this)
             {
-                if (generation != run || config != current || !Microbot.pauseAllScripts.compareAndSet(false, true)) return;
+                if (generation != run || config != current || !current.doBreaks()
+                        || !automationActive.getAsBoolean()
+                        || !Microbot.pauseAllScripts.compareAndSet(false, true)) return;
                 pauseOwned = true;
                 ACTIVE_BREAKS.incrementAndGet();
             }
@@ -125,11 +144,14 @@ public final class KspBreakService
             loggedOut = false;
             lastActionAt = 0;
             if (generation != run) return;
-            log.info("KSP logout break started | remainingUntilBreakMs={} durationMs={}",
-                    Math.max(0L, nextBreakAt - now), duration);
+            log.info("KSP logout break started | owner={} enabled={} remainingUntilBreakMs={} durationMs={}",
+                    ownerName, current.doBreaks(), Math.max(0L, nextBreakAt - now), duration);
             Rs2Walker.setTarget(null);
         }
         if (generation != run || !pauseOwned) return;
+        // A toggle changed during the tick must never lead to a new logout.
+        // Keep the existing login recovery path for an already offline account.
+        if (!enabled && Microbot.isLoggedIn()) { finish(now, run); return; }
         // Account Builder likewise disables standalone auto-login to keep a break offline.
         stopPlugin(AUTO_LOGIN);
         if (!loggedOut)
@@ -267,6 +289,7 @@ public final class KspBreakService
         automationActive = () -> true;
         if (timer != null) { timer.shutdownNow(); timer = null; }
         releasePause();
+        ownerName = "unknown";
     }
 
     public static boolean awaitResume()
