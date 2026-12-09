@@ -120,16 +120,17 @@ final class KspF2pProfitBank
                 .within(BANK_CLICK_RADIUS)
                 // World objects named "Bank booth" may be decorations or
                 // inactive variants. Only an exposed Bank action is usable.
-                .where(KspF2pProfitBank::hasBankAction)
+                .where(object -> hasBankAction(object) && object.isReachable())
                 .nearestOnClientThread();
 
-        if (booth != null && booth.isReachable())
+        if (booth != null)
         {
             lastClickedEntityId = booth.getId();
             LOG.info("KSP F2P bank interaction | destination={} type=booth id={} tile={} player={}",
                     destination, booth.getId(), booth.getWorldLocation(), player);
-            booth.click("Bank");
-            return confirmOpened();
+            if (booth.click("Bank")) return confirmOpened();
+            LOG.warn("KSP F2P bank booth interaction failed | id={} destination={} - trying banker",
+                    booth.getId(), destination);
         }
 
         // Grand Exchange and other F2P banks expose Banker NPCs. Do not
@@ -139,15 +140,16 @@ final class KspF2pProfitBank
                 .withName("Banker")
                 .within(target, BANK_ENTITY_RADIUS)
                 .within(BANK_CLICK_RADIUS)
-                .where(KspF2pProfitBank::hasBankAction)
+                .where(npc -> hasBankAction(npc) && npc.isReachable())
                 .nearestOnClientThread();
-        if (banker != null && banker.isReachable())
+        if (banker != null)
         {
             lastClickedEntityId = banker.getId();
             LOG.info("KSP F2P bank interaction | destination={} type=banker id={} tile={} player={}",
                     destination, banker.getId(), banker.getWorldLocation(), player);
-            banker.click("Bank");
-            return confirmOpened();
+            if (banker.click("Bank")) return confirmOpened();
+            LOG.warn("KSP F2P banker interaction failed | id={} destination={}",
+                    banker.getId(), destination);
         }
 
         // Never invoke a global booth scan or click a distant/members-only
