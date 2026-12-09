@@ -12,6 +12,9 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
     @ConfigSection(name = "Break Handler", description = "Randomized logout breaks", position = 100)
     String breakHandlerSection = KspBreakConfig.SECTION;
 
+    @ConfigSection(name = "Combat Profit", description = "Monster profit, gear, food and loot controls", position = 50)
+    String combatSection = "combatProfit";
+
     String GROUP = "ksp-f2p-gathering-profit";
 
     enum Objective { MAX_GP, MAX_XP, BALANCED, GP_PRIORITY, XP_PRIORITY }
@@ -96,39 +99,43 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
     @Range(min = 10, max = 100)
     default int wildernessEscapeHp() { return 65; }
     @ConfigItem(keyName = "combatTarget", name = "Combat target",
-            description = "AUTO selects profitable, level-appropriate targets; dungeon/quest targets require being nearby.", position = 20)
+            description = "AUTO selects profitable, level-appropriate targets; dungeon/quest targets require being nearby.", position = 20, section = combatSection)
     default CombatTarget combatTarget() { return CombatTarget.AUTO; }
 
     @ConfigItem(keyName = "combatStyle", name = "Combat style",
-            description = "Melee or Ranged; Magic spellcasting is not automated in this version.", position = 21)
+            description = "Melee or Ranged; Magic spellcasting is not automated in this version.", position = 21, section = combatSection)
     default CombatStyle combatStyle() { return CombatStyle.MELEE; }
 
     @ConfigItem(keyName = "combatAutoGear", name = "Prepare combat weapon",
-            description = "Withdraw and wield a suitable scimitar or bow if no weapon is equipped.", position = 22)
+            description = "Withdraw and wield a suitable scimitar or bow if no weapon is equipped.", position = 22, section = combatSection)
     default boolean combatAutoGear() { return true; }
 
     @ConfigItem(keyName = "combatFood", name = "Combat food",
-            description = "Food to eat and replenish from the bank. Food must already be in the bank.", position = 23)
+            description = "Food to eat and replenish from the bank. Food must already be in the bank.", position = 23, section = combatSection)
     default String combatFood() { return "Trout"; }
 
     @Range(min = 10, max = 80)
     @ConfigItem(keyName = "combatEatAtPercent", name = "Eat at HP (%)",
-            description = "Heal at or below this health percentage before attacking again.", position = 24)
+            description = "Heal at or below this health percentage before attacking again.", position = 24, section = combatSection)
     default int combatEatAtPercent() { return 55; }
 
     @Range(min = 0, max = 100000)
     @ConfigItem(keyName = "combatMinLootGp", name = "Minimum loot (GP)",
-            description = "Take owned ground items worth this much or the target's preferred drops.", position = 25)
+            description = "Take owned ground items worth this much or the target's preferred drops.", position = 25, section = combatSection)
     default int combatMinLootGp() { return 250; }
 
     @Range(min = 5, max = 30)
     @ConfigItem(keyName = "combatAreaRadius", name = "Combat area radius",
-            description = "NPC search and target-area radius. No NPC outside this radius is attacked.", position = 26)
+            description = "NPC search and target-area radius. No NPC outside this radius is attacked.", position = 26, section = combatSection)
     default int combatAreaRadius() { return 16; }
 
     @Range(min = 2, max = 20)
     @ConfigItem(keyName = "combatLootRadius", name = "Combat loot radius",
-            description = "Maximum distance to search for owned loot around the player.", position = 27)
+            description = "Maximum distance to search for owned loot around the player.", position = 27, section = combatSection)
     default int combatLootRadius() { return 10; }
+
+    @ConfigItem(keyName = "combatAllowDangerousAuto", name = "Auto-select dangerous combat",
+            description = "Opt into auto-selecting nearby ogresses, ankou and other high-risk monsters.", position = 28, section = combatSection)
+    default boolean combatAllowDangerousAuto() { return false; }
 
 }
