@@ -1,4 +1,4 @@
-# KSP F2P Gathering Profit v0.0.14
+# KSP F2P Gathering Profit v0.0.15
 
 Profit-oriented F2P gathering, combat, Cooking, Crafting and Smithing for `KSPOG/ksppluginsrelease`.
 
@@ -260,6 +260,20 @@ ferries remain in their original modes.
 rather than the exact confirmed fills; they are estimates, not realized
 profit. Unfilled offers, trade limits, price changes, travel, consumables
 and other market risks still require careful live testing.
+
+## v0.0.15 Exact fishing actions and NPC matching
+
+- Fix shrimps/anchovies: invoke the literal NPC menu action `Small Net`,
+  **not** `Net`. The item/tool name remains `Small fishing net`.
+- Check RuneLite's live `NPCComposition.getActions()` before interacting.
+  Fishing spots all share the NPC name `Fishing spot`, but do not
+  all expose the same actions. The selected NPC must expose the exact
+  requested action (`Small Net`, `Lure`, `Cage` or `Harpoon`).
+- If no such fishing spot is loaded within the local 20-tile query, do
+  not issue an invalid click or cycle through incorrect actions.
+  Show a readable status and throttle diagnostics to 15 seconds.
+- Verified Microbot's `Rs2NpcModel.click(String)` matches menu actions
+  case-insensitively and KSP Direct Fishing uses `Small Net`.
 
 ## Build
 
