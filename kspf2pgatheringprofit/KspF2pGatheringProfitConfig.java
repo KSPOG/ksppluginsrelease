@@ -16,9 +16,9 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
 
     enum Objective { MAX_GP, MAX_XP, BALANCED, GP_PRIORITY, XP_PRIORITY }
     enum SkillMode { AUTO, MINING, WOODCUTTING, FISHING }
-    enum MiningTarget { AUTO, IRON, COAL, MITHRIL, ADAMANTITE, RUNITE }
-    enum WoodcuttingTarget { AUTO, OAK, WILLOW, YEW }
-    enum FishingTarget { AUTO, TROUT_SALMON, LOBSTER, TUNA_SWORDFISH }
+    enum MiningTarget { AUTO, COPPER, TIN, IRON, COAL, MITHRIL, ADAMANTITE, RUNITE }
+    enum WoodcuttingTarget { AUTO, TREE, OAK, WILLOW, YEW }
+    enum FishingTarget { AUTO, SHRIMPS_ANCHOVIES, TROUT_SALMON, LOBSTER, TUNA_SWORDFISH }
 
     @ConfigItem(keyName = "skillMode", name = "Skill", description = "AUTO can choose between supported F2P gathering skills.", position = 0)
     default SkillMode skillMode() { return SkillMode.AUTO; }
