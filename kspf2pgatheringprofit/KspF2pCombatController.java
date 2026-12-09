@@ -361,6 +361,8 @@ final class KspF2pCombatController
 
     private long worth(Rs2TileItemModel item)
     {
+        // Coins are currency rather than an exchange-priced item.
+        if (item.getId() == 995) return 1L;
         long now = System.currentTimeMillis();
         if (priceCacheAt == 0L || now - priceCacheAt >= 60_000L)
         {
