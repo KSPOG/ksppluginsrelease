@@ -29,6 +29,15 @@ final class KspF2pProcessingController
     private static final long NO_PROGRESS_MS = 12_000L;
     private static final long BANK_RETRY_MS = 8_000L;
     private final Map<Integer, Integer> priceCache = new HashMap<>();
+    private KspF2pProfitGe ge;
+    private int unsoldProduced;
+    private long productionClickAt, lastConfirmedProductionAt;
+    private boolean productionStarted, awaitingProductionWidget;
+    private boolean productionBlocked, bankActionBlocked;
+    private long bankActionAt;
+    private int bankActionItemId, bankActionQuantityBefore, bankActionFailures;
+    private int pendingOutputBeforeDeposit, pendingOutputDepositId;
+    private String pendingOutputDepositName;
     private long priceCacheAt, nextActionAt, lastProgressAt, lastPickAt;
     private long bankAttemptAt, nextBankDiagnosticAt;
     private int lastOutputCount, lastInputCount, failures;
@@ -38,8 +47,17 @@ final class KspF2pProcessingController
     private volatile long grossOutputValue, inputCost;
     private volatile int made;
 
-    void start()
+    void start(KspF2pProfitGe ge)
     {
+        this.ge = ge;
+        unsoldProduced = 0;
+        productionClickAt = lastConfirmedProductionAt = 0L;
+        productionStarted = awaitingProductionWidget = false;
+        productionBlocked = bankActionBlocked = false;
+        bankActionAt = 0L;
+        bankActionItemId = bankActionQuantityBefore = bankActionFailures = 0;
+        pendingOutputBeforeDeposit = pendingOutputDepositId = 0;
+        pendingOutputDepositName = null;
         method = null;
         priceCache.clear();
         priceCacheAt = nextActionAt = lastProgressAt = lastPickAt = 0L;
@@ -53,6 +71,7 @@ final class KspF2pProcessingController
     void reset()
     {
         method = null;
+        ge = null;
         status = "Stopped";
     }
 
@@ -68,8 +87,8 @@ final class KspF2pProcessingController
     {
         if (recipe == null) return 0;
         long outputPrice = unitPrice(recipe.outputId);
-        long ingredients = (long) recipe.firstAmount * unitPrice(recipe.firstId)
-                + (long) recipe.secondAmount * unitPrice(recipe.secondId);
+        long ingredients = (long) recipe.firstAmount * inputPrice(recipe.firstId)
+                + (long) recipe.secondAmount * inputPrice(recipe.secondId);
         if (outputPrice <= 0 || ingredients <= 0) return 0;
         // The F2P iron furnace success rate is 50% without a special effect.
         long netUnit = (recipe == ProcessingProfitMethod.IRON_BAR ? outputPrice / 2 : outputPrice)
@@ -90,10 +109,17 @@ final class KspF2pProcessingController
         Integer value = priceCache.get(id);
         if (value != null) return value;
         WikiPrice quote = Rs2GrandExchange.getRealTimePrices(id);
-        int sell = quote == null ? 0 : Math.min(quote.buyPrice, quote.sellPrice);
-        if (sell <= 0 && quote != null) sell = Math.max(quote.buyPrice, quote.sellPrice);
+        int sell = quote == null ? 0 : quote.sellPrice;
         priceCache.put(id, Math.max(0, sell));
         return Math.max(0, sell);
+    }
+
+    /** Use the instant-buy quote for inputs; the instant-sell quote for outputs. */
+    private int inputPrice(int id)
+    {
+        if (id <= 0) return 0;
+        WikiPrice quote = Rs2GrandExchange.getRealTimePrices(id);
+        return quote == null ? 0 : Math.max(0, quote.buyPrice);
     }
 
     boolean hasStock(ProcessingProfitMethod recipe)
@@ -135,8 +161,9 @@ final class KspF2pProcessingController
             if (config.processingTarget() != KspF2pGatheringProfitConfig.ProcessingTarget.AUTO
                     && !candidate.name().equals(config.processingTarget().name())) continue;
             if (Rs2Player.getRealSkillLevel(candidate.skill) < candidate.level) continue;
-            if (!hasStock(candidate)) continue;
+            if (!hasStock(candidate) && (ge == null || !ge.canFund(candidate, config))) continue;
             int value = projectedProfitPerHour(candidate);
+            if (value < config.geMinProfitGpHour()) continue;
             if (value > bestScore)
             {
                 best = candidate;
@@ -149,9 +176,15 @@ final class KspF2pProcessingController
     void choose(ProcessingProfitMethod next)
     {
         if (next == method) return;
+        confirmDepositedOutputs();
         method = next;
         nextActionAt = lastProgressAt = bankAttemptAt = 0L;
-        lastOutputCount = lastInputCount = 0;
+        lastOutputCount = next == null ? 0 : Rs2Inventory.itemQuantity(next.outputId);
+        lastInputCount = next == null ? 0 : Rs2Inventory.itemQuantity(next.firstId);
+        unsoldProduced = 0;
+        productionClickAt = lastConfirmedProductionAt = 0L;
+        productionStarted = awaitingProductionWidget = false;
+        productionBlocked = bankActionBlocked = false;
         if (next == null)
         {
             status = "No profitable stocked processing recipe";
@@ -166,6 +199,12 @@ final class KspF2pProcessingController
 
     void tick(KspF2pGatheringProfitConfig config)
     {
+        if (productionBlocked || bankActionBlocked)
+        {
+            status = productionBlocked ? "Production stalled: manual review"
+                    : "Bank operation stalled: manual review";
+            return;
+        }
         ProcessingProfitMethod recipe = method;
         if (recipe == null)
         {
@@ -179,16 +218,47 @@ final class KspF2pProcessingController
         }
 
         long now = System.currentTimeMillis();
+        confirmDepositedOutputs();
+        long observationAt = System.currentTimeMillis();
+        if (bankActionAt > 0L)
+        {
+            int current = Rs2Inventory.itemQuantity(bankActionItemId);
+            if (current != bankActionQuantityBefore)
+            {
+                bankActionAt = 0L;
+                bankActionFailures = 0;
+            }
+            else if (observationAt - bankActionAt < 4_000L)
+            {
+                status = "Waiting for bank inventory acknowledgement";
+                return;
+            }
+            else
+            {
+                bankActionAt = 0L;
+                bankActionFailures++;
+                if (bankActionFailures >= 3)
+                {
+                    bankActionBlocked = true;
+                    status = "Bank action unconfirmed 3 times; manual review";
+                    return;
+                }
+            }
+        }
         int produced = Rs2Inventory.itemQuantity(recipe.outputId);
         int remaining = Rs2Inventory.itemQuantity(recipe.firstId);
         if (lastProgressAt > 0L && (produced > lastOutputCount || remaining < lastInputCount))
         {
             int gain = Math.max(0, produced - lastOutputCount);
             made += gain;
+            unsoldProduced += gain;
             grossOutputValue += gain * (long) unitPrice(recipe.outputId);
-            inputCost += gain * ((long) recipe.firstAmount * unitPrice(recipe.firstId)
-                    + (long) recipe.secondAmount * unitPrice(recipe.secondId));
+            inputCost += gain * ((long) recipe.firstAmount * inputPrice(recipe.firstId)
+                    + (long) recipe.secondAmount * inputPrice(recipe.secondId));
             lastProgressAt = now;
+            lastConfirmedProductionAt = now;
+            productionStarted = true;
+            if (!recipe.furnace) productionClickAt = 0L;
             failures = 0;
         }
         lastOutputCount = produced;
@@ -198,6 +268,8 @@ final class KspF2pProcessingController
         if (Rs2Player.isAnimating())
         {
             status = "Processing " + recipe.outputName;
+            productionStarted = true;
+            lastConfirmedProductionAt = now;
             return;
         }
 
@@ -241,6 +313,13 @@ final class KspF2pProcessingController
             if (produced > 0 || Rs2Inventory.emptySlotCount() < 7)
             {
                 status = "Depositing finished outputs";
+                if (unsoldProduced > 0 && produced > 0 && ge != null)
+                {
+                    pendingOutputDepositId = recipe.outputId;
+                    pendingOutputBeforeDeposit = produced;
+                    pendingOutputDepositName = recipe.outputName;
+                }
+                trackBankAction(produced > 0 ? recipe.outputId : recipe.firstId);
                 Rs2Bank.depositAll();
                 nextActionAt = now + ACTION_GAP_MS;
                 return;
@@ -248,6 +327,11 @@ final class KspF2pProcessingController
 
             if (!hasStock(recipe))
             {
+                if (ge != null && ge.ensureRecipe(recipe, config))
+                {
+                    status = "Preparing GE inputs for " + recipe.outputName;
+                    return;
+                }
                 status = "Out of inputs: " + recipe.outputName;
                 choose(null);
                 Rs2Bank.closeBank();
@@ -257,6 +341,7 @@ final class KspF2pProcessingController
             if (recipe.toolId > 0 && !Rs2Inventory.hasItem(recipe.toolId))
             {
                 status = "Withdrawing " + recipe.toolName;
+                trackBankAction(recipe.toolId);
                 Rs2Bank.withdrawOne(recipe.toolId);
                 nextActionAt = now + ACTION_GAP_MS;
                 return;
@@ -267,6 +352,7 @@ final class KspF2pProcessingController
             {
                 int count = recipe.secondId == 0 ? 26 : 12;
                 status = "Withdrawing input for " + recipe.outputName;
+                trackBankAction(recipe.firstId);
                 Rs2Bank.withdrawX(recipe.firstId, count * recipe.firstAmount);
                 nextActionAt = now + ACTION_GAP_MS;
                 return;
@@ -275,6 +361,7 @@ final class KspF2pProcessingController
                     && Rs2Inventory.itemQuantity(recipe.secondId) < recipe.secondAmount)
             {
                 status = "Withdrawing second input";
+                trackBankAction(recipe.secondId);
                 Rs2Bank.withdrawX(recipe.secondId,
                         Math.min(27 - Rs2Inventory.count(), 12 * recipe.secondAmount));
                 nextActionAt = now + ACTION_GAP_MS;
@@ -294,15 +381,36 @@ final class KspF2pProcessingController
         }
         bankAttemptAt = 0L;
 
-        if (lastProgressAt > 0L && now - lastProgressAt > NO_PROGRESS_MS)
+        // A furnace/combine click only opens the production widget. Acknowledge
+        // that transition once, then select Make-All a single time.
+        if (awaitingProductionWidget && (Rs2Widget.isSmithingWidgetOpen()
+                || Rs2Widget.isProductionWidgetOpen()))
         {
-            failures++;
-            if (failures >= 3)
+            awaitingProductionWidget = false;
+            productionClickAt = 0L;
+        }
+        // A running batch may pause briefly between bars. No re-click until
+        // a full no-progress window or exhausted inputs.
+        if (productionClickAt > 0L)
+        {
+            long anchor = Math.max(productionClickAt, lastConfirmedProductionAt);
+            if (now - anchor < NO_PROGRESS_MS)
             {
-                status = "Production stalled; manual review required";
+                status = productionStarted ? "Processing batch (awaiting next output)"
+                        : "Waiting for production acknowledgement";
                 return;
             }
-            lastProgressAt = now;
+            failures++;
+            productionClickAt = 0L;
+            productionStarted = false;
+            if (failures >= 3)
+            {
+                productionBlocked = true;
+                status = "Production stalled after 3 attempts; manual review";
+                return;
+            }
+            LOG.warn("KSP processing no progress | recipe={} attempts={} invInput={} invOutput={}",
+                    recipe, failures, remaining, produced);
         }
 
         if (!recipe.furnace)
@@ -311,7 +419,8 @@ final class KspF2pProcessingController
             {
                 status = "Selecting production quantity";
                 Rs2Widget.enableQuantityOption("All");
-                Rs2Widget.handleProcessingInterface(recipe.outputName);
+                if (Rs2Widget.handleProcessingInterface(recipe.outputName))
+                    productionClickAt = now;
                 nextActionAt = now + ACTION_GAP_MS;
                 return;
             }
@@ -319,15 +428,15 @@ final class KspF2pProcessingController
             {
                 status = "Combining " + recipe.toolName + " and inputs";
                 if (Rs2Inventory.get(recipe.firstId) == null) return;
-                Rs2Inventory.combine(recipe.toolName,
-                        Rs2Inventory.get(recipe.firstId).getName());
+                if (Rs2Inventory.combine(recipe.toolName,
+                        Rs2Inventory.get(recipe.firstId).getName())) productionClickAt = now;
             }
             else
             {
                 status = "Combining crafting inputs";
                 if (Rs2Inventory.get(recipe.firstId) == null || Rs2Inventory.get(recipe.secondId) == null) return;
-                Rs2Inventory.combine(Rs2Inventory.get(recipe.firstId).getName(),
-                        Rs2Inventory.get(recipe.secondId).getName());
+                if (Rs2Inventory.combine(Rs2Inventory.get(recipe.firstId).getName(),
+                        Rs2Inventory.get(recipe.secondId).getName())) productionClickAt = now;
             }
         }
         else
@@ -345,8 +454,9 @@ final class KspF2pProcessingController
             {
                 status = "Smelting " + recipe.outputName;
                 Rs2Widget.enableQuantityOption("All");
-                if (!Rs2Widget.handleProcessingInterface(recipe.outputName))
-                    Rs2Widget.clickWidget(recipe.outputName, true);
+                boolean clicked = Rs2Widget.handleProcessingInterface(recipe.outputName);
+                if (!clicked) clicked = Rs2Widget.clickWidget(recipe.outputName, true);
+                if (clicked) productionClickAt = now;
             }
             else
             {
@@ -355,12 +465,42 @@ final class KspF2pProcessingController
                         .withName("Furnace")
                         .within(F2P_FURNACE, 8)
                         .nearestOnClientThread();
-                if (furnace != null) furnace.click("Smelt");
+                if (furnace != null && furnace.isReachable())
+                {
+                    if (furnace.click("Smelt"))
+                    {
+                        productionClickAt = now;
+                        awaitingProductionWidget = true;
+                    }
+                }
                 else status = "Waiting for reachable Al Kharid furnace";
             }
         }
         if (lastProgressAt == 0L) lastProgressAt = now;
         nextActionAt = now + ACTION_GAP_MS;
+    }
+
+    private void trackBankAction(int itemId)
+    {
+        bankActionItemId = itemId;
+        bankActionQuantityBefore = Rs2Inventory.itemQuantity(itemId);
+        bankActionAt = System.currentTimeMillis();
+    }
+
+    private void confirmDepositedOutputs()
+    {
+        if (pendingOutputDepositId <= 0 || ge == null) return;
+        int left = Rs2Inventory.itemQuantity(pendingOutputDepositId);
+        if (left >= pendingOutputBeforeDeposit) return;
+        int deposited = pendingOutputBeforeDeposit - left;
+        int toSell = Math.min(unsoldProduced, deposited);
+        if (toSell > 0)
+        {
+            ge.recordSale(pendingOutputDepositId, pendingOutputDepositName, toSell);
+            unsoldProduced -= toSell;
+        }
+        pendingOutputDepositId = pendingOutputBeforeDeposit = 0;
+        pendingOutputDepositName = null;
     }
 
     static Skill skillForMode(KspF2pGatheringProfitConfig.SkillMode mode)

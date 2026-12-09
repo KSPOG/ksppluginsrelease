@@ -63,15 +63,24 @@ final class KspF2pCombatController
     private long started, lastSelect, attackPendingUntil, lootPendingUntil, currentLootPrice;
     private long suppliesBlockedUntil, priceCacheAt;
     private final Map<Integer, Long> priceCache = new HashMap<>();
+    private final Map<Integer, Integer> confirmedLoot = new HashMap<>();
+    private final Map<Integer, Integer> pendingDeposit = new HashMap<>();
+    private final Map<Integer, String> lootNames = new HashMap<>();
+    private KspF2pProfitGe ge;
+    private String pendingLootName;
     private int pendingLootId = -1, pendingLootBefore;
     private String pendingEquipment;
     private long pendingEquipDispatchedAt;
     private int pendingEquipAttempts;
     private boolean gearBlocked, bankingForLoot, checkedStarterWeapon;
 
-    void start(KspF2pGatheringProfitConfig config)
+    void start(KspF2pGatheringProfitConfig config, KspF2pProfitGe ge)
     {
         this.config = config;
+        this.ge = ge;
+        confirmedLoot.clear();
+        pendingDeposit.clear();
+        lootNames.clear();
         method = null;
         center = null;
         status = "Selecting combat profit target";
@@ -93,6 +102,10 @@ final class KspF2pCombatController
     void reset()
     {
         config = null;
+        ge = null;
+        confirmedLoot.clear();
+        pendingDeposit.clear();
+        lootNames.clear();
         method = null;
         center = null;
         pendingLootId = -1;
@@ -388,6 +401,7 @@ final class KspF2pCombatController
             return false;
 
         pendingLootId = loot.getId();
+        pendingLootName = loot.getName();
         pendingLootBefore = Rs2Inventory.count(pendingLootId);
         currentLootPrice = worth(loot);
         status = "Taking " + loot.getName();
@@ -409,6 +423,11 @@ final class KspF2pCombatController
         {
             grossLootGp += gained * currentLootPrice;
             lootedItems += gained;
+            if (pendingLootId != 995)
+            {
+                confirmedLoot.merge(pendingLootId, gained, Integer::sum);
+                lootNames.put(pendingLootId, pendingLootName);
+            }
             pendingLootId = -1;
             return false;
         }
@@ -663,6 +682,15 @@ final class KspF2pCombatController
 
     private void depositLootAtBank()
     {
+        if (ge != null && config.geAutoTrade() && config.geAutoSell())
+        {
+            for (Map.Entry<Integer, Integer> entry : confirmedLoot.entrySet())
+            {
+                int carried = Rs2Inventory.itemQuantity(entry.getKey());
+                int qty = Math.min(carried, entry.getValue());
+                if (qty > 0) pendingDeposit.put(entry.getKey(), qty);
+            }
+        }
         List<Integer> keep = new ArrayList<>();
         for (Rs2ItemModel item : Rs2Inventory.all())
         {
@@ -675,6 +703,26 @@ final class KspF2pCombatController
         }
         if (keep.isEmpty()) Rs2Bank.depositAll();
         else Rs2Bank.depositAllExcept(keep.toArray(new Integer[0]));
+    }
+
+    void flushConfirmedDeposits()
+    {
+        if (ge == null || config == null || pendingDeposit.isEmpty()) return;
+        for (Map.Entry<Integer, Integer> entry : new HashMap<>(pendingDeposit).entrySet())
+        {
+            int id = entry.getKey();
+            int original = entry.getValue();
+            int remaining = Rs2Inventory.itemQuantity(id);
+            if (remaining < original)
+            {
+                int deposited = original - remaining;
+                String name = lootNames.get(id);
+                if (name != null && !name.isEmpty())
+                    ge.recordSale(id, name, deposited);
+                confirmedLoot.merge(id, -deposited, Integer::sum);
+                pendingDeposit.remove(id);
+            }
+        }
     }
 
     private int combatLevel()

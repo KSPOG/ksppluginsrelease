@@ -21,7 +21,9 @@ import net.runelite.client.plugins.microbot.util.security.Login;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
@@ -65,6 +67,9 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     private KspF2pGatheringProfitConfig config;
     private final KspF2pCombatController combatController = new KspF2pCombatController();
     private final KspF2pProcessingController processingController = new KspF2pProcessingController();
+    private final KspF2pProfitGe geController = new KspF2pProfitGe();
+    private final Map<Integer, Integer> gatherDepositPending = new HashMap<>();
+    private final Map<Integer, String> gatherDepositNames = new HashMap<>();
     private volatile KspF2pGatheringProfitConfig.SkillMode effectiveMode;
     private long lastAutoDecisionAt, bankAuditStartedAt;
     private boolean initialBankAuditComplete;
@@ -107,8 +112,11 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         hitpointsStartXp = skillXp(Skill.HITPOINTS);
         prayerStartXp = skillXp(Skill.PRAYER);
         KspF2pProfitBank.reset();
-        combatController.start(config);
-        processingController.start();
+        geController.start();
+        combatController.start(config, geController);
+        processingController.start(geController);
+        gatherDepositPending.clear();
+        gatherDepositNames.clear();
         effectiveMode = config.skillMode() == KspF2pGatheringProfitConfig.SkillMode.AUTO ? null : config.skillMode();
         lastAutoDecisionAt = bankAuditStartedAt = 0L;
         initialBankAuditComplete = false;
@@ -133,6 +141,27 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
                 halt("F2P world required");
                 return;
             }
+
+            // Sell only gathered items that were actually deposited, including
+            // mixed catches (shrimps/anchovies, trout/salmon, tuna/swordfish).
+            for (Map.Entry<Integer, Integer> entry :
+                    new HashMap<>(gatherDepositPending).entrySet())
+            {
+                int id = entry.getKey();
+                int remaining = Rs2Inventory.itemQuantity(id);
+                if (remaining < entry.getValue())
+                {
+                    int deposited = entry.getValue() - remaining;
+                    if (config.geAutoTrade() && config.geAutoSell())
+                        geController.recordSale(id, gatherDepositNames.get(id), deposited);
+                    gatherDepositPending.remove(id);
+                    gatherDepositNames.remove(id);
+                }
+            }
+            combatController.flushConfirmedDeposits();
+            // GE owns the scheduler while placing/monitoring/collecting an
+            // offer, preventing competing bank and production clicks.
+            if (geController.tick(config)) return;
 
             KspF2pGatheringProfitConfig.SkillMode selected = config.skillMode();
             if (selected == KspF2pGatheringProfitConfig.SkillMode.AUTO)
@@ -192,7 +221,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
 
             if (Rs2Inventory.isFull())
             {
-                if (config.bankWhenFull()) bank();
+                if (config.bankWhenFull() || config.geAutoTrade() && config.geAutoSell()) bank();
                 else Rs2Inventory.dropAll(item -> item != null && isMethodProduct(item.getName()));
                 return;
             }
@@ -861,6 +890,17 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
             return;
         }
 
+        if (method != null)
+        {
+            for (Rs2ItemModel item : Rs2Inventory.all())
+            {
+                if (item != null && isMethodProduct(item.getName()) && item.getQuantity() > 0)
+                {
+                    gatherDepositPending.put(item.getId(), Rs2Inventory.itemQuantity(item.getId()));
+                    gatherDepositNames.put(item.getId(), item.getName());
+                }
+            }
+        }
         depositUnneededAtOpenBank();
         if (!ensureConsumablesAtOpenBank())
         {
@@ -1068,6 +1108,10 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         status = "Stopped: " + reason;
     }
 
+    public String getGeStatus() { return geController.status(); }
+    public long getGeSpent() { return geController.spent(); }
+    public long getGeReceived() { return geController.received(); }
+
     public boolean isCombatMode()
     {
         return effectiveMode == KspF2pGatheringProfitConfig.SkillMode.COMBAT;
@@ -1178,6 +1222,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     {
         combatController.reset();
         processingController.reset();
+        geController.reset();
         effectiveMode = null;
         method = null;
         preparedMethod = null;
