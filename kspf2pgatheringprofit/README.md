@@ -1,4 +1,4 @@
-# KSP F2P Gathering Profit v0.0.16
+# KSP F2P Gathering Profit v0.0.17
 
 Profit-oriented F2P gathering, combat, Cooking, Crafting and Smithing for `KSPOG/ksppluginsrelease`.
 
@@ -288,6 +288,26 @@ and other market risks still require careful live testing.
   already carries the required usable tool, including `Small fishing net`.
 - Once a bank visit is actually required, retain the nearest accessible
   F2P bank routing and do not route to inaccessible Cook's Guild.
+
+## v0.0.17 Inventory-first AUTO and compact overlay
+
+- AUTO now considers compatible methods using the inventory before its first
+  processing-bank audit. If the selected gathering method already has its
+  required tool/bait/coins, or the selected processing recipe already has all
+  required inventory ingredients/tools, it starts immediately without banking.
+- The initial bank audit remains available when the selected method cannot
+  start from inventory, and normal inventory-full banking and actual
+  out-of-supply restocking still work.
+- The overlay has a wider, grouped Activity / Profit / Session layout,
+  a readable method name, and a compact GE status instead of a wrapping
+  sentence. Queued sale value is shown in its own row, without parsing a
+  status string or performing price lookups from the render thread.
+- XP, location, runtime and GP rates remain visible; failures and completed
+  GE trade estimates are shown when relevant.
+
+**AUTO bank audit tradeoff:** inventory-ready starts intentionally defer
+the initial bank scan; higher-profit methods requiring banked ingredients
+may not be considered until a later bank refresh/re-evaluation.
 
 ## Build
 
