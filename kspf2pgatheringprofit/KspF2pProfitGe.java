@@ -39,7 +39,8 @@ final class KspF2pProfitGe
     private Trade pending;
     private Trade preparing;
     private long nextActionAt;
-    private boolean hold;
+    private boolean hold, forceSale;
+    private long firstSaleQueuedAt;
     private long collectionPendingAt;
     private int collectionPendingItemId;
     private GrandExchangeSlots collectionSlot;
@@ -53,7 +54,8 @@ final class KspF2pProfitGe
         sales.clear();
         pending = preparing = null;
         nextActionAt = spent = received = 0L;
-        hold = false;
+        hold = forceSale = false;
+        firstSaleQueuedAt = 0L;
         collectionPendingAt = 0L;
         collectionPendingItemId = 0;
         collectionSlot = null;
@@ -66,6 +68,8 @@ final class KspF2pProfitGe
     {
         sales.clear();
         pending = preparing = null;
+        firstSaleQueuedAt = 0L;
+        forceSale = false;
         collectionPendingAt = 0L;
         collectionPendingItemId = 0;
         collectionSlot = null;
@@ -92,6 +96,7 @@ final class KspF2pProfitGe
                 return;
             }
         }
+        if (sales.isEmpty()) firstSaleQueuedAt = System.currentTimeMillis();
         sales.addLast(new Sale(itemId, name, quantity));
         LOG.info("KSP F2P GE sale queued | item={} qty={}", name, quantity);
     }
@@ -215,6 +220,17 @@ final class KspF2pProfitGe
 
         if (config.geAutoSell() && !sales.isEmpty())
         {
+            long value = 0L;
+            for (Sale queued : sales)
+                value += (long) queued.quantity * quote(queued.itemId, false);
+            long waited = firstSaleQueuedAt == 0L ? 0L
+                    : System.currentTimeMillis() - firstSaleQueuedAt;
+            if (!forceSale && value < config.geSellBatchValueGp()
+                    && waited < config.geSellIntervalMinutes() * 60_000L)
+            {
+                status = "GE sale queued (value " + value + " GP; batching locally)";
+                return false;
+            }
             Sale sale = sales.peekFirst();
             int price = quote(sale.itemId, false);
             if (price <= 0)
@@ -245,6 +261,12 @@ final class KspF2pProfitGe
 
         if (!canFund(recipe, config))
         {
+            if (config.geAutoSell() && !sales.isEmpty())
+            {
+                forceSale = true;
+                status = "Selling banked output to fund next input batch";
+                return true;
+            }
             status = "GE buying blocked: budget, coins or missing price";
             return true;
         }
@@ -483,6 +505,11 @@ final class KspF2pProfitGe
                 {
                     sale.quantity -= trade.quantity;
                     if (sale.quantity <= 0) sales.removeFirst();
+                    if (sales.isEmpty())
+                    {
+                        firstSaleQueuedAt = 0L;
+                        forceSale = false;
+                    }
                 }
             }
             LOG.info("KSP F2P GE trade collected | action={} item={} qty={} price={}",
