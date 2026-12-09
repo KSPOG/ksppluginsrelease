@@ -65,6 +65,9 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     private KspF2pGatheringProfitConfig config;
     private final KspF2pCombatController combatController = new KspF2pCombatController();
     private final KspF2pProcessingController processingController = new KspF2pProcessingController();
+    private final KspF2pProfitGe geController = new KspF2pProfitGe();
+    private int saleDepositId, saleDepositBefore;
+    private String saleDepositName;
     private volatile KspF2pGatheringProfitConfig.SkillMode effectiveMode;
     private long lastAutoDecisionAt, bankAuditStartedAt;
     private boolean initialBankAuditComplete;
@@ -107,8 +110,11 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         hitpointsStartXp = skillXp(Skill.HITPOINTS);
         prayerStartXp = skillXp(Skill.PRAYER);
         KspF2pProfitBank.reset();
-        combatController.start(config);
-        processingController.start();
+        geController.start();
+        combatController.start(config, geController);
+        processingController.start(geController);
+        saleDepositId = saleDepositBefore = 0;
+        saleDepositName = null;
         effectiveMode = config.skillMode() == KspF2pGatheringProfitConfig.SkillMode.AUTO ? null : config.skillMode();
         lastAutoDecisionAt = bankAuditStartedAt = 0L;
         initialBankAuditComplete = false;
@@ -133,6 +139,20 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
                 halt("F2P world required");
                 return;
             }
+
+            // Register a sale only after the bank deposit actually removes
+            // our gathered output from inventory, not on click dispatch.
+            if (saleDepositId > 0 && Rs2Inventory.itemQuantity(saleDepositId) < saleDepositBefore)
+            {
+                int deposited = saleDepositBefore - Rs2Inventory.itemQuantity(saleDepositId);
+                if (config.geAutoTrade() && config.geAutoSell())
+                    geController.recordSale(saleDepositId, saleDepositName, deposited);
+                saleDepositId = saleDepositBefore = 0;
+                saleDepositName = null;
+            }
+            // GE owns the scheduler while placing/monitoring/collecting an
+            // offer, preventing competing bank and production clicks.
+            if (geController.tick(config)) return;
 
             KspF2pGatheringProfitConfig.SkillMode selected = config.skillMode();
             if (selected == KspF2pGatheringProfitConfig.SkillMode.AUTO)
@@ -861,6 +881,12 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
             return;
         }
 
+        if (method != null && Rs2Inventory.itemQuantity(method.productId) > 0 && saleDepositId == 0)
+        {
+            saleDepositId = method.productId;
+            saleDepositName = method.productName;
+            saleDepositBefore = Rs2Inventory.itemQuantity(method.productId);
+        }
         depositUnneededAtOpenBank();
         if (!ensureConsumablesAtOpenBank())
         {
@@ -1068,6 +1094,10 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         status = "Stopped: " + reason;
     }
 
+    public String getGeStatus() { return geController.status(); }
+    public long getGeSpent() { return geController.spent(); }
+    public long getGeReceived() { return geController.received(); }
+
     public boolean isCombatMode()
     {
         return effectiveMode == KspF2pGatheringProfitConfig.SkillMode.COMBAT;
@@ -1178,6 +1208,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     {
         combatController.reset();
         processingController.reset();
+        geController.reset();
         effectiveMode = null;
         method = null;
         preparedMethod = null;
