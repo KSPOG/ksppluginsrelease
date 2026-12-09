@@ -40,6 +40,8 @@ final class KspF2pProfitGe
     private Trade preparing;
     private long nextActionAt;
     private boolean hold;
+    private long collectionPendingAt;
+    private int collectionPendingItemId;
     private volatile String status = "GE idle";
     private volatile long spent, received;
 
@@ -49,6 +51,8 @@ final class KspF2pProfitGe
         pending = preparing = null;
         nextActionAt = spent = received = 0L;
         hold = false;
+        collectionPendingAt = 0L;
+        collectionPendingItemId = 0;
         status = "GE idle";
     }
 
@@ -56,6 +60,8 @@ final class KspF2pProfitGe
     {
         sales.clear();
         pending = preparing = null;
+        collectionPendingAt = 0L;
+        collectionPendingItemId = 0;
         status = "GE stopped";
     }
 
@@ -133,7 +139,7 @@ final class KspF2pProfitGe
      */
     boolean canFund(ProcessingProfitMethod recipe, KspF2pGatheringProfitConfig config)
     {
-        if (!config.geAutoBuy() || recipe == null) return false;
+        if (!config.geAutoTrade() || !config.geAutoBuy() || recipe == null) return false;
         int batches = Math.max(1, config.geBatchUnits());
         long cost = recipeCost(recipe, batches);
         return cost > 0 && cost <= config.geMaxSpendGp()
@@ -153,6 +159,22 @@ final class KspF2pProfitGe
             return true;
         }
 
+        if (collectionPendingAt > 0L)
+        {
+            if (System.currentTimeMillis() - collectionPendingAt < 5_000L)
+            {
+                status = "Waiting for GE collect acknowledgement";
+                return true;
+            }
+            // No second collect/offer before a bank refresh can resolve.
+            if (Rs2Bank.getBankLiveEpoch() <= 0)
+            {
+                status = "GE collection awaiting bank verification";
+                return true;
+            }
+            collectionPendingAt = 0L;
+            collectionPendingItemId = 0;
+        }
         if (pending != null) return monitorPending();
         if (preparing != null) return prepare(config);
 
@@ -210,7 +232,8 @@ final class KspF2pProfitGe
                 status = "GE purchase exceeds limits for item " + id;
                 return true;
             }
-            String name = Microbot.getRs2ItemManager().getItemName(id);
+            String name = Microbot.getRs2ItemManager().getItemComposition(id) == null
+                    ? null : Microbot.getRs2ItemManager().getItemComposition(id).getName();
             if (name == null || name.isEmpty())
             {
                 status = "GE item name unresolved for ID " + id;
@@ -406,6 +429,8 @@ final class KspF2pProfitGe
             LOG.info("KSP F2P GE trade collected | action={} item={} qty={} price={}",
                     trade.action, trade.itemId, trade.quantity, trade.price);
             pending = null;
+            collectionPendingItemId = trade.itemId;
+            collectionPendingAt = System.currentTimeMillis();
             nextActionAt = now + INTERACT_DELAY_MS;
             return true;
         }
