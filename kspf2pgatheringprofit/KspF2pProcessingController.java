@@ -7,7 +7,7 @@ import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.kspbank.KspVerifiedBank;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
-import net.runelite.client.plugins.microbot.util.gameobject.Rs2GameObject;
+import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 import net.runelite.client.plugins.microbot.util.grandexchange.Rs2GrandExchange;
 import net.runelite.client.plugins.microbot.util.grandexchange.models.WikiPrice;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
@@ -326,7 +326,12 @@ final class KspF2pProcessingController
             else
             {
                 status = "Opening furnace";
-                Rs2GameObject.interact("Furnace", "Smelt");
+                Rs2TileObjectModel furnace = Microbot.getRs2TileObjectCache().query()
+                        .withName("Furnace")
+                        .within(F2P_FURNACE, 8)
+                        .nearestOnClientThread();
+                if (furnace != null) furnace.click("Smelt");
+                else status = "Waiting for reachable Al Kharid furnace";
             }
         }
         if (lastProgressAt == 0L) lastProgressAt = now;
