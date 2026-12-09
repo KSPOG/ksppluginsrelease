@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import net.runelite.api.EquipmentInventorySlot;
+import net.runelite.api.WorldType;
 import net.runelite.api.Skill;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.plugins.microbot.Microbot;
@@ -19,6 +20,7 @@ import net.runelite.client.plugins.microbot.util.grandexchange.models.WikiPrice;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
+import net.runelite.client.plugins.microbot.util.player.Rs2Pvp;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -90,6 +92,14 @@ final class KspF2pCombatController
     void tick()
     {
         if (config == null) return;
+        if (config.avoidWilderness() &&
+                (Rs2Pvp.isInWilderness()
+                        || WorldType.isPvpWorld(Microbot.getClient().getWorldType())
+                        || WorldType.isDeadmanWorld(Microbot.getClient().getWorldType())))
+        {
+            status = "PvP/Wilderness blocked by Avoid Wilderness";
+            return;
+        }
         long now = System.currentTimeMillis();
         if (completeLootPickup(now)) return;
 
@@ -501,8 +511,14 @@ final class KspF2pCombatController
     String gearHint()
     {
         if (method == null) return "-";
-        return config.combatStyle() == KspF2pGatheringProfitConfig.CombatStyle.RANGED
-                ? "Best shortbow + arrows" : "Best scimitar + armour";
+        if (isRanged())
+            return Rs2Player.getRealSkillLevel(Skill.RANGED) >= 40
+                    ? "Maple bow / green d'hide" : "Shortbow / leather";
+        int defence = Rs2Player.getRealSkillLevel(Skill.DEFENCE);
+        if (defence >= 40) return "Rune / scimitar";
+        if (defence >= 30) return "Adamant / scimitar";
+        if (defence >= 20) return "Mithril / scimitar";
+        return "Iron / scimitar";
     }
     int guideGpHour() { return method == null ? 0 : method.guideGpHour; }
     int measuredLootGpHour()
