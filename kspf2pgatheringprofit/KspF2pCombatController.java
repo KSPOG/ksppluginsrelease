@@ -60,6 +60,7 @@ final class KspF2pCombatController
     private int lootedItems, failures, pendingLootId = -1, pendingLootBefore;
     private String pendingEquipment;
     private boolean bankingForLoot;
+    private boolean checkedStarterWeapon;
 
     void start(KspF2pGatheringProfitConfig config)
     {
@@ -73,6 +74,7 @@ final class KspF2pCombatController
         pendingLootId = -1;
         pendingEquipment = null;
         bankingForLoot = false;
+        checkedStarterWeapon = false;
     }
 
     void reset()
@@ -217,6 +219,7 @@ final class KspF2pCombatController
             center = selected.simpleSurfaceLocation ? selected.location : null;
             attackPendingUntil = 0L;
             bankingForLoot = false;
+            checkedStarterWeapon = false;
             LOG.info("KSP F2P combat selected | method={} combat={} ranged={} style={} guideGpHour={} location={} areaMode={}",
                     selected.name(), combat, ranged, config.combatStyle(),
                     selected.guideGpHour, center, center == null ? "nearby-only" : "surface");
@@ -335,8 +338,11 @@ final class KspF2pCombatController
 
     private boolean loadoutReady()
     {
-        if (config.combatAutoGear() && method != CombatProfitMethod.CHICKENS
-                && !(isRanged() ? wearingBow() : Rs2Equipment.isWearing(EquipmentInventorySlot.WEAPON)))
+        // A level-one chicken account can fight unarmed, but first attempt
+        // to acquire its best accessible weapon once at the bank.
+        if (config.combatAutoGear()
+                && !(isRanged() ? wearingBow() : Rs2Equipment.isWearing(EquipmentInventorySlot.WEAPON))
+                && (isRanged() || method != CombatProfitMethod.CHICKENS || !checkedStarterWeapon))
             return false;
         if (isRanged() && !wearingArrows()) return false;
         if (method != CombatProfitMethod.CHICKENS && !Rs2Inventory.hasItem(config.combatFood()))
@@ -372,12 +378,13 @@ final class KspF2pCombatController
                 Rs2Bank.closeBank();
                 return false;
             }
-            if (method != CombatProfitMethod.CHICKENS)
+            if (method != CombatProfitMethod.CHICKENS || isRanged())
             {
                 status = "No usable combat weapon in bank";
                 Rs2Bank.closeBank();
                 return false;
             }
+            checkedStarterWeapon = true;
         }
 
         if (isRanged() && !wearingArrows())
