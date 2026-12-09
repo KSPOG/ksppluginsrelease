@@ -28,8 +28,10 @@ final class KspF2pProcessingController
     private static final WorldPoint F2P_FURNACE = new WorldPoint(3273, 3186, 0);
     private static final long ACTION_GAP_MS = 1_350L;
     private static final long NO_PROGRESS_MS = 12_000L;
+    private static final long BANK_RETRY_MS = 8_000L;
     private final Map<Integer, Integer> priceCache = new HashMap<>();
     private long priceCacheAt, nextActionAt, lastProgressAt, lastPickAt;
+    private long bankAttemptAt, nextBankDiagnosticAt;
     private int lastOutputCount, lastInputCount, failures;
     private volatile long lastProjectedGpHour;
     private volatile ProcessingProfitMethod method;
@@ -42,6 +44,7 @@ final class KspF2pProcessingController
         method = null;
         priceCache.clear();
         priceCacheAt = nextActionAt = lastProgressAt = lastPickAt = 0L;
+        bankAttemptAt = nextBankDiagnosticAt = 0L;
         failures = made = 0;
         lastProjectedGpHour = 0L;
         grossOutputValue = inputCost = 0L;
@@ -148,7 +151,7 @@ final class KspF2pProcessingController
     {
         if (next == method) return;
         method = next;
-        nextActionAt = lastProgressAt = 0L;
+        nextActionAt = lastProgressAt = bankAttemptAt = 0L;
         lastOutputCount = lastInputCount = 0;
         if (next == null)
         {
@@ -210,11 +213,31 @@ final class KspF2pProcessingController
             failures = 0;
             if (!Rs2Bank.isOpen())
             {
+                // A previous bank route can still be active after the
+                // initiating call returns. Never override it with another
+                // bank command or a destination walk every scheduler tick.
                 status = "Opening bank for " + recipe.outputName;
+                if (Rs2Player.isMoving() || Rs2Walker.getCurrentTarget() != null)
+                {
+                    if (now >= nextBankDiagnosticAt)
+                    {
+                        LOG.info("KSP F2P processing bank travel pending | recipe={} player={} walkerTarget={}",
+                                recipe.name(), Rs2Player.getWorldLocation(), Rs2Walker.getCurrentTarget());
+                        nextBankDiagnosticAt = now + 15_000L;
+                    }
+                    return;
+                }
+                if (bankAttemptAt > 0L && now - bankAttemptAt < BANK_RETRY_MS)
+                    return;
+                bankAttemptAt = now;
+                LOG.info("KSP F2P processing opening bank | recipe={} firstInv={} secondInv={} outputInv={}",
+                        recipe.name(), remaining,
+                        recipe.secondId == 0 ? 0 : Rs2Inventory.itemQuantity(recipe.secondId), produced);
                 KspVerifiedBank.walkToBankAndOpenBank();
-                nextActionAt = now + ACTION_GAP_MS;
+                nextActionAt = System.currentTimeMillis() + ACTION_GAP_MS;
                 return;
             }
+            bankAttemptAt = 0L;
 
             if (produced > 0 || Rs2Inventory.emptySlotCount() < 7)
             {
@@ -265,9 +288,12 @@ final class KspF2pProcessingController
 
         if (Rs2Bank.isOpen())
         {
+            status = "Batch inputs ready - closing bank";
             Rs2Bank.closeBank();
+            nextActionAt = now + ACTION_GAP_MS;
             return;
         }
+        bankAttemptAt = 0L;
 
         if (lastProgressAt > 0L && now - lastProgressAt > NO_PROGRESS_MS)
         {

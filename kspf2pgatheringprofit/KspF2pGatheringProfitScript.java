@@ -144,7 +144,8 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
                         || isProcessingSkill(effectiveMode) && processingController.method() == null)
                 {
                     if (!Rs2Player.isInCombat() && !Rs2Player.isInteracting()
-                            && !Rs2Player.isAnimating() && !Rs2Bank.isOpen())
+                            && !Rs2Player.isAnimating() && !Rs2Player.isMoving()
+                            && Rs2Walker.getCurrentTarget() == null)
                         evaluateAutoProfit();
                 }
                 selected = effectiveMode;
@@ -231,17 +232,16 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         boolean processingEnabled = config.autoIncludeProcessing()
                 || isProcessingSkill(config.skillMode());
         if (!processingEnabled || initialBankAuditComplete) return true;
+        if (Rs2Bank.isOpen())
+        {
+            initialBankAuditComplete = true;
+            // Keep the bank open until the profit decision completes. The
+            // selected controller owns the next close/withdraw action.
+            return true;
+        }
         if (Rs2Bank.getBankLiveEpoch() > 0)
         {
             initialBankAuditComplete = true;
-            if (config.skillMode() == KspF2pGatheringProfitConfig.SkillMode.AUTO
-                    && Rs2Bank.isOpen())
-            {
-                Rs2Bank.closeBank();
-                return false;
-            }
-            // In a manual processing mode, keep the already-open bank so
-            // the recipe can withdraw materials without an extra round trip.
             return true;
         }
         long now = System.currentTimeMillis();
@@ -252,8 +252,11 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
             status = "Bank audit timed out; using available methods";
             return true;
         }
+        // A bank walk is asynchronous. Do not issue another bank request
+        // while walking or while the previous attempt is in flight.
         status = "Auditing bank inputs for profitable processing";
-        KspVerifiedBank.walkToBankAndOpenBank();
+        if (!Rs2Player.isMoving() && Rs2Walker.getCurrentTarget() == null)
+            KspVerifiedBank.walkToBankAndOpenBank();
         return false;
     }
 
@@ -304,7 +307,13 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
             }
         }
 
-        if (winner != null && isProcessingSkill(winner)) processingController.choose(processing);
+        if (winner != null && isProcessingSkill(winner))
+            processingController.choose(processing);
+        else if (Rs2Bank.isOpen())
+        {
+            // Only close after the winning method has been determined.
+            Rs2Bank.closeBank();
+        }
         if (winner != effectiveMode)
         {
             LOG.info("KSP F2P AUTO method selected | skill={} method={} projectedGpHour={} objective={}",

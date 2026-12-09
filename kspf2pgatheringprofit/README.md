@@ -1,4 +1,4 @@
-# KSP F2P Gathering Profit v0.0.10
+# KSP F2P Gathering Profit v0.0.11
 
 Profit-oriented F2P gathering, combat, Cooking, Crafting and Smithing for `KSPOG/ksppluginsrelease`.
 
@@ -180,6 +180,20 @@ ferries remain in their original modes.
   for furnace interaction, avoiding a direct dependency on the unavailable
   `util.gameobject.Rs2GameObject` package.
 - No changes to method selection, pricing or existing recipes.
+
+## v0.0.11 Bank-loop fix
+
+- The initial bank audit no longer closes a bank that the selected
+  processing recipe must immediately reopen.
+- AUTO can evaluate its choices while the bank is open. If a
+  processing recipe wins, the processing controller takes over the
+  open bank and withdraws inputs without travelling away first.
+- Bank opening requests are serialized: one request is dispatched
+  while idle, then movement and the active walker route are allowed
+  to complete; if neither is active, retries are limited to one every
+  eight seconds.
+- Logs now show the recipe, inventory input counts, bank-travel
+  progress and any subsequent retry, making future loops diagnosable.
 
 ## Build
 
