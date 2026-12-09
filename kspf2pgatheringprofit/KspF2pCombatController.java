@@ -103,6 +103,12 @@ final class KspF2pCombatController
         int eatAt = Math.max(1, maxHp * config.combatEatAtPercent() / 100);
         if (hp > 0 && maxHp > 0 && hp <= eatAt)
         {
+            // Do not continue fighting or attempt a long bank walk at near-death HP.
+            if (hp <= Math.max(2, maxHp / 5) && !Rs2Inventory.hasItem(config.combatFood()))
+            {
+                status = "Critical HP and no food - manual intervention needed";
+                return;
+            }
             if (Rs2Inventory.hasItem(config.combatFood()))
             {
                 status = "Eating " + config.combatFood();
@@ -243,7 +249,8 @@ final class KspF2pCombatController
                 .where(item -> item != null && !item.isDespawned())
                 .where(Rs2TileItemModel::isLootAble)
                 .where(Rs2TileItemModel::isOwned)
-                .where(item -> method.preferredDrop(item.getName()) || worth(item) >= config.combatMinLootGp())
+                .where(item -> method.preferredDrop(item.getName())
+                        || worth(item) * Math.max(1, item.getQuantity()) >= config.combatMinLootGp())
                 .where(item -> center == null || item.getWorldLocation().distanceTo2D(center)
                         <= config.combatAreaRadius())
                 .nearestOnClientThread(config.combatLootRadius());
@@ -292,7 +299,8 @@ final class KspF2pCombatController
         if (price == null) return 0L;
         int sell = Math.min(price.buyPrice, price.sellPrice);
         if (sell <= 0) sell = Math.max(price.buyPrice, price.sellPrice);
-        return (long) Math.max(0, sell) * Math.max(1, item.getQuantity());
+        // A unit price: the confirmed inventory delta is multiplied only once.
+        return Math.max(0, sell);
     }
 
     private boolean loadoutReady()
@@ -307,11 +315,10 @@ final class KspF2pCombatController
             return false;
         }
         if (pendingEquipment != null) pendingEquipment = null;
-        if (config.combatAutoGear() && !Rs2Equipment.isWearing(EquipmentInventorySlot.WEAPON))
+        if (config.combatAutoGear()
+                && !(isRanged() ? wearingBow() : Rs2Equipment.isWearing(EquipmentInventorySlot.WEAPON)))
             return false;
-        if (config.combatStyle() == KspF2pGatheringProfitConfig.CombatStyle.RANGED
-                && !Rs2Equipment.isWearing(EquipmentInventorySlot.AMMO))
-            return false;
+        if (isRanged() && !wearingArrows()) return false;
         if (method != CombatProfitMethod.CHICKENS && !Rs2Inventory.hasItem(config.combatFood()))
             return false;
         return true;
@@ -328,11 +335,11 @@ final class KspF2pCombatController
         if (bankingForLoot) depositLootAtBank();
         bankingForLoot = false;
 
-        if (config.combatAutoGear() && !Rs2Equipment.isWearing(EquipmentInventorySlot.WEAPON)
+        if (config.combatAutoGear()
+                && !(isRanged() ? wearingBow() : Rs2Equipment.isWearing(EquipmentInventorySlot.WEAPON))
                 && pendingEquipment == null)
         {
-            boolean ranged = config.combatStyle() == KspF2pGatheringProfitConfig.CombatStyle.RANGED;
-            String weapon = bestAvailableWeapon(ranged);
+            String weapon = bestAvailableWeapon(isRanged());
             if (weapon != null)
             {
                 if (!Rs2Inventory.hasItem(weapon))
@@ -353,8 +360,7 @@ final class KspF2pCombatController
             }
         }
 
-        if (config.combatStyle() == KspF2pGatheringProfitConfig.CombatStyle.RANGED
-                && !Rs2Equipment.isWearing(EquipmentInventorySlot.AMMO))
+        if (isRanged() && !wearingArrows())
         {
             for (String arrow : ARROWS)
             {
@@ -392,6 +398,25 @@ final class KspF2pCombatController
 
         Rs2Bank.closeBank();
         status = emergency ? "Combat food restored" : "Combat loadout ready";
+        return false;
+    }
+
+    private boolean isRanged()
+    {
+        return config.combatStyle() == KspF2pGatheringProfitConfig.CombatStyle.RANGED;
+    }
+
+    private boolean wearingBow()
+    {
+        for (String bow : BOWS)
+            if (Rs2Equipment.isWearing(bow)) return true;
+        return false;
+    }
+
+    private boolean wearingArrows()
+    {
+        for (String arrow : ARROWS)
+            if (Rs2Equipment.isWearing(arrow)) return true;
         return false;
     }
 
