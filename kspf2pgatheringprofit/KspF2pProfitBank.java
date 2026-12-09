@@ -60,11 +60,22 @@ final class KspF2pProfitBank
         WorldPoint player = Rs2Player.getWorldLocation();
         if (player == null) return false;
 
-        if (destination == null)
+        // A previous banking request may have stopped without opening the
+        // bank (e.g. AUTO switched to furnace production). Reevaluate the
+        // destination if no bank route is in progress and the player is now
+        // substantially closer to a DIFFERENT accessible F2P bank.
+        BankLocation nearest = chooseBank(player);
+        boolean activeRoute = Rs2Player.isMoving() || Rs2Walker.getCurrentTarget() != null;
+        if (destination == null ||
+                (!activeRoute && nearest != destination &&
+                        player.distanceTo2D(nearest.getWorldPoint()) + 15
+                                < player.distanceTo2D(destination.getWorldPoint())))
         {
-            destination = chooseBank(player);
-            LOG.info("KSP F2P bank destination | selected={} location={} player={}",
-                    destination, destination.getWorldPoint(), player);
+            BankLocation old = destination;
+            destination = nearest;
+            lastWalkRequestAt = lastOpenAttemptAt = 0L;
+            LOG.info("KSP F2P bank destination | old={} selected={} tile={} player={}",
+                    old, destination, destination.getWorldPoint(), player);
         }
 
         WorldPoint target = destination.getWorldPoint();
