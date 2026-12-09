@@ -12,7 +12,6 @@ import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.api.tileitem.models.Rs2TileItemModel;
-import net.runelite.client.plugins.microbot.kspbank.KspVerifiedBank;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.combat.Rs2Combat;
 import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
@@ -525,7 +524,7 @@ final class KspF2pCombatController
         if (!Rs2Bank.isOpen())
         {
             status = "Banking for combat food and gear";
-            KspVerifiedBank.walkToBankAndOpenBank();
+            KspF2pProfitBank.open();
             return false;
         }
         if (bankingForLoot || Rs2Inventory.emptySlotCount() < 4)
@@ -654,7 +653,7 @@ final class KspF2pCombatController
         bankingForLoot = true;
         if (!Rs2Bank.isOpen())
         {
-            KspVerifiedBank.walkToBankAndOpenBank();
+            KspF2pProfitBank.open();
             return;
         }
         depositLootAtBank();
