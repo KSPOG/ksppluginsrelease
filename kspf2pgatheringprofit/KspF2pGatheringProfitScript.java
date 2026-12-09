@@ -61,6 +61,9 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     };
 
     private KspF2pGatheringProfitConfig config;
+    private final KspF2pCombatController combatController = new KspF2pCombatController();
+    private int attackStartXp, strengthStartXp, defenceStartXp, rangedStartXp,
+            magicStartXp, hitpointsStartXp, prayerStartXp;
     private volatile GatheringMethod method;
     private volatile GatheringMethod preparedMethod;
     private volatile WorldPoint location;
@@ -87,6 +90,14 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         miningStartXp = skillXp(Skill.MINING);
         woodcuttingStartXp = skillXp(Skill.WOODCUTTING);
         fishingStartXp = skillXp(Skill.FISHING);
+        attackStartXp = skillXp(Skill.ATTACK);
+        strengthStartXp = skillXp(Skill.STRENGTH);
+        defenceStartXp = skillXp(Skill.DEFENCE);
+        rangedStartXp = skillXp(Skill.RANGED);
+        magicStartXp = skillXp(Skill.MAGIC);
+        hitpointsStartXp = skillXp(Skill.HITPOINTS);
+        prayerStartXp = skillXp(Skill.PRAYER);
+        combatController.start(config);
         lastInventoryQuantity = 0;
         lastUnitValue = 0;
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(this::loop, 0, 600, TimeUnit.MILLISECONDS);
@@ -101,6 +112,14 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
             if (config.stopIfMembersWorld() && Rs2Player.isInMemberWorld())
             {
                 halt("F2P world required");
+                return;
+            }
+
+            // Combat owns its own targeting, looting, healing and banking.
+            // Skilling's gathering-method state must not run in combat mode.
+            if (config.skillMode() == KspF2pGatheringProfitConfig.SkillMode.COMBAT)
+            {
+                combatController.tick();
                 return;
             }
 
@@ -879,19 +898,35 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         status = "Stopped: " + reason;
     }
 
-    public String getStatus() { return status; }
+    public boolean isCombatMode()
+    {
+        return config != null && config.skillMode() == KspF2pGatheringProfitConfig.SkillMode.COMBAT;
+    }
+
+    public String getStatus() { return isCombatMode() ? combatController.status() : status; }
     public GatheringMethod getMethod() { return method; }
-    public String getLocation() { return location == null ? "-" : location.getX() + "," + location.getY(); }
+    public String getMethodName() { return isCombatMode() ? combatController.methodName() : method == null ? "-" : method.name(); }
+    public String getLocation() { return isCombatMode() ? combatController.location() : location == null ? "-" : location.getX() + "," + location.getY(); }
+    public String getGearHint() { return isCombatMode() ? combatController.gearHint() : "-"; }
     public EscapeState getEscape() { return escape; }
-    public int getGpHour() { return gpHour; }
-    public int getRealGpHour() { return realGpHour; }
-    public int getXpHour() { return xpHour; }
-    public int getFailures() { return failures; }
+    public int getGpHour() { return isCombatMode() ? combatController.guideGpHour() : gpHour; }
+    public int getRealGpHour() { return isCombatMode() ? combatController.measuredLootGpHour() : realGpHour; }
+    public long getCombatLootGp() { return combatController.grossLootGp(); }
+    public int getXpHour() { return isCombatMode() ? 0 : xpHour; }
+    public int getFailures() { return isCombatMode() ? combatController.failures() : failures; }
     public int getHops() { return hops; }
-    public int getGathered() { return gathered; }
+    public int getGathered() { return isCombatMode() ? combatController.lootedItems() : gathered; }
 
     public int getXpGained()
     {
+        if (isCombatMode())
+            return Math.max(0, skillXp(Skill.ATTACK) - attackStartXp)
+                    + Math.max(0, skillXp(Skill.STRENGTH) - strengthStartXp)
+                    + Math.max(0, skillXp(Skill.DEFENCE) - defenceStartXp)
+                    + Math.max(0, skillXp(Skill.RANGED) - rangedStartXp)
+                    + Math.max(0, skillXp(Skill.MAGIC) - magicStartXp)
+                    + Math.max(0, skillXp(Skill.HITPOINTS) - hitpointsStartXp)
+                    + Math.max(0, skillXp(Skill.PRAYER) - prayerStartXp);
         return Math.max(0, skillXp(Skill.MINING) - miningStartXp)
                 + Math.max(0, skillXp(Skill.WOODCUTTING) - woodcuttingStartXp)
                 + Math.max(0, skillXp(Skill.FISHING) - fishingStartXp);
@@ -906,6 +941,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     @Override
     public void shutdown()
     {
+        combatController.reset();
         method = null;
         preparedMethod = null;
         location = null;
