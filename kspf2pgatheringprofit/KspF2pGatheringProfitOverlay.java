@@ -40,6 +40,15 @@ public class KspF2pGatheringProfitOverlay extends OverlayPanel
                 .build());
         panelComponent.getChildren().add(LineComponent.builder().left("Skill").right(script.getActiveSkill()).build());
         panelComponent.getChildren().add(LineComponent.builder().left("Status").right(script.getStatus()).build());
+        panelComponent.getChildren().add(LineComponent.builder()
+                .left("GE").right(script.getGeStatus()).build());
+        if (script.getGeSpent() > 0 || script.getGeReceived() > 0)
+        {
+            panelComponent.getChildren().add(LineComponent.builder()
+                    .left("GE spend (est)").right(String.format("%,d", script.getGeSpent())).build());
+            panelComponent.getChildren().add(LineComponent.builder()
+                    .left("GE sales (est)").right(String.format("%,d", script.getGeReceived())).build());
+        }
         panelComponent.getChildren().add(LineComponent.builder().left("Method").right(script.getMethodName()).build());
         panelComponent.getChildren().add(LineComponent.builder()
                 .left(script.isCombatMode() ? "Guide GP/h*" : script.isProcessingMode() ? "Projected margin/h*" : "Est GP/h")
