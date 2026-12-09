@@ -91,8 +91,9 @@ final class KspF2pCombatController
         long now = System.currentTimeMillis();
         if (completeLootPickup(now)) return;
 
-        if (method == null || config.combatTarget() == KspF2pGatheringProfitConfig.CombatTarget.AUTO
-                && now - lastSelect >= SELECT_INTERVAL_MS)
+        if (method == null || (config.combatTarget() == KspF2pGatheringProfitConfig.CombatTarget.AUTO
+                && now - lastSelect >= SELECT_INTERVAL_MS
+                && !Rs2Combat.inCombat() && !Rs2Player.isInteracting()))
         {
             selectMethod(now);
         }
@@ -122,9 +123,18 @@ final class KspF2pCombatController
             if (!Rs2Inventory.hasItem(config.combatFood())) return;
         }
 
+        // An equipment dispatch belongs to its own game tick. Never
+        // open the bank again immediately after clicking Wield/Wear.
+        if (pendingEquipment != null)
+        {
+            equipPendingItem();
+            return;
+        }
+
         if (Rs2Bank.isOpen() || !loadoutReady())
         {
-            if (!prepareLoadout(false)) return;
+            prepareLoadout(false);
+            return;
         }
 
         if (Rs2Inventory.isFull())
@@ -303,19 +313,29 @@ final class KspF2pCombatController
         return Math.max(0, sell);
     }
 
+    private void equipPendingItem()
+    {
+        if (pendingEquipment == null) return;
+        if (Rs2Bank.isOpen())
+        {
+            Rs2Bank.closeBank();
+            return;
+        }
+        if (!Rs2Inventory.hasItem(pendingEquipment))
+        {
+            LOG.warn("KSP F2P combat equip cancelled | missing item={}", pendingEquipment);
+            pendingEquipment = null;
+            return;
+        }
+        status = "Equipping " + pendingEquipment;
+        String name = pendingEquipment;
+        if (Rs2Inventory.interact(name, "Wield") || Rs2Inventory.interact(name, "Wear"))
+            pendingEquipment = null;
+    }
+
     private boolean loadoutReady()
     {
-        if (pendingEquipment != null && Rs2Inventory.hasItem(pendingEquipment))
-        {
-            if (Rs2Bank.isOpen()) { Rs2Bank.closeBank(); return false; }
-            status = "Equipping " + pendingEquipment;
-            String name = pendingEquipment;
-            if (Rs2Inventory.interact(name, "Wield") || Rs2Inventory.interact(name, "Wear"))
-                pendingEquipment = null;
-            return false;
-        }
-        if (pendingEquipment != null) pendingEquipment = null;
-        if (config.combatAutoGear()
+        if (config.combatAutoGear() && method != CombatProfitMethod.CHICKENS
                 && !(isRanged() ? wearingBow() : Rs2Equipment.isWearing(EquipmentInventorySlot.WEAPON)))
             return false;
         if (isRanged() && !wearingArrows()) return false;
