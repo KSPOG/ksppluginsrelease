@@ -33,6 +33,7 @@ final class KspF2pProcessingController
     private int unsoldProduced;
     private long productionClickAt, lastConfirmedProductionAt;
     private boolean productionStarted, awaitingProductionWidget;
+    private boolean productionBlocked, bankActionBlocked;
     private long bankActionAt;
     private int bankActionItemId, bankActionQuantityBefore, bankActionFailures;
     private int pendingOutputBeforeDeposit, pendingOutputDepositId;
@@ -52,6 +53,7 @@ final class KspF2pProcessingController
         unsoldProduced = 0;
         productionClickAt = lastConfirmedProductionAt = 0L;
         productionStarted = awaitingProductionWidget = false;
+        productionBlocked = bankActionBlocked = false;
         bankActionAt = 0L;
         bankActionItemId = bankActionQuantityBefore = bankActionFailures = 0;
         pendingOutputBeforeDeposit = pendingOutputDepositId = 0;
@@ -182,6 +184,7 @@ final class KspF2pProcessingController
         unsoldProduced = 0;
         productionClickAt = lastConfirmedProductionAt = 0L;
         productionStarted = awaitingProductionWidget = false;
+        productionBlocked = bankActionBlocked = false;
         if (next == null)
         {
             status = "No profitable stocked processing recipe";
@@ -196,6 +199,12 @@ final class KspF2pProcessingController
 
     void tick(KspF2pGatheringProfitConfig config)
     {
+        if (productionBlocked || bankActionBlocked)
+        {
+            status = productionBlocked ? "Production stalled: manual review"
+                    : "Bank operation stalled: manual review";
+            return;
+        }
         ProcessingProfitMethod recipe = method;
         if (recipe == null)
         {
@@ -230,6 +239,7 @@ final class KspF2pProcessingController
                 bankActionFailures++;
                 if (bankActionFailures >= 3)
                 {
+                    bankActionBlocked = true;
                     status = "Bank action unconfirmed 3 times; manual review";
                     return;
                 }
@@ -395,6 +405,7 @@ final class KspF2pProcessingController
             productionStarted = false;
             if (failures >= 3)
             {
+                productionBlocked = true;
                 status = "Production stalled after 3 attempts; manual review";
                 return;
             }
