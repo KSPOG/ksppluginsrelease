@@ -18,6 +18,9 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
     @ConfigSection(name = "Processing Profit", description = "F2P Cooking, Crafting and Smithing", position = 60)
     String processingSection = "processingProfit";
 
+    @ConfigSection(name = "Grand Exchange Automation", description = "Trade only plugin-produced outputs and required inputs", position = 70)
+    String geSection = "geAutomation";
+
     String GROUP = "ksp-f2p-gathering-profit";
 
     enum Objective { MAX_GP, MAX_XP, BALANCED, GP_PRIORITY, XP_PRIORITY }
@@ -158,5 +161,37 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
     @ConfigItem(keyName = "processingTarget", name = "Processing recipe",
             description = "AUTO chooses a profitable recipe for the selected processing skill.", position = 30, section = processingSection)
     default ProcessingTarget processingTarget() { return ProcessingTarget.AUTO; }
+
+    @ConfigItem(keyName = "geAutoTrade", name = "Enable GE automation",
+            description = "Automatically buy missing production inputs and sell tracked outputs.", position = 0, section = geSection)
+    default boolean geAutoTrade() { return true; }
+
+    @ConfigItem(keyName = "geAutoBuy", name = "Buy missing inputs",
+            description = "Purchase inputs for a positive-margin processing recipe within budget.", position = 1, section = geSection)
+    default boolean geAutoBuy() { return true; }
+
+    @ConfigItem(keyName = "geAutoSell", name = "Sell generated outputs",
+            description = "Only sell products and loot recorded during this plugin run.", position = 2, section = geSection)
+    default boolean geAutoSell() { return true; }
+
+    @Range(min = 1, max = 500)
+    @ConfigItem(keyName = "geBatchUnits", name = "Production batch units",
+            description = "Maximum desired production units purchased per GE cycle.", position = 3, section = geSection)
+    default int geBatchUnits() { return 12; }
+
+    @Range(min = 100, max = 10000000)
+    @ConfigItem(keyName = "geMaxSpendGp", name = "Max GE spending (GP)",
+            description = "Maximum GP to spend on a single input purchase; prices and coin reserve also enforced.", position = 4, section = geSection)
+    default int geMaxSpendGp() { return 50000; }
+
+    @Range(min = 0, max = 10000000)
+    @ConfigItem(keyName = "geCoinReserve", name = "Coins to reserve",
+            description = "Retain this many coins when purchasing inputs.", position = 5, section = geSection)
+    default int geCoinReserve() { return 5000; }
+
+    @Range(min = 0, max = 100000)
+    @ConfigItem(keyName = "geMinProfitGpHour", name = "Minimum projected GP/h",
+            description = "Do not buy inputs unless modeled hourly net margin exceeds this amount.", position = 6, section = geSection)
+    default int geMinProfitGpHour() { return 2500; }
 
 }
