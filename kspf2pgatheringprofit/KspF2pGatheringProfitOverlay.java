@@ -73,6 +73,14 @@ public class KspF2pGatheringProfitOverlay extends OverlayPanel
         if (raw.startsWith("Gathering:")) return "Gathering";
         if (raw.startsWith("Walking:")) return "Travelling to resources";
         if (raw.startsWith("GE sale queued")) return "Batching locally";
+        if (raw.startsWith("GE buy blocked:") && raw.contains("spending cap"))
+            return "Buy blocked: raise spending cap";
+        if (raw.startsWith("GE buy blocked:") && raw.contains("coins incl. reserve"))
+            return "Buy blocked: insufficient coins";
+        if (raw.startsWith("GE item lookup unavailable:"))
+            return "GE item lookup unavailable";
+        if (raw.startsWith("GE exact item lookup unavailable:"))
+            return "GE item name unresolved";
         if (raw.startsWith("GE ") && raw.length() > MAX_VALUE_LENGTH)
             return clip(raw.substring(3));
         return clip(raw);
