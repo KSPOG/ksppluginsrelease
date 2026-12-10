@@ -31,8 +31,8 @@ import org.slf4j.LoggerFactory;
 /**
  * Single-slot, fail-closed GE controller for KSP F2P profit.
  *
- * Only buys an input required by the selected processing recipe, and only
- * sells output quantities explicitly recorded by this running script.
+ * Only buys required inputs and sells tracked outputs, including existing
+ * stock of the selected processing recipe's exact output at restock.
  * Never modifies, cancels, collects, or uses another script's GE offer.
  * An unconfirmed placement is deliberately halted instead of duplicated.
  */
@@ -156,8 +156,8 @@ final class KspF2pProfitGe
     void recordSale(int itemId, String name, int quantity)
     {
         if (itemId <= 0 || name == null || name.isEmpty() || quantity <= 0) return;
-        // Never sell unsourced bank contents: amounts come from an observed
-        // gathering / combat loot deposit or a completed production batch.
+        // Quantities originate from confirmed deposits or reconciliation
+        // of the current recipe's exact output during a restock.
         for (Sale sale : sales)
         {
             if (sale.itemId == itemId)
@@ -519,6 +519,19 @@ final class KspF2pProfitGe
                     || Rs2Inventory.itemQuantity(recipe.toolId) + bankCount(recipe.toolId) > 0))
             return false;
 
+        if (!ensureFundingSnapshot()) return true;
+        if (config.geAutoSell())
+        {
+            // Include pre-existing stock of this exact recipe's output.
+            // Reconcile rather than add the full stock to an existing queue.
+            long owned = (long) bankCount(recipe.outputId)
+                    + Rs2Inventory.itemQuantity(recipe.outputId);
+            int queued = 0;
+            for (Sale sale : sales)
+                if (sale.itemId == recipe.outputId) queued = sale.quantity;
+            int additional = (int) Math.max(0L, Math.min(Integer.MAX_VALUE, owned) - queued);
+            if (additional > 0) recordSale(recipe.outputId, recipe.outputName, additional);
+        }
         if (config.geAutoSell() && !sales.isEmpty())
         {
             forceSale = true;
@@ -526,7 +539,6 @@ final class KspF2pProfitGe
             return true;
         }
 
-        if (!ensureFundingSnapshot()) return true;
         int affordable = affordableUnits(recipe, config);
         if (restockRecipe == null)
         {
