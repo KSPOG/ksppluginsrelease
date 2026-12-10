@@ -634,7 +634,9 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
 
         if (!ensureRequiredToolAtOpenBank())
         {
-            Rs2Bank.closeBank();
+            // GE buying takes over the next scheduler tick. Leave the bank
+            // open while the purchase is queued or a quote is unavailable;
+            // closing here made the next tick reopen it immediately.
             return false;
         }
 
@@ -644,7 +646,8 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
 
         if (!ensureConsumablesAtOpenBank())
         {
-            Rs2Bank.closeBank();
+            // The input-purchase controller owns the next bank/GE action.
+            // Never close/reopen the bank on each missing-input check.
             return false;
         }
 
@@ -1000,7 +1003,8 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         status = "Banking gathered resources";
         if (!KspF2pProfitBank.open())
         {
-            recover("Bank");
+            // Moving and opening the bank are asynchronous. Repeatedly
+            // counting them as failures can terminate a healthy banking trip.
             return;
         }
 
@@ -1018,7 +1022,8 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         depositUnneededAtOpenBank();
         if (!ensureConsumablesAtOpenBank())
         {
-            Rs2Bank.closeBank();
+            // Missing bait may have queued a GE BUY. The purchase controller
+            // decides when the bank is closed; never flicker it here.
             return;
         }
 
