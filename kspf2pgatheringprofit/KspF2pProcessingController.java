@@ -10,6 +10,7 @@ import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectM
 import net.runelite.client.plugins.microbot.util.grandexchange.Rs2GrandExchange;
 import net.runelite.client.plugins.microbot.util.grandexchange.models.WikiPrice;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
+import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
@@ -288,7 +289,7 @@ final class KspF2pProcessingController
 
         // A bank trip ends each batch; prefer the selected recipe while stock
         // remains, and return to AUTO selection when its inputs are exhausted.
-        if (remaining < recipe.firstAmount
+        if (Rs2Bank.isOpen() || remaining < recipe.firstAmount
                 || recipe.secondId > 0 && Rs2Inventory.itemQuantity(recipe.secondId) < recipe.secondAmount)
         {
             // Bank travel and withdrawal are not processing stalls. Restart
@@ -309,6 +310,7 @@ final class KspF2pProcessingController
                                 recipe.name(), Rs2Player.getWorldLocation(), Rs2Walker.getCurrentTarget());
                         nextBankDiagnosticAt = now + 15_000L;
                     }
+                    KspF2pProfitBank.open();
                     return;
                 }
                 if (bankAttemptAt > 0L && now - bankAttemptAt < BANK_RETRY_MS)
@@ -323,17 +325,31 @@ final class KspF2pProcessingController
             }
             bankAttemptAt = 0L;
 
-            if (produced > 0 || Rs2Inventory.emptySlotCount() < 7)
+            int unwantedId = -1;
+            for (Rs2ItemModel item : Rs2Inventory.all())
             {
-                status = "Depositing finished outputs";
+                int id = item.getId();
+                if (id != recipe.firstId && id != recipe.secondId && id != recipe.toolId)
+                {
+                    unwantedId = id;
+                    break;
+                }
+            }
+            if (unwantedId > 0)
+            {
+                status = "Depositing items not needed for " + recipe.outputName;
                 if (unsoldProduced > 0 && produced > 0 && ge != null)
                 {
                     pendingOutputDepositId = recipe.outputId;
                     pendingOutputBeforeDeposit = produced;
                     pendingOutputDepositName = recipe.outputName;
                 }
-                trackBankAction(produced > 0 ? recipe.outputId : recipe.firstId);
-                Rs2Bank.depositAll();
+                trackBankAction(unwantedId);
+                java.util.List<Integer> keep = new java.util.ArrayList<>();
+                keep.add(recipe.firstId);
+                if (recipe.secondId > 0) keep.add(recipe.secondId);
+                if (recipe.toolId > 0) keep.add(recipe.toolId);
+                Rs2Bank.depositAllExcept(keep.toArray(new Integer[0]));
                 nextActionAt = now + ACTION_GAP_MS;
                 return;
             }
@@ -359,31 +375,36 @@ final class KspF2pProcessingController
                 nextActionAt = now + ACTION_GAP_MS;
                 return;
             }
-            // Do not fill the entire inventory with the first component of a
-            // two-input recipe. Leave space for the matching second component.
-            if (remaining < recipe.firstAmount)
+            int secondHeld = recipe.secondId == 0 ? 0 : Rs2Inventory.itemQuantity(recipe.secondId);
+            int slots = Rs2Inventory.emptySlotCount();
+            int units = Math.min(available(recipe.firstId) / recipe.firstAmount,
+                    (slots + remaining + secondHeld) / (recipe.firstAmount + recipe.secondAmount));
+            if (recipe.secondId > 0)
+                units = Math.min(units, available(recipe.secondId) / recipe.secondAmount);
+            int firstMissing = units * recipe.firstAmount - remaining;
+            int secondMissing = units * recipe.secondAmount - secondHeld;
+            if (firstMissing < 0 || secondMissing < 0)
             {
-                int slots = Rs2Inventory.emptySlotCount();
-                int secondHeld = recipe.secondId == 0 ? 0 : Rs2Inventory.itemQuantity(recipe.secondId);
-                int count = Math.min(available(recipe.firstId) / recipe.firstAmount,
-                        (slots + remaining + secondHeld) / (recipe.firstAmount + recipe.secondAmount));
-                if (recipe.secondId > 0)
-                    count = Math.min(count, available(recipe.secondId) / recipe.secondAmount);
-                status = "Withdrawing input for " + recipe.outputName;
-                trackBankAction(recipe.firstId);
-                Rs2Bank.withdrawX(recipe.firstId, Math.min(slots, count * recipe.firstAmount - remaining));
+                status = "Rebalancing leftover recipe ingredients";
+                trackBankAction(firstMissing < 0 ? recipe.firstId : recipe.secondId);
+                if (recipe.toolId > 0) Rs2Bank.depositAllExcept(recipe.toolId);
+                else Rs2Bank.depositAll();
                 nextActionAt = now + ACTION_GAP_MS;
                 return;
             }
-            if (recipe.secondId > 0
-                    && Rs2Inventory.itemQuantity(recipe.secondId) < recipe.secondAmount)
+            if (firstMissing > 0)
+            {
+                status = "Withdrawing input for " + recipe.outputName;
+                trackBankAction(recipe.firstId);
+                Rs2Bank.withdrawX(recipe.firstId, firstMissing);
+                nextActionAt = now + ACTION_GAP_MS;
+                return;
+            }
+            if (recipe.secondId > 0 && secondMissing > 0)
             {
                 status = "Withdrawing second input";
                 trackBankAction(recipe.secondId);
-                Rs2Bank.withdrawX(recipe.secondId,
-                        Math.min(Rs2Inventory.emptySlotCount(),
-                                (remaining / recipe.firstAmount) * recipe.secondAmount
-                                        - Rs2Inventory.itemQuantity(recipe.secondId)));
+                Rs2Bank.withdrawX(recipe.secondId, secondMissing);
                 nextActionAt = now + ACTION_GAP_MS;
                 return;
             }
@@ -463,7 +484,15 @@ final class KspF2pProcessingController
         {
             WorldPoint current = Rs2Player.getWorldLocation();
             if (current == null) return;
-            if (current.getPlane() != F2P_FURNACE.getPlane() || current.distanceTo2D(F2P_FURNACE) > 15)
+            Rs2TileObjectModel furnace = Microbot.getRs2TileObjectCache().query()
+                    .withName("Furnace")
+                    .within(F2P_FURNACE, 8)
+                    .where(object -> object.isReachable())
+                    .nearestOnClientThread();
+            if (furnace != null && Rs2Walker.getCurrentTarget() != null)
+                Rs2Walker.setTarget(null);
+            if (furnace == null && (current.getPlane() != F2P_FURNACE.getPlane()
+                    || current.distanceTo2D(F2P_FURNACE) > 15))
             {
                 status = "Walking to Al Kharid furnace";
                 if (!Rs2Player.isMoving() && Rs2Walker.getCurrentTarget() == null)
@@ -481,10 +510,6 @@ final class KspF2pProcessingController
             else
             {
                 status = "Opening furnace";
-                Rs2TileObjectModel furnace = Microbot.getRs2TileObjectCache().query()
-                        .withName("Furnace")
-                        .within(F2P_FURNACE, 8)
-                        .nearestOnClientThread();
                 if (furnace != null && furnace.isReachable())
                 {
                     if (furnace.click("Smelt"))
