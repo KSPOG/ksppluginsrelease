@@ -62,6 +62,9 @@ final class KspF2pProfitGe
     private long nextActionAt;
     private boolean hold, forceSale;
     private boolean collectionRefreshCoins;
+    private long bankBalanceOpenAt;
+    private long lastLoggedBudget = -1L;
+    private long lastLoggedTotal = -1L;
     private long geBankTransitionAt;
     private long blockedInputRetryAt;
     private String blockedInputName;
@@ -96,6 +99,8 @@ final class KspF2pProfitGe
         collectionSlot = null;
         collectionWasBuy = false;
         collectionRefreshCoins = false;
+        bankBalanceOpenAt = 0L;
+        lastLoggedBudget = lastLoggedTotal = -1L;
         collectionBankBefore = collectionQuantity = 0;
         relistAfterCollection = null;
         collectionManualCancel = false;
@@ -120,6 +125,8 @@ final class KspF2pProfitGe
         collectionSlot = null;
         collectionWasBuy = false;
         collectionRefreshCoins = false;
+        bankBalanceOpenAt = 0L;
+        lastLoggedBudget = lastLoggedTotal = -1L;
         collectionBankBefore = collectionQuantity = 0;
         relistAfterCollection = null;
         collectionManualCancel = false;
@@ -237,6 +244,45 @@ final class KspF2pProfitGe
         return (long) Rs2Inventory.itemQuantity(COINS) + bankCount(COINS);
     }
 
+    // Do not plan purchases from an inventory-only or stale closed-bank
+    // balance. Allow the live bank container time to populate on opening.
+    private boolean ensureFundingSnapshot()
+    {
+        if (!Rs2Bank.isOpen())
+        {
+            bankBalanceOpenAt = 0L;
+            status = "Opening bank to verify total available coins";
+            openNearestBank();
+            return false;
+        }
+        long now = System.currentTimeMillis();
+        if (bankBalanceOpenAt == 0L) bankBalanceOpenAt = now;
+        if (now - bankBalanceOpenAt < 1_200L || Rs2Bank.getBankLiveEpoch() <= 0)
+        {
+            status = "Waiting for live bank balance";
+            return false;
+        }
+        return true;
+    }
+
+    private long spendingBudget(KspF2pGatheringProfitConfig config)
+    {
+        long inventory = Rs2Inventory.itemQuantity(COINS);
+        long bank = bankCount(COINS);
+        long total = inventory + bank;
+        long spendable = Math.max(0L, total - config.geCoinReserve());
+        long budget = config.geMaxSpendGp() == 0 ? spendable
+                : Math.min(spendable, config.geMaxSpendGp());
+        if (Rs2Bank.isOpen() && (budget != lastLoggedBudget || total != lastLoggedTotal))
+        {
+            LOG.info("KSP F2P GE funds | inventory={} bank={} total={} reserve={} cap={} budget={}",
+                    inventory, bank, total, config.geCoinReserve(), config.geMaxSpendGp(), budget);
+            lastLoggedBudget = budget;
+            lastLoggedTotal = total;
+        }
+        return budget;
+    }
+
     private long recipeCost(ProcessingProfitMethod recipe, int batches)
     {
         int[] ids = {recipe.toolId, recipe.firstId, recipe.secondId};
@@ -258,8 +304,7 @@ final class KspF2pProfitGe
 
     private int affordableUnits(ProcessingProfitMethod recipe, KspF2pGatheringProfitConfig config)
     {
-        long budget = Math.min((long) config.geMaxSpendGp(),
-                Math.max(0L, availableCoins() - config.geCoinReserve()));
+        long budget = spendingBudget(config);
         // At least one primary ingredient is consumed per unit. Even at
         // one GP per ingredient, owned primary stock plus the budget is an
         // upper bound. Bound both ingredient quantities to the int API.
@@ -438,6 +483,7 @@ final class KspF2pProfitGe
             return true;
         }
 
+        if (!ensureFundingSnapshot()) return true;
         int affordable = affordableUnits(recipe, config);
         if (restockRecipe == null)
         {
@@ -473,8 +519,7 @@ final class KspF2pProfitGe
             int price = quote(id, true);
             if (price <= 0) { status = "GE buy price unavailable, item " + id; return true; }
             long cost = (long) missing * price;
-            if (cost > config.geMaxSpendGp()
-                    || cost + config.geCoinReserve() > availableCoins())
+            if (cost > spendingBudget(config))
             {
                 status = "GE purchase exceeds limits for item " + id;
                 return true;
@@ -561,6 +606,7 @@ final class KspF2pProfitGe
             return true;
         }
 
+        if (!ensureFundingSnapshot()) return true;
         int price = quote(id, true);
         if (price <= 0)
         {
@@ -569,7 +615,7 @@ final class KspF2pProfitGe
         }
 
         long total = (long) missing * price;
-        if (total > config.geMaxSpendGp())
+        if (config.geMaxSpendGp() > 0 && total > config.geMaxSpendGp())
         {
             // A user-configurable spending limit is not a transient price
             // failure. Re-evaluate immediately when the user raises it.
@@ -724,6 +770,7 @@ final class KspF2pProfitGe
     {
         if (Rs2Bank.isOpen())
         {
+            bankBalanceOpenAt = 0L;
             Rs2Bank.closeBank();
             status = "Closing bank for GE";
             geBankTransitionAt = System.currentTimeMillis() + GE_BANK_TRANSITION_MS;
@@ -841,7 +888,7 @@ final class KspF2pProfitGe
                 ((long) previous * percent + 99L) / 100L);
         if (trade.action == GrandExchangeAction.BUY)
         {
-            int capPerUnit = config.geMaxSpendGp() / remaining;
+            int capPerUnit = config.geMaxSpendGp() == 0 ? Integer.MAX_VALUE : config.geMaxSpendGp() / remaining;
             if (capPerUnit <= previous || previous > Integer.MAX_VALUE - adjustment)
                 return 0;
             return Math.min(previous + adjustment, capPerUnit);
