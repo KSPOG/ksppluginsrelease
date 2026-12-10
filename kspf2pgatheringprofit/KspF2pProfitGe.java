@@ -773,7 +773,7 @@ final class KspF2pProfitGe
         final int itemId;
         final int quantitySold;
         final int totalQuantity;
-        final int price;
+        final long price;
         final long spent;
 
         OfferSnapshot(GrandExchangeOffer offer)
