@@ -242,11 +242,13 @@ final class KspF2pProfitGe
         for (int i = 0; i < ids.length; i++)
         {
             if (ids[i] <= 0) continue;
-            int missing = Math.max(0, required[i] - Rs2Inventory.itemQuantity(ids[i]) - bankCount(ids[i]));
+            long missing = Math.max(0L, (long) required[i] - Rs2Inventory.itemQuantity(ids[i]) - bankCount(ids[i]));
             if (missing == 0) continue;
             int price = quote(ids[i], true);
             if (price <= 0) return Long.MAX_VALUE;
-            cost += (long) missing * price;
+            long ingredientCost = missing * price;
+            if (Long.MAX_VALUE - cost < ingredientCost) return Long.MAX_VALUE;
+            cost += ingredientCost;
         }
         return cost;
     }
@@ -255,7 +257,14 @@ final class KspF2pProfitGe
     {
         long budget = Math.min((long) config.geMaxSpendGp(),
                 Math.max(0L, availableCoins() - config.geCoinReserve()));
-        int low = 0, high = Math.max(1, config.geBatchUnits());
+        // At least one primary ingredient is consumed per unit. Even at
+        // one GP per ingredient, owned primary stock plus the budget is an
+        // upper bound. Bound both ingredient quantities to the int API.
+        long primaryStock = (long) Rs2Inventory.itemQuantity(recipe.firstId)
+                + bankCount(recipe.firstId);
+        long upper = (primaryStock + budget) / recipe.firstAmount;
+        int maxRatio = Math.max(recipe.firstAmount, recipe.secondAmount);
+        int low = 0, high = (int) Math.min(upper, Integer.MAX_VALUE / maxRatio);
         while (low < high)
         {
             int mid = low + (high - low + 1) / 2;

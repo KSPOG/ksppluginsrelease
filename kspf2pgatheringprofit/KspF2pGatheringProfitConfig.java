@@ -175,8 +175,8 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
     default boolean geAutoSell() { return true; }
 
     @Range(min = 1, max = 500)
-    @ConfigItem(keyName = "geBatchUnits", name = "Production batch units",
-            description = "Maximum desired production units per GE restock; reduced automatically to fit available funds.", position = 3, section = geSection)
+    @ConfigItem(keyName = "geBatchUnits", name = "Gathering supply batch units",
+            description = "Target quantity for gathering supplies only. Processing purchases are calculated from available coins and spending limits.", position = 3, section = geSection)
     default int geBatchUnits() { return 100; }
 
     @Range(min = 100, max = 10000000)
