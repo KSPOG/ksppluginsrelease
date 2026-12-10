@@ -62,6 +62,7 @@ final class KspF2pProfitGe
     private long geBankTransitionAt;
     private long blockedInputRetryAt;
     private String blockedInputName;
+    private String blockedInputReason;
     private long firstSaleQueuedAt;
     private long collectionPendingAt;
     private int collectionPendingItemId;
@@ -83,6 +84,7 @@ final class KspF2pProfitGe
         geBankTransitionAt = 0L;
         blockedInputRetryAt = 0L;
         blockedInputName = null;
+        blockedInputReason = null;
         firstSaleQueuedAt = 0L;
         collectionPendingAt = 0L;
         collectionPendingItemId = 0;
@@ -104,6 +106,7 @@ final class KspF2pProfitGe
         geBankTransitionAt = 0L;
         blockedInputRetryAt = 0L;
         blockedInputName = null;
+        blockedInputReason = null;
         collectionPendingAt = 0L;
         collectionPendingItemId = 0;
         collectionSlot = null;
@@ -453,7 +456,8 @@ final class KspF2pProfitGe
         long now = System.currentTimeMillis();
         if (name.equalsIgnoreCase(blockedInputName) && now < blockedInputRetryAt)
         {
-            status = "Waiting to retry GE purchase: " + name;
+            status = blockedInputReason != null
+                    ? blockedInputReason : "Waiting to resolve GE input: " + name;
             return true;
         }
 
@@ -462,7 +466,8 @@ final class KspF2pProfitGe
         {
             blockedInputName = name;
             blockedInputRetryAt = now + 60_000L;
-            status = "GE input ID unresolved: " + name;
+            blockedInputReason = "GE item lookup unavailable: " + name;
+            status = blockedInputReason;
             return true;
         }
 
@@ -473,7 +478,8 @@ final class KspF2pProfitGe
         {
             blockedInputName = name;
             blockedInputRetryAt = now + 60_000L;
-            status = "GE exact item match unavailable: " + name;
+            blockedInputReason = "GE exact item lookup unavailable: " + name;
+            status = blockedInputReason;
             return true;
         }
 
@@ -483,6 +489,7 @@ final class KspF2pProfitGe
         {
             blockedInputName = null;
             blockedInputRetryAt = 0L;
+            blockedInputReason = null;
             return false;
         }
 
@@ -496,9 +503,13 @@ final class KspF2pProfitGe
         long total = (long) missing * price;
         if (total > config.geMaxSpendGp())
         {
-            blockedInputName = name;
-            blockedInputRetryAt = now + 30_000L;
-            status = "GE input exceeds spending cap: " + name + " (" + total + " GP)";
+            // A user-configurable spending limit is not a transient price
+            // failure. Re-evaluate immediately when the user raises it.
+            blockedInputName = null;
+            blockedInputRetryAt = 0L;
+            blockedInputReason = null;
+            status = "GE buy blocked: " + name + " costs " + total
+                    + " GP; spending cap " + config.geMaxSpendGp() + " GP";
             return true;
         }
         if (total + config.geCoinReserve() > availableCoins())
@@ -510,15 +521,21 @@ final class KspF2pProfitGe
             }
             else
             {
-                blockedInputName = name;
-                blockedInputRetryAt = now + 30_000L;
-                status = "Not enough coins to buy " + name + " (" + total + " GP)";
+                // Funds may change at any moment. Don't cache a 30-second
+                // 'retry' that prevents the next valid purchase.
+                blockedInputName = null;
+                blockedInputRetryAt = 0L;
+                blockedInputReason = null;
+                status = "GE buy blocked: " + name + " requires "
+                        + (total + config.geCoinReserve()) + " coins incl. reserve; "
+                        + availableCoins() + " available";
             }
             return true;
         }
 
         blockedInputName = null;
         blockedInputRetryAt = 0L;
+        blockedInputReason = null;
         preparing = new Trade(GrandExchangeAction.BUY, id, name, missing, price);
         status = "Buying missing gathering input: " + missing + " x " + name;
         LOG.info("KSP F2P gathering GE buy planned | item={} qty={} unitPrice={} maxSpend={}",

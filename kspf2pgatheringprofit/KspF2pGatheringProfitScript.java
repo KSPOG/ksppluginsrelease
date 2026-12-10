@@ -775,15 +775,23 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     private void depositUnneededAtOpenBank()
     {
         Set<Integer> keep = new HashSet<>();
+        boolean hasUnneededItems = false;
         for (Rs2ItemModel item : Rs2Inventory.all())
         {
+            if (item == null || item.getQuantity() <= 0) continue;
             String name = item.getName();
-            if (name != null && shouldKeepForMethod(name)) keep.add(item.getId());
+            if (name != null && shouldKeepForMethod(name))
+                keep.add(item.getId());
+            else
+                hasUnneededItems = true;
         }
+
+        // Reopening the loadout step while waiting for a blocked GE buy
+        // must not click Deposit Inventory (or wait 1.2s) every 600ms.
+        if (!hasUnneededItems) return;
 
         if (keep.isEmpty()) Rs2Bank.depositAll();
         else Rs2Bank.depositAllExcept(keep.toArray(new Integer[0]));
-
         Rs2Inventory.waitForInventoryChanges(1_200);
     }
 
