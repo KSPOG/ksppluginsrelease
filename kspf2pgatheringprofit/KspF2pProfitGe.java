@@ -42,6 +42,7 @@ final class KspF2pProfitGe
     private static final WorldPoint EXCHANGE = new WorldPoint(3166, 3485, 0);
     private static final long INTERACT_DELAY_MS = 2_500L;
     private static final long OFFER_TIMEOUT_MS = 10L * 60L * 1000L;
+    private static final long GE_BANK_TRANSITION_MS = 3_000L;
     private static final long CANCEL_ACK_TIMEOUT_MS = 20_000L;
     private static final int F2P_SLOTS = 3;
     private static final int COINS = 995;
@@ -58,6 +59,7 @@ final class KspF2pProfitGe
     private Trade preparing;
     private long nextActionAt;
     private boolean hold, forceSale;
+    private long geBankTransitionAt;
     private long blockedInputRetryAt;
     private String blockedInputName;
     private long firstSaleQueuedAt;
@@ -78,6 +80,7 @@ final class KspF2pProfitGe
         pending = preparing = null;
         nextActionAt = spent = received = queuedSaleValue = 0L;
         hold = forceSale = false;
+        geBankTransitionAt = 0L;
         blockedInputRetryAt = 0L;
         blockedInputName = null;
         firstSaleQueuedAt = 0L;
@@ -98,6 +101,7 @@ final class KspF2pProfitGe
         pending = preparing = null;
         firstSaleQueuedAt = queuedSaleValue = 0L;
         forceSale = false;
+        geBankTransitionAt = 0L;
         blockedInputRetryAt = 0L;
         blockedInputName = null;
         collectionPendingAt = 0L;
@@ -526,6 +530,7 @@ final class KspF2pProfitGe
     {
         if (preparing == null) return false;
         long now = System.currentTimeMillis();
+        if (now < geBankTransitionAt) return true;
         if (now < nextActionAt) return true;
         Trade trade = preparing;
 
@@ -574,6 +579,7 @@ final class KspF2pProfitGe
                 Rs2Bank.withdrawX(COINS, request);
                 status = "Withdrawing GE purchase coins";
                 nextActionAt = now + INTERACT_DELAY_MS;
+                geBankTransitionAt = now + GE_BANK_TRANSITION_MS;
                 return true;
             }
         }
@@ -635,6 +641,7 @@ final class KspF2pProfitGe
         {
             Rs2Bank.closeBank();
             status = "Closing bank for GE";
+            geBankTransitionAt = System.currentTimeMillis() + GE_BANK_TRANSITION_MS;
             return false;
         }
         if (Rs2GrandExchange.isOpen()) return true;
@@ -767,7 +774,7 @@ final class KspF2pProfitGe
         final int quantitySold;
         final int totalQuantity;
         final int price;
-        final int spent;
+        final long spent;
 
         OfferSnapshot(GrandExchangeOffer offer)
         {
