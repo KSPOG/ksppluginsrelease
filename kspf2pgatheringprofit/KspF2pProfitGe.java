@@ -110,7 +110,7 @@ final class KspF2pProfitGe
     }
 
     String status() { return status; }
-    boolean isBusy() { return pending != null || preparing != null || hold; }
+    boolean isBusy() { return pending != null || preparing != null || collectionPendingAt > 0L || hold; }
     boolean isPurchasing() { return pending != null && pending.action == GrandExchangeAction.BUY
             || preparing != null && preparing.action == GrandExchangeAction.BUY; }
     long spent() { return spent; }
@@ -302,6 +302,23 @@ final class KspF2pProfitGe
             collectionSlot = null;
             collectionWasBuy = false;
             collectionBankBefore = collectionQuantity = 0;
+            // Do not relist until the old slot is empty and bought items
+            // are confirmed in the bank. This prevents duplicate buys.
+            if (collectionManualCancel)
+            {
+                collectionManualCancel = false;
+                relistAfterCollection = null;
+                status = "GE offer cancelled outside this plugin; manual review";
+                hold = true;
+                return true;
+            }
+            if (relistAfterCollection != null)
+            {
+                preparing = relistAfterCollection;
+                relistAfterCollection = null;
+                status = "GE relisting remaining quantity at adjusted price";
+                return true;
+            }
         }
         if (pending != null) return monitorPending(config);
         if (preparing != null) return prepare(config);
