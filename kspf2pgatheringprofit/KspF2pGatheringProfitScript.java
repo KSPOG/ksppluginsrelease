@@ -171,6 +171,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
                 }
             }
             combatController.flushConfirmedDeposits();
+            refreshQueuedSales();
             // GE owns the scheduler while placing/monitoring/collecting an
             // offer, preventing competing bank and production clicks.
             if (geController.tick(config)) return;
@@ -526,6 +527,22 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     }
 
     private int estimate(GatheringMethod candidate) { return unitValue(candidate) * candidate.unitsHour; }
+
+    private void refreshQueuedSales()
+    {
+        Map<Integer, Integer> carried = new HashMap<>();
+        if (effectiveMode == KspF2pGatheringProfitConfig.SkillMode.MINING
+                || effectiveMode == KspF2pGatheringProfitConfig.SkillMode.WOODCUTTING
+                || effectiveMode == KspF2pGatheringProfitConfig.SkillMode.FISHING)
+        {
+            for (Rs2ItemModel item : Rs2Inventory.all())
+                if (item != null && isMethodProduct(item.getName()))
+                    carried.put(item.getId(), Rs2Inventory.itemQuantity(item.getId()));
+        }
+        processingController.appendCarriedSales(carried);
+        combatController.appendCarriedSales(carried);
+        geController.updateQueuedSaleValue(carried, config);
+    }
 
     private void trackYield()
     {

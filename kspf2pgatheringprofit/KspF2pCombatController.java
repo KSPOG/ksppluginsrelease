@@ -705,6 +705,12 @@ final class KspF2pCombatController
         else Rs2Bank.depositAllExcept(keep.toArray(new Integer[0]));
     }
 
+    void appendCarriedSales(Map<Integer, Integer> carried)
+    {
+        for (Map.Entry<Integer, Integer> entry : confirmedLoot.entrySet())
+            carried.merge(entry.getKey(), Math.max(0, entry.getValue()), Math::max);
+    }
+
     void flushConfirmedDeposits()
     {
         if (ge == null || config == null || pendingDeposit.isEmpty()) return;

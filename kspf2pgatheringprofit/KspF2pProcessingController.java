@@ -13,6 +13,7 @@ import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
+import net.runelite.client.plugins.microbot.util.camera.Rs2Camera;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -487,16 +488,17 @@ final class KspF2pProcessingController
             Rs2TileObjectModel furnace = Microbot.getRs2TileObjectCache().query()
                     .withName("Furnace")
                     .within(F2P_FURNACE, 8)
-                    .where(object -> object.isReachable())
+                    .where(object -> object.isReachable() && object.getLocalLocation() != null
+                            && Rs2Camera.isTileOnScreen(object.getLocalLocation()))
                     .nearestOnClientThread();
             if (furnace != null && Rs2Walker.getCurrentTarget() != null)
                 Rs2Walker.setTarget(null);
-            if (furnace == null && (current.getPlane() != F2P_FURNACE.getPlane()
-                    || current.distanceTo2D(F2P_FURNACE) > 15))
+            if (furnace == null && !Rs2Widget.isSmithingWidgetOpen()
+                    && !Rs2Widget.isProductionWidgetOpen())
             {
                 status = "Walking to Al Kharid furnace";
                 if (!Rs2Player.isMoving() && Rs2Walker.getCurrentTarget() == null)
-                    Rs2Walker.walkTo(F2P_FURNACE, 4);
+                    Rs2Walker.walkTo(F2P_FURNACE, 1);
                 return;
             }
             if (Rs2Widget.isSmithingWidgetOpen() || Rs2Widget.isProductionWidgetOpen())
@@ -510,7 +512,8 @@ final class KspF2pProcessingController
             else
             {
                 status = "Opening furnace";
-                if (furnace != null && furnace.isReachable())
+                if (furnace != null && furnace.isReachable() && furnace.getLocalLocation() != null
+                        && Rs2Camera.isTileOnScreen(furnace.getLocalLocation()))
                 {
                     if (furnace.click("Smelt"))
                     {
@@ -530,6 +533,13 @@ final class KspF2pProcessingController
         bankActionItemId = itemId;
         bankActionQuantityBefore = Rs2Inventory.itemQuantity(itemId);
         bankActionAt = System.currentTimeMillis();
+    }
+
+    void appendCarriedSales(Map<Integer, Integer> carried)
+    {
+        ProcessingProfitMethod recipe = method;
+        if (recipe != null)
+            carried.merge(recipe.outputId, Math.max(0, unsoldProduced), Math::max);
     }
 
     private void confirmDepositedOutputs()
