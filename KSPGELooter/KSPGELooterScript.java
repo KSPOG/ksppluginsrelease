@@ -361,7 +361,7 @@ public class KSPGELooterScript extends KspBreakAwareScript
 
         Rs2TileItemModel best = null;
         long bestValue = Long.MIN_VALUE;
-        int bestDistance = Integer.MAX_VALUE;
+        int bestDistance = -1;
         int seen = 0;
         int eligible = 0;
         int ownedByOther = 0;
@@ -416,7 +416,7 @@ public class KSPGELooterScript extends KspBreakAwareScript
 
             eligible++;
             int itemDistance = distance(player, location);
-            if (best == null || value > bestValue || (value == bestValue && itemDistance < bestDistance))
+            if (best == null || itemDistance > bestDistance || (itemDistance == bestDistance && value > bestValue))
             {
                 best = item;
                 bestValue = value;
