@@ -1,9 +1,28 @@
-# KSP GE Looter v0.1.24
+# KSP GE Looter v0.1.25
+
+## v0.1.25 — Model-independent ground-item interaction
+
+The previous implementation used `Perspective.getCanvasTilePoly(...)` and
+`Microbot.getMouse().click(centerX, centerY)`, which clicked a *tile center*,
+not necessarily the item. On crowded GE tiles that physical click can miss
+the intended ground item.
+
+This release uses the tested Microbot `Rs2TileItemModel.pickup()` API to
+dispatch the exact `Take` menu option for the selected item ID and scene
+coordinates. The existing loot validation and inventory/despawn confirmation
+remain responsible for deciding whether the pickup actually succeeded.
+
+**Scope:** This is the GE Looter interaction helper only. It does not change
+AIO Fighter, Microbot global mouse behavior, area restrictions, or user
+spam-click settings. Full Source Loader compilation and live in-game pickup
+reliability still require testing.
 
 ## Features
 
 - Configurable minimum **total Grand Exchange value** for ground-item stacks.
-- Repeated left-clicks at the center of the selected loot tile, using the same physical-click approach as AIO Fighter.
+- Uses Microbot's native `Rs2TileItemModel.pickup()` for RuneLite's actual ground-item **Take** action (item ID + scene tile + world-view ID), rather than mouse-clicking the tile center. This avoids missed clicks when models are small, overlapping, moving under the cursor, or projected to an obstructed pixel.
+- Retains configurable Take attempts/delay, eligibility and collision/area guards, Priority Mode, and confirmation from inventory changes/item disappearance. A dispatched Take menu action is **not** counted as successfully looted until the client confirms it.
+- Clears a pre-existing context menu before invoking Take and refuses to act while a spell/item widget remains selected, preventing a `WIDGET_TARGET_ON_GROUND_ITEM` action instead of pickup.
 - Hard perimeter guard using the exact coordinates supplied for the Grand Exchange area.
 - When no eligible loot remains, returns to the waiting area spanning X 3161–3167 and Y 3486–3493 on plane 0. It picks a random reachable tile for each return, stops issuing return clicks anywhere inside the area, and keeps scanning for loot. It pauses the return after three walk requests without getting closer.
 - Optional **Priority Mode**:
