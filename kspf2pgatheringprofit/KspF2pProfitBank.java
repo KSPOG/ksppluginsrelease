@@ -10,6 +10,7 @@ import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.bank.enums.BankLocation;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
+import net.runelite.client.plugins.microbot.util.camera.Rs2Camera;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -103,7 +104,9 @@ final class KspF2pProfitBank
                 .within(BANK_CLICK_RADIUS)
                 // World objects named "Bank booth" may be decorations or
                 // inactive variants. Only an exposed Bank action is usable.
-                .where(object -> hasBankAction(object) && object.isReachable())
+                .where(object -> hasBankAction(object) && object.isReachable()
+                        && object.getLocalLocation() != null
+                        && Rs2Camera.isTileOnScreen(object.getLocalLocation()))
                 .nearestOnClientThread();
 
         if (booth != null)
@@ -125,7 +128,9 @@ final class KspF2pProfitBank
                 .withName("Banker")
                 .within(target, BANK_ENTITY_RADIUS)
                 .within(BANK_CLICK_RADIUS)
-                .where(npc -> hasBankAction(npc) && npc.isReachable())
+                .where(npc -> hasBankAction(npc) && npc.isReachable()
+                        && npc.getLocalLocation() != null
+                        && Rs2Camera.isTileOnScreen(npc.getLocalLocation()))
                 .nearestOnClientThread();
         if (banker != null)
         {
@@ -140,7 +145,7 @@ final class KspF2pProfitBank
         }
 
         if (player.getPlane() != target.getPlane()
-                || player.distanceTo2D(target) > BANK_APPROACH_DISTANCE)
+                || player.distanceTo2D(target) > 1)
         {
             // A previously issued walk is still in flight; never overwrite it
             // with another nearest-bank result, especially Cook's Guild.
@@ -149,7 +154,7 @@ final class KspF2pProfitBank
                     && System.currentTimeMillis() - lastWalkRequestAt >= 3_000L)
             {
                 lastWalkRequestAt = System.currentTimeMillis();
-                Rs2Walker.walkTo(target, 3);
+                Rs2Walker.walkTo(target, 1);
             }
             return false;
         }
