@@ -783,7 +783,7 @@ final class KspF2pProfitGe
 
         if (trade.action == GrandExchangeAction.SELL)
         {
-            int carried = Rs2Inventory.itemQuantity(trade.itemId);
+            int carried = Rs2Inventory.itemQuantity(trade.name, true);
             if (carried < trade.quantity)
             {
                 if (!openNearestBank())
@@ -799,8 +799,15 @@ final class KspF2pProfitGe
                     return true;
                 }
                 int quantity = Math.min(trade.quantity - carried, inBank);
+                if (!Rs2Bank.hasWithdrawAsNote())
+                {
+                    Rs2Bank.setWithdrawAsNote();
+                    status = "Setting noted sale withdrawal";
+                    nextActionAt = now + INTERACT_DELAY_MS;
+                    return true;
+                }
                 Rs2Bank.withdrawX(trade.itemId, quantity);
-                status = "Withdrawing " + trade.name + " for GE sale";
+                status = "Withdrawing noted " + trade.name + " for GE sale";
                 nextActionAt = now + INTERACT_DELAY_MS;
                 return true;
             }
@@ -849,6 +856,13 @@ final class KspF2pProfitGe
             }
         }
 
+        if (Rs2Bank.isOpen() && !Rs2Bank.hasWithdrawAsItem())
+        {
+            Rs2Bank.setWithdrawAsItem();
+            status = "Restoring item withdrawal mode";
+            nextActionAt = now + INTERACT_DELAY_MS;
+            return true;
+        }
         if (!ensureExchange()) return true;
         if (Rs2GrandExchange.isOfferScreenOpen())
         {
@@ -874,7 +888,8 @@ final class KspF2pProfitGe
                 .build();
         trade.slot = slot;
         trade.startedAt = now;
-        trade.bankBefore = bankCount(trade.itemId) + Rs2Inventory.itemQuantity(trade.itemId);
+        trade.bankBefore = bankCount(trade.itemId) + (trade.action == GrandExchangeAction.SELL
+                ? Rs2Inventory.itemQuantity(trade.name, true) : Rs2Inventory.itemQuantity(trade.itemId));
         status = "GE placing " + trade.action + " " + trade.quantity + " x " + trade.name;
         boolean placed = Rs2GrandExchange.processOffer(request);
         // Even when processOffer reports failure, the offer may have been
