@@ -86,6 +86,13 @@ public class KspF2pGatheringProfitOverlay extends OverlayPanel
         return clip(raw);
     }
 
+    private static String elapsed(long millis)
+    {
+        long seconds = Math.max(0L, millis / 1000L);
+        return String.format("%02d:%02d:%02d", seconds / 3600L,
+                (seconds / 60L) % 60L, seconds % 60L);
+    }
+
     private static String gp(long value)
     {
         return String.format("%,d GP", value);
@@ -103,6 +110,9 @@ public class KspF2pGatheringProfitOverlay extends OverlayPanel
         line("Skill", humanize(script.getActiveSkill()));
         line("Method", humanize(script.getMethodName()));
         line("Activity", shortStatus(script.getStatus()));
+        line("Observed activity", humanize(script.getObservedActivity()));
+        line("Activity time", elapsed(script.getObservedActivityMillis()));
+        line("Sampled session", elapsed(script.getObservedSessionMillis()));
         line("GE", shortStatus(script.getGeStatus()));
         if (script.getGeQueuedValue() > 0)
             line("Queued sales", gp(script.getGeQueuedValue()));
