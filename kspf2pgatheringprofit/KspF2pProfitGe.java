@@ -55,6 +55,8 @@ final class KspF2pProfitGe
     // Per-item positive/negative caching shields the shared Microbot price
     // utility from calls every 600ms while the Wiki API returns bad JSON.
     private final Map<Integer, PriceRecord> priceRecords = new HashMap<>();
+    private ProcessingProfitMethod restockRecipe;
+    private int restockUnits;
     private Trade pending;
     private Trade preparing;
     private long nextActionAt;
@@ -79,6 +81,8 @@ final class KspF2pProfitGe
         sales.clear();
         priceRecords.clear();
         pending = preparing = null;
+        restockRecipe = null;
+        restockUnits = 0;
         nextActionAt = spent = received = queuedSaleValue = 0L;
         hold = forceSale = false;
         geBankTransitionAt = 0L;
@@ -101,6 +105,8 @@ final class KspF2pProfitGe
         sales.clear();
         priceRecords.clear();
         pending = preparing = null;
+        restockRecipe = null;
+        restockUnits = 0;
         firstSaleQueuedAt = queuedSaleValue = 0L;
         forceSale = false;
         geBankTransitionAt = 0L;
@@ -230,30 +236,39 @@ final class KspF2pProfitGe
 
     private long recipeCost(ProcessingProfitMethod recipe, int batches)
     {
-        int first = quote(recipe.firstId, true);
-        int second = recipe.secondId == 0 ? 0 : quote(recipe.secondId, true);
-        if (first <= 0 || recipe.secondId != 0 && second <= 0) return Long.MAX_VALUE;
-        long cost = batches * ((long) recipe.firstAmount * first + (long) recipe.secondAmount * second);
-        if (recipe.toolId > 0 && Rs2Inventory.itemQuantity(recipe.toolId) + bankCount(recipe.toolId) == 0)
+        int[] ids = {recipe.toolId, recipe.firstId, recipe.secondId};
+        int[] required = {1, batches * recipe.firstAmount, batches * recipe.secondAmount};
+        long cost = 0L;
+        for (int i = 0; i < ids.length; i++)
         {
-            int toolPrice = quote(recipe.toolId, true);
-            if (toolPrice <= 0) return Long.MAX_VALUE;
-            cost += toolPrice;
+            if (ids[i] <= 0) continue;
+            int missing = Math.max(0, required[i] - Rs2Inventory.itemQuantity(ids[i]) - bankCount(ids[i]));
+            if (missing == 0) continue;
+            int price = quote(ids[i], true);
+            if (price <= 0) return Long.MAX_VALUE;
+            cost += (long) missing * price;
         }
         return cost;
     }
 
-    /**
-     * A positive-margin recipe may compete in AUTO even without bank stock
-     * only if its estimated input purchase is affordable within the budget.
-     */
+    private int affordableUnits(ProcessingProfitMethod recipe, KspF2pGatheringProfitConfig config)
+    {
+        long budget = Math.min((long) config.geMaxSpendGp(),
+                Math.max(0L, availableCoins() - config.geCoinReserve()));
+        int low = 0, high = Math.max(1, config.geBatchUnits());
+        while (low < high)
+        {
+            int mid = low + (high - low + 1) / 2;
+            if (recipeCost(recipe, mid) <= budget) low = mid;
+            else high = mid - 1;
+        }
+        return low;
+    }
+
     boolean canFund(ProcessingProfitMethod recipe, KspF2pGatheringProfitConfig config)
     {
-        if (!config.geAutoTrade() || !config.geAutoBuy() || recipe == null) return false;
-        int batches = Math.max(1, config.geBatchUnits());
-        long cost = recipeCost(recipe, batches);
-        return cost > 0 && cost <= config.geMaxSpendGp()
-                && cost + config.geCoinReserve() <= availableCoins();
+        return config.geAutoTrade() && config.geAutoBuy() && recipe != null
+                && affordableUnits(recipe, config) > 0;
     }
 
     /**
@@ -383,15 +398,31 @@ final class KspF2pProfitGe
     {
         if (!config.geAutoTrade() || !config.geAutoBuy() || recipe == null) return false;
         if (isBusy()) return true;
-        if (Rs2Inventory.itemQuantity(recipe.firstId) + bankCount(recipe.firstId) >= recipe.firstAmount
+        if (restockRecipe != recipe)
+        {
+            restockRecipe = null;
+            restockUnits = 0;
+        }
+        if (restockRecipe == null && Rs2Inventory.itemQuantity(recipe.firstId) + bankCount(recipe.firstId) >= recipe.firstAmount
                 && (recipe.secondId == 0
                     || Rs2Inventory.itemQuantity(recipe.secondId) + bankCount(recipe.secondId) >= recipe.secondAmount)
                 && (recipe.toolId == 0
                     || Rs2Inventory.itemQuantity(recipe.toolId) + bankCount(recipe.toolId) > 0))
             return false;
 
-        if (!canFund(recipe, config))
+        int affordable = affordableUnits(recipe, config);
+        if (restockRecipe == null)
         {
+            restockUnits = affordable;
+            if (restockUnits > 0) restockRecipe = recipe;
+        }
+        else if (affordable < restockUnits)
+        {
+            restockUnits = affordable;
+        }
+        if (restockUnits <= 0)
+        {
+            restockRecipe = null;
             if (config.geAutoSell() && !sales.isEmpty())
             {
                 forceSale = true;
@@ -402,7 +433,7 @@ final class KspF2pProfitGe
             return true;
         }
 
-        int batch = Math.max(1, config.geBatchUnits());
+        int batch = restockUnits;
         int[] ids = {recipe.toolId, recipe.firstId, recipe.secondId};
         int[] required = {1, batch * recipe.firstAmount, batch * recipe.secondAmount};
         for (int i = 0; i < ids.length; i++)
@@ -432,6 +463,8 @@ final class KspF2pProfitGe
                     recipe.name(), name, missing, cost);
             return true;
         }
+        restockRecipe = null;
+        restockUnits = 0;
         return false;
     }
 

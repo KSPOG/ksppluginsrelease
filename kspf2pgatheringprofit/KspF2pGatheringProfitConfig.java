@@ -176,8 +176,8 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
 
     @Range(min = 1, max = 500)
     @ConfigItem(keyName = "geBatchUnits", name = "Production batch units",
-            description = "Maximum desired production units purchased per GE cycle.", position = 3, section = geSection)
-    default int geBatchUnits() { return 12; }
+            description = "Maximum desired production units per GE restock; reduced automatically to fit available funds.", position = 3, section = geSection)
+    default int geBatchUnits() { return 100; }
 
     @Range(min = 100, max = 10000000)
     @ConfigItem(keyName = "geMaxSpendGp", name = "Max GE spending (GP)",

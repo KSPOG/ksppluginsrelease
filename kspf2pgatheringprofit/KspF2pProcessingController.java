@@ -338,13 +338,13 @@ final class KspF2pProcessingController
                 return;
             }
 
+            if (ge != null && ge.ensureRecipe(recipe, config))
+            {
+                status = "Preparing GE inputs for " + recipe.outputName;
+                return;
+            }
             if (!hasStock(recipe))
             {
-                if (ge != null && ge.ensureRecipe(recipe, config))
-                {
-                    status = "Preparing GE inputs for " + recipe.outputName;
-                    return;
-                }
                 status = "Out of inputs: " + recipe.outputName;
                 choose(null);
                 Rs2Bank.closeBank();
@@ -363,10 +363,15 @@ final class KspF2pProcessingController
             // two-input recipe. Leave space for the matching second component.
             if (remaining < recipe.firstAmount)
             {
-                int count = recipe.secondId == 0 ? 26 : 12;
+                int slots = Rs2Inventory.emptySlotCount();
+                int secondHeld = recipe.secondId == 0 ? 0 : Rs2Inventory.itemQuantity(recipe.secondId);
+                int count = Math.min(available(recipe.firstId) / recipe.firstAmount,
+                        (slots + remaining + secondHeld) / (recipe.firstAmount + recipe.secondAmount));
+                if (recipe.secondId > 0)
+                    count = Math.min(count, available(recipe.secondId) / recipe.secondAmount);
                 status = "Withdrawing input for " + recipe.outputName;
                 trackBankAction(recipe.firstId);
-                Rs2Bank.withdrawX(recipe.firstId, count * recipe.firstAmount);
+                Rs2Bank.withdrawX(recipe.firstId, Math.min(slots, count * recipe.firstAmount - remaining));
                 nextActionAt = now + ACTION_GAP_MS;
                 return;
             }
@@ -376,7 +381,9 @@ final class KspF2pProcessingController
                 status = "Withdrawing second input";
                 trackBankAction(recipe.secondId);
                 Rs2Bank.withdrawX(recipe.secondId,
-                        Math.min(27 - Rs2Inventory.count(), 12 * recipe.secondAmount));
+                        Math.min(Rs2Inventory.emptySlotCount(),
+                                (remaining / recipe.firstAmount) * recipe.secondAmount
+                                        - Rs2Inventory.itemQuantity(recipe.secondId)));
                 nextActionAt = now + ACTION_GAP_MS;
                 return;
             }
