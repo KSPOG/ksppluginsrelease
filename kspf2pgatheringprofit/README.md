@@ -1,4 +1,4 @@
-# KSP F2P Gathering Profit v0.0.22
+# KSP F2P Gathering Profit v0.0.23
 
 Profit-oriented F2P gathering, combat, Cooking, Crafting and Smithing for `KSPOG/ksppluginsrelease`.
 
@@ -410,6 +410,35 @@ may not be considered until a later bank refresh/re-evaluation.
 **Important:** a configured maximum purchase amount of **100 GP**
 can prevent buying required tools if their current estimated market
 price is higher. Increase this cap or supply the tools in the bank.
+
+## v0.0.23 GE adaptive offer prices and collection
+
+- Reprice an active, unfilled **plugin-owned** GE offer after a
+  configurable delay (default 2 minutes), using a configured change
+  (default 5%): **raise BUY prices**, **lower SELL prices**.
+  Each offer permits at most 3 automatic adjustments by default.
+- All buy price increases obey `Max GE spending`, and the usual
+  reserve/available-coins checks apply when placing replacements.
+  Sell repricing is bounded below by 75% of the original quote.
+  A current setting of 100 GP cannot authorize repricing a 394 GP
+  existing offer upward.
+- Cancel only the exact slot and original item/price/quantity owned
+  by this running plugin. Never use general-purpose abort-all,
+  name-based cancellation or cross-slot collection.
+- Collect completed/cancelled offers into the bank using the **GE
+  overview Collect button** when other offers have no collectable
+  items or refunds. When another offer has collectable contents,
+  use Microbot's single-slot collect instead to avoid interfering
+  with other player/plugin offers.
+- Read `GrandExchangeOffer.getQuantitySold()` before collecting:
+  account for partial fills and refund, then relist only the
+  remaining quantity at the adjusted price **after** confirming
+  the original slot is empty and purchased items reached the bank.
+- Fail closed on unexpected slot ownership, missing cancellation
+  acknowledgement or inability to confirm GE collection.
+- The script does not automatically adopt GE offers placed by a
+  previous plugin session; these require manual review/collection
+  before the available F2P slots can be reused.
 
 ## Build
 

@@ -4,8 +4,12 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.Map;
+import java.awt.Rectangle;
 import net.runelite.api.GrandExchangeOffer;
 import net.runelite.api.GrandExchangeOfferState;
+import net.runelite.api.MenuAction;
+import net.runelite.api.widgets.Widget;
+import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
@@ -16,8 +20,11 @@ import net.runelite.client.plugins.microbot.util.grandexchange.Rs2GrandExchange;
 import net.runelite.client.plugins.microbot.util.grandexchange.models.WikiPrice;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.item.Rs2ItemManager;
+import net.runelite.client.plugins.microbot.util.menu.NewMenuEntry;
+import net.runelite.client.plugins.microbot.util.misc.Rs2UiHelper;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
+import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -35,6 +42,7 @@ final class KspF2pProfitGe
     private static final WorldPoint EXCHANGE = new WorldPoint(3166, 3485, 0);
     private static final long INTERACT_DELAY_MS = 2_500L;
     private static final long OFFER_TIMEOUT_MS = 10L * 60L * 1000L;
+    private static final long CANCEL_ACK_TIMEOUT_MS = 20_000L;
     private static final int F2P_SLOTS = 3;
     private static final int COINS = 995;
     private static final long PRICE_REFRESH_MS = 2L * 60L * 1000L;
@@ -58,6 +66,8 @@ final class KspF2pProfitGe
     private GrandExchangeSlots collectionSlot;
     private boolean collectionWasBuy;
     private int collectionBankBefore, collectionQuantity;
+    private Trade relistAfterCollection;
+    private boolean collectionManualCancel;
     private volatile String status = "GE idle";
     private volatile long spent, received, queuedSaleValue;
 
@@ -76,6 +86,8 @@ final class KspF2pProfitGe
         collectionSlot = null;
         collectionWasBuy = false;
         collectionBankBefore = collectionQuantity = 0;
+        relistAfterCollection = null;
+        collectionManualCancel = false;
         status = "GE idle";
     }
 
@@ -93,11 +105,13 @@ final class KspF2pProfitGe
         collectionSlot = null;
         collectionWasBuy = false;
         collectionBankBefore = collectionQuantity = 0;
+        relistAfterCollection = null;
+        collectionManualCancel = false;
         status = "GE stopped";
     }
 
     String status() { return status; }
-    boolean isBusy() { return pending != null || preparing != null || hold; }
+    boolean isBusy() { return pending != null || preparing != null || collectionPendingAt > 0L || hold; }
     boolean isPurchasing() { return pending != null && pending.action == GrandExchangeAction.BUY
             || preparing != null && preparing.action == GrandExchangeAction.BUY; }
     long spent() { return spent; }
@@ -289,8 +303,25 @@ final class KspF2pProfitGe
             collectionSlot = null;
             collectionWasBuy = false;
             collectionBankBefore = collectionQuantity = 0;
+            // Do not relist until the old slot is empty and bought items
+            // are confirmed in the bank. This prevents duplicate buys.
+            if (collectionManualCancel)
+            {
+                collectionManualCancel = false;
+                relistAfterCollection = null;
+                status = "GE offer cancelled outside this plugin; manual review";
+                hold = true;
+                return true;
+            }
+            if (relistAfterCollection != null)
+            {
+                preparing = relistAfterCollection;
+                relistAfterCollection = null;
+                status = "GE relisting remaining quantity at adjusted price";
+                return true;
+            }
         }
-        if (pending != null) return monitorPending();
+        if (pending != null) return monitorPending(config);
         if (preparing != null) return prepare(config);
 
         if (config.geAutoSell() && !sales.isEmpty())
@@ -621,6 +652,134 @@ final class KspF2pProfitGe
         return Rs2GrandExchange.isOpen();
     }
 
+    /**
+     * Read a coherent GE snapshot on the client thread; do not infer an
+     * offer's ownership from item names alone. Only pending.slot is managed.
+     */
+    private OfferSnapshot readOffer(GrandExchangeSlots slot)
+    {
+        if (slot == null) return null;
+        return Microbot.getClientThread().runOnClientThreadOptional(() -> {
+            GrandExchangeOffer[] offers = Microbot.getClient().getGrandExchangeOffers();
+            if (offers == null || slot.ordinal() >= offers.length) return null;
+            GrandExchangeOffer offer = offers[slot.ordinal()];
+            return offer == null ? null : new OfferSnapshot(offer);
+        }).orElse(null);
+    }
+
+    private static boolean isCancelled(GrandExchangeOfferState state)
+    {
+        return state == GrandExchangeOfferState.CANCELLED_BUY
+                || state == GrandExchangeOfferState.CANCELLED_SELL;
+    }
+
+    /**
+     * The overview Collect button acts on ALL collectable offers. It is
+     * permitted only when no other slot has collected value or refunds.
+     */
+    private boolean canUseOverviewCollect(GrandExchangeSlots owned)
+    {
+        return Microbot.getClientThread().runOnClientThreadOptional(() -> {
+            GrandExchangeOffer[] offers = Microbot.getClient().getGrandExchangeOffers();
+            if (offers == null || owned == null || owned.ordinal() >= offers.length)
+                return false;
+            for (int i = 0; i < offers.length; i++)
+            {
+                if (i == owned.ordinal()) continue;
+                GrandExchangeOffer offer = offers[i];
+                if (offer == null || offer.getState() == GrandExchangeOfferState.EMPTY) continue;
+                GrandExchangeOfferState state = offer.getState();
+                if (state == GrandExchangeOfferState.BOUGHT
+                        || state == GrandExchangeOfferState.SOLD
+                        || isCancelled(state)
+                        || offer.getQuantitySold() > 0) return false;
+            }
+            return true;
+        }).orElse(false);
+    }
+
+    /**
+     * Abort ONLY the offer placed by this running controller, not an offer
+     * identified by item name (a player may have another offer for that item).
+     * Microbot's high-level cancellation helpers collect ALL slots, so they
+     * are intentionally not used for a targeted reprice.
+     */
+    private boolean cancelOwnedOffer(Trade trade)
+    {
+        OfferSnapshot offer = readOffer(trade.slot);
+        if (offer == null || offer.itemId != trade.itemId
+                || offer.price != trade.price
+                || offer.totalQuantity != trade.quantity
+                || offer.state != (trade.action == GrandExchangeAction.BUY
+                    ? GrandExchangeOfferState.BUYING : GrandExchangeOfferState.SELLING))
+            return false;
+        if (!ensureExchange()) return false;
+        if (Rs2GrandExchange.isOfferScreenOpen())
+        {
+            Rs2GrandExchange.backToOverview();
+            return false;
+        }
+        // GrandExchangeWidget.getSlot is package-private in Microbot.
+        // Its public RuneLite-backed component mapping uses children 7..14.
+        Widget slot = Rs2Widget.getWidget(InterfaceID.GE_OFFERS, 7 + trade.slot.ordinal());
+        if (slot == null) return false;
+        NewMenuEntry entry = new NewMenuEntry()
+                .option("Abort offer")
+                .target("")
+                .identifier(2)
+                .type(MenuAction.CC_OP)
+                .param0(2)
+                .param1(slot.getId())
+                .itemId(-1)
+                .forceLeftClick(false);
+        Rectangle bounds = slot.getBounds() != null
+                && Rs2UiHelper.isRectangleWithinCanvas(slot.getBounds())
+                ? slot.getBounds() : Rs2UiHelper.getDefaultRectangle();
+        Microbot.doInvoke(entry, bounds);
+        return true;
+    }
+
+    private int adjustedPrice(Trade trade, int remaining,
+            KspF2pGatheringProfitConfig config)
+    {
+        if (remaining <= 0) return 0;
+        int previous = trade.price;
+        int percent = Math.max(1, Math.min(50, config.geRepricePercent()));
+        int adjustment = (int) Math.max(1L,
+                ((long) previous * percent + 99L) / 100L);
+        if (trade.action == GrandExchangeAction.BUY)
+        {
+            int capPerUnit = config.geMaxSpendGp() / remaining;
+            if (capPerUnit <= previous || previous > Integer.MAX_VALUE - adjustment)
+                return 0;
+            return Math.min(previous + adjustment, capPerUnit);
+        }
+        // Never sell for less than 75% of the original guide quote.
+        int minimumSellPrice = Math.max(1, (int) (trade.initialPrice * 0.75));
+        if (previous <= minimumSellPrice) return 0;
+        return Math.max(minimumSellPrice, previous - adjustment);
+    }
+
+    private static final class OfferSnapshot
+    {
+        final GrandExchangeOfferState state;
+        final int itemId;
+        final int quantitySold;
+        final int totalQuantity;
+        final int price;
+        final int spent;
+
+        OfferSnapshot(GrandExchangeOffer offer)
+        {
+            state = offer.getState();
+            itemId = offer.getItemId();
+            quantitySold = offer.getQuantitySold();
+            totalQuantity = offer.getTotalQuantity();
+            price = offer.getPrice();
+            spent = offer.getSpent();
+        }
+    }
+
     private GrandExchangeSlots availableSlot()
     {
         return Microbot.getClientThread().runOnClientThreadOptional(() -> {
@@ -650,73 +809,160 @@ final class KspF2pProfitGe
         }).orElse(false);
     }
 
-    private boolean monitorPending()
+    private boolean monitorPending(KspF2pGatheringProfitConfig config)
     {
         Trade trade = pending;
         if (trade == null) return false;
         long now = System.currentTimeMillis();
-        GrandExchangeOfferState state = Microbot.getClientThread().runOnClientThreadOptional(() -> {
-            GrandExchangeOffer[] offers = Microbot.getClient().getGrandExchangeOffers();
-            if (offers == null || trade.slot.ordinal() >= offers.length) return null;
-            GrandExchangeOffer o = offers[trade.slot.ordinal()];
-            return o != null && o.getItemId() == trade.itemId ? o.getState() : null;
-        }).orElse(null);
+        OfferSnapshot offer = readOffer(trade.slot);
 
-        if (state == GrandExchangeOfferState.BUYING || state == GrandExchangeOfferState.SELLING)
+        if (offer == null || offer.itemId != trade.itemId
+                || offer.price != trade.price || offer.totalQuantity != trade.quantity)
         {
-            if (now - trade.startedAt > OFFER_TIMEOUT_MS)
+            if (now - trade.startedAt > 8_000L)
             {
-                status = "GE offer still active after 10m: manual review";
-                hold = true;
+                status = "GE slot changed or offer unconfirmed; manual review";
+                hold = true; // Never adopt or overwrite an unrelated offer.
             }
-            else status = "Waiting for GE " + trade.action + ": " + trade.name;
+            else status = "Waiting for GE offer acknowledgement";
             return true;
         }
-        if (state == GrandExchangeOfferState.BOUGHT || state == GrandExchangeOfferState.SOLD)
+
+        if (offer.state == GrandExchangeOfferState.BUYING
+                || offer.state == GrandExchangeOfferState.SELLING)
         {
-            if (!ensureExchange()) return true;
-            if (now < nextActionAt) return true;
-            status = "Collecting completed " + trade.action + " to bank";
-            if (!Rs2GrandExchange.collectOffer(trade.slot, true))
+            int remaining = Math.max(0, trade.quantity - offer.quantitySold);
+            if (trade.cancelRequestedAt > 0L)
             {
-                nextActionAt = now + INTERACT_DELAY_MS;
+                if (now - trade.cancelRequestedAt > CANCEL_ACK_TIMEOUT_MS)
+                {
+                    status = "GE cancel not acknowledged; manual review";
+                    hold = true;
+                }
+                else status = "GE repricing: waiting for offer cancellation";
                 return true;
             }
-            if (trade.action == GrandExchangeAction.BUY)
-                spent += (long) trade.quantity * trade.price; // budgeted upper bound
-            else
+
+            // Reprice a stale, partially or fully unfilled own order, never
+            // cancel or alter another player's (or plugin's) slot.
+            long interval = Math.max(1, config.geRepriceMinutes()) * 60_000L;
+            if (remaining > 0 && now - trade.startedAt >= interval
+                    && trade.repriceAttempts < config.geMaxReprices())
             {
-                received += (long) trade.quantity * trade.price; // guide estimate
-                Sale sale = sales.peekFirst();
-                if (sale != null && sale.itemId == trade.itemId)
+                int nextPrice = adjustedPrice(trade, remaining, config);
+                if (nextPrice > 0 && nextPrice != trade.price)
                 {
-                    sale.quantity -= trade.quantity;
-                    if (sale.quantity <= 0) sales.removeFirst();
-                    if (sales.isEmpty())
+                    if (cancelOwnedOffer(trade))
                     {
-                        firstSaleQueuedAt = 0L;
-                        forceSale = false;
+                        trade.nextPrice = nextPrice;
+                        trade.cancelRequestedAt = now;
+                        trade.repriceAttempts++;
+                        status = "GE repricing " + trade.name + " "
+                                + trade.price + " -> " + nextPrice + " GP";
+                        LOG.info("KSP F2P GE reprice | item={} action={} filled={} remaining={} oldPrice={} nextPrice={} attempt={}",
+                                trade.name, trade.action, offer.quantitySold,
+                                remaining, trade.price, nextPrice, trade.repriceAttempts);
                     }
+                    else status = "Waiting for GE overview to reprice " + trade.name;
+                    return true;
                 }
+                status = trade.action == GrandExchangeAction.BUY
+                        ? "GE buy price increase blocked by spending cap"
+                        : "GE sell price at minimum allowed level";
             }
-            LOG.info("KSP F2P GE trade collected | action={} item={} qty={} price={}",
-                    trade.action, trade.itemId, trade.quantity, trade.price);
-            pending = null;
-            collectionPendingItemId = trade.itemId;
-            collectionWasBuy = trade.action == GrandExchangeAction.BUY;
-            collectionBankBefore = trade.bankBefore;
-            collectionQuantity = trade.quantity;
-            collectionSlot = trade.slot;
-            collectionPendingAt = System.currentTimeMillis();
+            else status = "GE waiting: " + trade.name + " "
+                    + offer.quantitySold + "/" + trade.quantity
+                    + " @ " + offer.price + " GP";
+
+            if (now - trade.startedAt >= OFFER_TIMEOUT_MS)
+            {
+                status = "GE offer unfilled after 10m: manual review";
+                hold = true;
+            }
+            return true;
+        }
+
+        boolean completed = offer.state == GrandExchangeOfferState.BOUGHT
+                || offer.state == GrandExchangeOfferState.SOLD;
+        boolean cancelled = isCancelled(offer.state);
+        if (!completed && !cancelled)
+        {
+            if (now - trade.startedAt > 8_000L)
+            {
+                status = "Unexpected GE offer state; manual review";
+                hold = true;
+            }
+            else status = "Waiting for GE offer state";
+            return true;
+        }
+
+        if (!ensureExchange()) return true;
+        if (Rs2GrandExchange.isOfferScreenOpen())
+        {
+            Rs2GrandExchange.backToOverview();
             nextActionAt = now + INTERACT_DELAY_MS;
             return true;
         }
-        if (now - trade.startedAt > 8_000L)
+        if (now < nextActionAt) return true;
+
+        // Prefer the visible overview Collect button when it will touch ONLY
+        // this owned offer. Otherwise collect via this precise slot so the
+        // user's other active/completed offers remain untouched.
+        boolean overview = canUseOverviewCollect(trade.slot);
+        status = "GE collecting " + trade.name
+                + (overview ? " with Collect button" : " from owned slot");
+        boolean issued = overview
+                ? Rs2GrandExchange.collectAll(true)
+                : Rs2GrandExchange.collectOffer(trade.slot, true);
+        if (!issued)
         {
-            status = "GE offer not confirmed: manual review, no duplicate";
-            hold = true;
+            nextActionAt = now + INTERACT_DELAY_MS;
+            return true;
         }
-        else status = "Waiting for GE offer acknowledgement";
+
+        int filled = Math.max(0, Math.min(trade.quantity, offer.quantitySold));
+        if (trade.action == GrandExchangeAction.BUY)
+            spent += Math.max(0, offer.spent); // live GE fill amount
+        else
+        {
+            received += (long) filled * offer.price; // order-price estimate
+            Sale sale = sales.peekFirst();
+            if (sale != null && sale.itemId == trade.itemId)
+            {
+                sale.quantity = Math.max(0, sale.quantity - filled);
+                if (sale.quantity == 0) sales.removeFirst();
+                if (sales.isEmpty())
+                {
+                    firstSaleQueuedAt = 0L;
+                    forceSale = false;
+                }
+            }
+        }
+
+        relistAfterCollection = null;
+        collectionManualCancel = cancelled && trade.cancelRequestedAt == 0L;
+        if (cancelled && trade.cancelRequestedAt > 0L
+                && filled < trade.quantity && trade.nextPrice > 0)
+        {
+            int remainder = trade.quantity - filled;
+            Trade retry = new Trade(trade.action, trade.itemId,
+                    trade.name, remainder, trade.nextPrice);
+            retry.initialPrice = trade.initialPrice;
+            retry.repriceAttempts = trade.repriceAttempts;
+            relistAfterCollection = retry;
+        }
+
+        LOG.info("KSP F2P GE collection issued | action={} item={} filled={} ordered={} slot={} viaOverview={} cancelled={} relist={}",
+                trade.action, trade.itemId, filled, trade.quantity,
+                trade.slot, overview, cancelled, relistAfterCollection != null);
+        pending = null;
+        collectionPendingItemId = trade.itemId;
+        collectionWasBuy = trade.action == GrandExchangeAction.BUY && filled > 0;
+        collectionBankBefore = trade.bankBefore;
+        collectionQuantity = filled; // partial fills are not full orders
+        collectionSlot = trade.slot;
+        collectionPendingAt = System.currentTimeMillis();
+        nextActionAt = now + INTERACT_DELAY_MS;
         return true;
     }
 
@@ -743,6 +989,10 @@ final class KspF2pProfitGe
         GrandExchangeSlots slot;
         long startedAt;
         int bankBefore;
+        int initialPrice;
+        int repriceAttempts;
+        int nextPrice;
+        long cancelRequestedAt;
         Trade(GrandExchangeAction action, int itemId, String name, int quantity, int price)
         {
             this.action = action;
@@ -750,6 +1000,7 @@ final class KspF2pProfitGe
             this.name = name;
             this.quantity = quantity;
             this.price = price;
+            this.initialPrice = price;
         }
     }
 }

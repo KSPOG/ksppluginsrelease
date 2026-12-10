@@ -204,4 +204,22 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
             description = "Sell accumulated outputs after this time even when the value threshold is not reached.", position = 8, section = geSection)
     default int geSellIntervalMinutes() { return 20; }
 
+    @Range(min = 1, max = 10)
+    @ConfigItem(keyName = "geRepriceMinutes", name = "Reprice unfilled offers (min)",
+            description = "Minutes before adjusting an unfilled offer (owned GE offers only).",
+            position = 9, section = geSection)
+    default int geRepriceMinutes() { return 2; }
+
+    @Range(min = 1, max = 50)
+    @ConfigItem(keyName = "geRepricePercent", name = "Price adjustment (%)",
+            description = "Increase pending buys or decrease pending sells by this percentage, within limits.",
+            position = 10, section = geSection)
+    default int geRepricePercent() { return 5; }
+
+    @Range(min = 0, max = 10)
+    @ConfigItem(keyName = "geMaxReprices", name = "Maximum price adjustments",
+            description = "Maximum cancels/relistings per offer. Zero disables automatic repricing.",
+            position = 11, section = geSection)
+    default int geMaxReprices() { return 3; }
+
 }
