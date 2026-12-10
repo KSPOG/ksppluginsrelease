@@ -1003,7 +1003,8 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         status = "Banking gathered resources";
         if (!KspF2pProfitBank.open())
         {
-            recover("Bank");
+            // Moving and opening the bank are asynchronous. Repeatedly
+            // counting them as failures can terminate a healthy banking trip.
             return;
         }
 
@@ -1021,7 +1022,8 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         depositUnneededAtOpenBank();
         if (!ensureConsumablesAtOpenBank())
         {
-            Rs2Bank.closeBank();
+            // Missing bait may have queued a GE BUY. The purchase controller
+            // decides when the bank is closed; never flicker it here.
             return;
         }
 
