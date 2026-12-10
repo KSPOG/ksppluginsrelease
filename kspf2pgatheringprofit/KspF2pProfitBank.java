@@ -87,27 +87,10 @@ final class KspF2pProfitBank
         }
 
         WorldPoint target = destination.getWorldPoint();
-        if (player.getPlane() != target.getPlane()
-                || player.distanceTo2D(target) > BANK_APPROACH_DISTANCE)
-        {
-            // A previously issued walk is still in flight; never overwrite it
-            // with another nearest-bank result, especially Cook's Guild.
-            if (!Rs2Player.isMoving()
-                    && Rs2Walker.getCurrentTarget() == null
-                    && System.currentTimeMillis() - lastWalkRequestAt >= 3_000L)
-            {
-                lastWalkRequestAt = System.currentTimeMillis();
-                Rs2Walker.walkTo(target, 3);
-            }
-            return false;
-        }
-
-        if (Rs2Player.isMoving()) return false;
         long now = System.currentTimeMillis();
         // A bank click is asynchronous. Give the bank widget sufficient
         // time to appear instead of sending duplicate clicks every tick.
         if (now - lastOpenAttemptAt < BANK_INTERACTION_ACK_MS) return false;
-        lastOpenAttemptAt = now;
 
         // A bank *destination* does not constrain KspVerifiedBank.openBank():
         // that helper searches EVERY loaded booth, which led it to the
@@ -125,6 +108,8 @@ final class KspF2pProfitBank
 
         if (booth != null)
         {
+            if (Rs2Walker.getCurrentTarget() != null) Rs2Walker.setTarget(null);
+            lastOpenAttemptAt = now;
             lastClickedEntityId = booth.getId();
             LOG.info("KSP F2P bank interaction | destination={} type=booth id={} tile={} player={}",
                     destination, booth.getId(), booth.getWorldLocation(), player);
@@ -144,6 +129,8 @@ final class KspF2pProfitBank
                 .nearestOnClientThread();
         if (banker != null)
         {
+            if (Rs2Walker.getCurrentTarget() != null) Rs2Walker.setTarget(null);
+            lastOpenAttemptAt = now;
             lastClickedEntityId = banker.getId();
             LOG.info("KSP F2P bank interaction | destination={} type=banker id={} tile={} player={}",
                     destination, banker.getId(), banker.getWorldLocation(), player);
@@ -152,6 +139,23 @@ final class KspF2pProfitBank
                     banker.getId(), destination);
         }
 
+        if (player.getPlane() != target.getPlane()
+                || player.distanceTo2D(target) > BANK_APPROACH_DISTANCE)
+        {
+            // A previously issued walk is still in flight; never overwrite it
+            // with another nearest-bank result, especially Cook's Guild.
+            if (!Rs2Player.isMoving()
+                    && Rs2Walker.getCurrentTarget() == null
+                    && System.currentTimeMillis() - lastWalkRequestAt >= 3_000L)
+            {
+                lastWalkRequestAt = System.currentTimeMillis();
+                Rs2Walker.walkTo(target, 3);
+            }
+            return false;
+        }
+
+
+        if (Rs2Player.isMoving()) return false;
         // Never invoke a global booth scan or click a distant/members-only
         // target. The current trip remains pinned to the same F2P bank.
         if (now - lastMissingTargetLogAt >= MISSING_TARGET_LOG_MS)
