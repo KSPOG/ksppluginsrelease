@@ -1,4 +1,4 @@
-# KSP F2P Gathering Profit v0.0.23
+# KSP F2P Gathering Profit v0.0.24
 
 Profit-oriented F2P gathering, combat, Cooking, Crafting and Smithing for `KSPOG/ksppluginsrelease`.
 
@@ -439,6 +439,26 @@ price is higher. Increase this cap or supply the tools in the bank.
 - The script does not automatically adopt GE offers placed by a
   previous plugin session; these require manual review/collection
   before the available F2P slots can be reused.
+
+## v0.0.24 Source Loader compile fix and bank/GE handoff
+
+- Fix both Source Loader compiler errors in v0.0.23:
+  `GrandExchangeOffer.getPrice()` and `getSpent()` are exposed
+  as `long` by the installed API. The GE snapshot now preserves
+  the full `long` values instead of assigning them to `int`.
+- Fix repeated bank open/close during gathering input procurement:
+  while a tool or consumable is missing, the loadout controller
+  **does not close the bank** when the GE purchase controller has
+  taken over (or is waiting on a price/budget guard).
+- The GE purchase controller is the sole owner of coin withdrawal
+  and bank-to-Exchange transitions. After withdrawing coins or
+  closing the bank, it waits three seconds before further GE actions.
+- The previous version can be rolled back automatically by Source
+  Loader because its source did not compile. Confirm the loader
+  reports successful compilation of **v0.0.24** before checking
+  live behavior.
+- Log spam from third-party `AccountStatusManager` showing
+  `Item container was null!` is separate and not changed here.
 
 ## Build
 
