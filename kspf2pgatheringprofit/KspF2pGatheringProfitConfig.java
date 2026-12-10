@@ -179,10 +179,10 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
             description = "Target quantity for gathering supplies only. Processing purchases are calculated from available coins and spending limits.", position = 3, section = geSection)
     default int geBatchUnits() { return 100; }
 
-    @Range(min = 100, max = 10000000)
+    @Range(min = 0, max = 10000000)
     @ConfigItem(keyName = "geMaxSpendGp", name = "Max GE spending (GP)",
-            description = "Maximum GP for a processing restock or single gathering supply purchase; coin reserve also enforced.", position = 4, section = geSection)
-    default int geMaxSpendGp() { return 50000; }
+            description = "Maximum GP for a restock; 0 uses all available bank and inventory coins minus the reserve.", position = 4, section = geSection)
+    default int geMaxSpendGp() { return 0; }
 
     @Range(min = 0, max = 10000000)
     @ConfigItem(keyName = "geCoinReserve", name = "Coins to reserve",
