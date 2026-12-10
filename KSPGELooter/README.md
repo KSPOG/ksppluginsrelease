@@ -1,4 +1,4 @@
-# KSP GE Looter v0.1.25
+# KSP GE Looter v0.1.26
 
 ## v0.1.25 — Model-independent ground-item interaction
 
@@ -16,6 +16,21 @@ remain responsible for deciding whether the pickup actually succeeded.
 AIO Fighter, Microbot global mouse behavior, area restrictions, or user
 spam-click settings. Full Source Loader compilation and live in-game pickup
 reliability still require testing.
+
+## v0.1.26 — Camera turns only for off-screen items
+
+- Before issuing the native item-specific `Take` action, check the selected
+  ground item's local tile using Microbot's `Rs2Camera.isTileOnScreen`.
+- **Already visible:** retain the current camera angle and take immediately.
+- **Not visible:** turn to the item's tile using `Rs2Camera.turnTo`,
+  wait up to 700 ms for the view to settle, then issue the real `Take`
+  menu action using `Rs2TileItemModel.pickup()`.
+- Do not require a successful visibility check after turning: menu-action
+  dispatch supports items farther away. If the item despawns during the
+  camera turn, skip dispatch.
+- The existing strict GE looting area and collision guard, item ownership
+  checks, configurable click repetitions, and inventory/despawn confirmation
+  are unchanged.
 
 ## Features
 
