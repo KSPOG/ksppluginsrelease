@@ -532,6 +532,13 @@ final class KspF2pProcessingController
         bankActionAt = System.currentTimeMillis();
     }
 
+    void appendCarriedSales(Map<Integer, Integer> carried)
+    {
+        ProcessingProfitMethod recipe = method;
+        if (recipe != null)
+            carried.merge(recipe.outputId, Math.max(0, unsoldProduced), Math::max);
+    }
+
     private void confirmDepositedOutputs()
     {
         if (pendingOutputDepositId <= 0 || ge == null) return;
