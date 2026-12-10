@@ -181,7 +181,7 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
 
     @Range(min = 100, max = 10000000)
     @ConfigItem(keyName = "geMaxSpendGp", name = "Max GE spending (GP)",
-            description = "Maximum GP to spend on a single input purchase; prices and coin reserve also enforced.", position = 4, section = geSection)
+            description = "Maximum GP for a processing restock or single gathering supply purchase; coin reserve also enforced.", position = 4, section = geSection)
     default int geMaxSpendGp() { return 50000; }
 
     @Range(min = 0, max = 10000000)
@@ -194,14 +194,9 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
             description = "Do not buy inputs unless modeled hourly net margin exceeds this amount.", position = 6, section = geSection)
     default int geMinProfitGpHour() { return 2500; }
 
-    @Range(min = 0, max = 10000000)
-    @ConfigItem(keyName = "geSellBatchValueGp", name = "Sell batch value (GP)",
-            description = "Sell accumulated plugin outputs once estimated value reaches this threshold.", position = 7, section = geSection)
-    default int geSellBatchValueGp() { return 25000; }
-
     @Range(min = 1, max = 120)
     @ConfigItem(keyName = "geSellIntervalMinutes", name = "Sell interval (minutes)",
-            description = "Sell accumulated outputs after this time even when the value threshold is not reached.", position = 8, section = geSection)
+            description = "Sell accumulated outputs after this time even without a restock; restocks always sell first.", position = 8, section = geSection)
     default int geSellIntervalMinutes() { return 20; }
 
     @Range(min = 1, max = 10)
