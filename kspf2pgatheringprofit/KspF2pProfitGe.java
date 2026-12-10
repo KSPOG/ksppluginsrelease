@@ -153,6 +153,43 @@ final class KspF2pProfitGe
     long received() { return received; }
     long queuedSaleValue() { return queuedSaleValue; }
 
+    // Display-only inventory preview. Actual GE offers remain restricted to
+    // confirmed deposited stock, so banking cannot create duplicate orders.
+    void updateQueuedSaleValue(Map<Integer, Integer> carried,
+            KspF2pGatheringProfitConfig config)
+    {
+        if (!config.geAutoTrade() || !config.geAutoSell())
+        {
+            queuedSaleValue = 0L;
+            return;
+        }
+        Map<Integer, Long> totals = new HashMap<>();
+        for (Sale sale : sales)
+        {
+            totals.merge(sale.itemId, (long) sale.quantity, Long::sum);
+        }
+        for (Map.Entry<Integer, Integer> item : carried.entrySet())
+        {
+            int id = item.getKey();
+            long quantity = Math.min(item.getValue(), Rs2Inventory.itemQuantity(id));
+            // Withdrawn sale stock is already represented by the sale queue.
+            if (preparing != null && preparing.action == GrandExchangeAction.SELL
+                    && preparing.itemId == id)
+                quantity = Math.max(0L, quantity - preparing.quantity);
+            if (pending != null && pending.action == GrandExchangeAction.SELL
+                    && pending.itemId == id)
+                quantity = Math.max(0L, quantity - pending.quantity);
+            if (quantity > 0) totals.merge(id, quantity, Long::sum);
+        }
+        long value = 0L;
+        for (Map.Entry<Integer, Long> item : totals.entrySet())
+        {
+            int price = quote(item.getKey(), false);
+            if (price > 0) value += item.getValue() * price;
+        }
+        queuedSaleValue = value;
+    }
+
     void recordSale(int itemId, String name, int quantity)
     {
         if (itemId <= 0 || name == null || name.isEmpty() || quantity <= 0) return;
@@ -468,7 +505,6 @@ final class KspF2pProfitGe
                 else
                     value += (long) queued.quantity * price;
             }
-            queuedSaleValue = unpriced ? 0L : value;
             if (unpriced)
             {
                 // A partially priced queue is not a reliable valuation,
