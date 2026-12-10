@@ -171,7 +171,7 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
     default boolean geAutoBuy() { return true; }
 
     @ConfigItem(keyName = "geAutoSell", name = "Sell generated outputs",
-            description = "Only sell products and loot recorded during this plugin run.", position = 2, section = geSection)
+            description = "Sell tracked loot and products, including existing stock of the selected processing output when restocking.", position = 2, section = geSection)
     default boolean geAutoSell() { return true; }
 
     @Range(min = 1, max = 500)
