@@ -674,6 +674,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
 
         if (!Rs2Bank.hasItem(method.tool))
         {
+            if (requestMissingGatheringInput(method.tool, 1)) return false;
             halt("Missing " + method.tool);
             return false;
         }
@@ -702,6 +703,10 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
             if (started && sleepUntil(() -> Rs2Inventory.hasItem(tool.name), 2_500)) return true;
         }
 
+        // No banked usable tool: buy an affordable starter tool rather
+        // than permanently stopping or trying to buy an expensive upgrade.
+        String starter = tools == MINING_TOOLS ? "Bronze pickaxe" : "Bronze axe";
+        if (requestMissingGatheringInput(starter, 1)) return false;
         halt("No suitable " + (tools == MINING_TOOLS ? "pickaxe" : "axe") + " available");
         return false;
     }
@@ -721,6 +726,11 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
 
             if (Rs2Inventory.itemQuantity("Feather") <= 0)
             {
+                // A minimum batch of 1 suffices to restart. Respect the
+                // configured GE batch count and per-purchase spending cap.
+                if (requestMissingGatheringInput("Feather",
+                        Math.max(1, Math.min(FEATHER_RESTOCK_THRESHOLD, config.geBatchUnits()))))
+                    return false;
                 halt("Missing Feather");
                 return false;
             }
@@ -745,6 +755,18 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         }
 
         return true;
+    }
+
+    private boolean requestMissingGatheringInput(String name, int amount)
+    {
+        if (geController.ensureGatheringInput(name, amount, config))
+        {
+            // Leave all GE transactions to its own single-offer controller
+            // on the next loop. Do not mark an unfilled purchase as ready.
+            status = geController.status();
+            return true;
+        }
+        return false;
     }
 
     private void depositUnneededAtOpenBank()
