@@ -287,9 +287,23 @@ final class KspF2pProfitGe
         if (config.geAutoSell() && !sales.isEmpty())
         {
             long value = 0L;
+            boolean unpriced = false;
             for (Sale queued : sales)
-                value += (long) queued.quantity * quote(queued.itemId, false);
-            queuedSaleValue = value;
+            {
+                int price = quote(queued.itemId, false);
+                if (price <= 0)
+                    unpriced = true;
+                else
+                    value += (long) queued.quantity * price;
+            }
+            queuedSaleValue = unpriced ? 0L : value;
+            if (unpriced)
+            {
+                // A partially priced queue is not a reliable valuation,
+                // and is never an excuse to submit an invented-price offer.
+                status = "GE prices unavailable; sales queued for retry";
+                return forceSale;
+            }
             long waited = firstSaleQueuedAt == 0L ? 0L
                     : System.currentTimeMillis() - firstSaleQueuedAt;
             if (!forceSale && value < config.geSellBatchValueGp()
