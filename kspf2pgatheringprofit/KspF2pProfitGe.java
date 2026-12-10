@@ -61,6 +61,7 @@ final class KspF2pProfitGe
     private Trade preparing;
     private long nextActionAt;
     private boolean hold, forceSale;
+    private boolean collectionRefreshCoins;
     private long geBankTransitionAt;
     private long blockedInputRetryAt;
     private String blockedInputName;
@@ -94,6 +95,7 @@ final class KspF2pProfitGe
         collectionPendingItemId = 0;
         collectionSlot = null;
         collectionWasBuy = false;
+        collectionRefreshCoins = false;
         collectionBankBefore = collectionQuantity = 0;
         relistAfterCollection = null;
         collectionManualCancel = false;
@@ -117,6 +119,7 @@ final class KspF2pProfitGe
         collectionPendingItemId = 0;
         collectionSlot = null;
         collectionWasBuy = false;
+        collectionRefreshCoins = false;
         collectionBankBefore = collectionQuantity = 0;
         relistAfterCollection = null;
         collectionManualCancel = false;
@@ -329,6 +332,16 @@ final class KspF2pProfitGe
                     return true;
                 }
             }
+            if (collectionRefreshCoins)
+            {
+                if (!Rs2Bank.isOpen())
+                {
+                    status = "Refreshing bank coins after GE sale";
+                    openNearestBank();
+                    return true;
+                }
+                collectionRefreshCoins = false;
+            }
             collectionPendingAt = 0L;
             collectionPendingItemId = 0;
             collectionSlot = null;
@@ -377,8 +390,7 @@ final class KspF2pProfitGe
             }
             long waited = firstSaleQueuedAt == 0L ? 0L
                     : System.currentTimeMillis() - firstSaleQueuedAt;
-            if (!forceSale && value < config.geSellBatchValueGp()
-                    && waited < config.geSellIntervalMinutes() * 60_000L)
+            if (!forceSale && waited < config.geSellIntervalMinutes() * 60_000L)
             {
                 status = "GE sale queued (value " + value + " GP; batching locally)";
                 return false;
@@ -418,6 +430,13 @@ final class KspF2pProfitGe
                 && (recipe.toolId == 0
                     || Rs2Inventory.itemQuantity(recipe.toolId) + bankCount(recipe.toolId) > 0))
             return false;
+
+        if (config.geAutoSell() && !sales.isEmpty())
+        {
+            forceSale = true;
+            status = "Selling all tracked outputs before restocking " + recipe.outputName;
+            return true;
+        }
 
         int affordable = affordableUnits(recipe, config);
         if (restockRecipe == null)
@@ -533,6 +552,13 @@ final class KspF2pProfitGe
             blockedInputRetryAt = 0L;
             blockedInputReason = null;
             return false;
+        }
+
+        if (config.geAutoSell() && !sales.isEmpty())
+        {
+            forceSale = true;
+            status = "Selling all tracked outputs before restocking " + name;
+            return true;
         }
 
         int price = quote(id, true);
@@ -1024,6 +1050,7 @@ final class KspF2pProfitGe
         pending = null;
         collectionPendingItemId = trade.itemId;
         collectionWasBuy = trade.action == GrandExchangeAction.BUY && filled > 0;
+        collectionRefreshCoins = trade.action == GrandExchangeAction.SELL && filled > 0;
         collectionBankBefore = trade.bankBefore;
         collectionQuantity = filled; // partial fills are not full orders
         collectionSlot = trade.slot;
