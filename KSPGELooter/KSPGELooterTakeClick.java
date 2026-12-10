@@ -1,66 +1,47 @@
 package net.runelite.client.plugins.microbot.KSPGELooter;
 
-import java.awt.Polygon;
-import java.awt.Rectangle;
 import java.awt.event.KeyEvent;
-import net.runelite.api.Client;
-import net.runelite.api.Perspective;
-import net.runelite.api.Point;
-import net.runelite.api.coords.LocalPoint;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.api.tileitem.models.Rs2TileItemModel;
-import net.runelite.client.plugins.microbot.util.camera.Rs2Camera;
 import net.runelite.client.plugins.microbot.util.keyboard.Rs2Keyboard;
 
 import static net.runelite.client.plugins.microbot.util.Global.sleepUntil;
-import static net.runelite.client.plugins.microbot.util.Global.sleepUntilNotNull;
 
-/** Click the loot tile directly, as in AIO Fighter's physical pickup path. */
+/**
+ * Clicks the actual ground-item "Take" menu action, NOT the center of its
+ * projected ground tile. A physical click can hit the floor or another
+ * overlapping model; Microbot's native TileItem API builds the RuneLite
+ * item-specific menu entry using the item ID, scene tile, world-view ID,
+ * and the current ground action index.
+ *
+ * The caller must validate ownership, area, reachability, and inventory
+ * changes. A true return means the action was dispatched, not looted.
+ */
 final class KSPGELooterTakeClick
 {
-    private static final int UI_TIMEOUT_MS = 800;
+    private static final int MENU_CLOSE_TIMEOUT_MS = 800;
 
     private KSPGELooterTakeClick() {}
 
     static boolean click(Rs2TileItemModel item)
     {
-        LocalPoint local = item.getLocalLocation();
-        if (local == null || !closeOpenMenu()) return false;
+        if (item == null || item.isDespawned()
+                || item.getLocalLocation() == null || !closeOpenMenu())
+            return false;
 
-        Point tile = canvasPoint(local);
-        if (tile == null)
-        {
-            Rs2Camera.turnTo(local);
-            tile = sleepUntilNotNull(() -> canvasPoint(local), UI_TIMEOUT_MS);
-        }
-        if (tile == null || item.isDespawned()) return false;
+        // A selected spell/item changes the RuneLite action to
+        // WIDGET_TARGET_ON_GROUND_ITEM, which would NOT pick up the loot.
+        if (Microbot.getClient().isWidgetSelected()) return false;
 
-        Microbot.getMouse().click(tile.getX(), tile.getY());
-        return true;
-    }
-
-    private static Point canvasPoint(LocalPoint local)
-    {
-        return Microbot.getClientThread().runOnClientThreadOptional(() ->
-        {
-            Client client = Microbot.getClient();
-            Polygon polygon = Perspective.getCanvasTilePoly(client, local);
-            if (polygon == null) return null;
-
-            Rectangle bounds = polygon.getBounds();
-            if (bounds.isEmpty()) return null;
-
-            int x = (int) Math.round(bounds.getCenterX());
-            int y = (int) Math.round(bounds.getCenterY());
-            Rectangle viewport = new Rectangle(client.getViewportXOffset(), client.getViewportYOffset(),
-                    client.getViewportWidth(), client.getViewportHeight());
-            return viewport.contains(x, y) ? new Point(x, y) : null;
-        }).orElse(null);
+        // Rs2TileItemModel.pickup() resolves the exact Take option rather
+        // than relying on a canvas tile/model hitbox.
+        return item.pickup();
     }
 
     private static boolean isMenuOpen()
     {
-        return Microbot.getClientThread().runOnClientThreadOptional(() -> Microbot.getClient().isMenuOpen())
+        return Microbot.getClientThread()
+                .runOnClientThreadOptional(() -> Microbot.getClient().isMenuOpen())
                 .orElse(false);
     }
 
@@ -68,6 +49,6 @@ final class KSPGELooterTakeClick
     {
         if (!isMenuOpen()) return true;
         Rs2Keyboard.keyPress(KeyEvent.VK_ESCAPE);
-        return sleepUntil(() -> !isMenuOpen(), UI_TIMEOUT_MS);
+        return sleepUntil(() -> !isMenuOpen(), MENU_CLOSE_TIMEOUT_MS);
     }
 }
