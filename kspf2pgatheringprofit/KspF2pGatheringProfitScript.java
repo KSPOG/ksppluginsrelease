@@ -77,6 +77,12 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     private final Map<Integer, String> gatherDepositNames = new HashMap<>();
     private volatile KspF2pGatheringProfitConfig.SkillMode effectiveMode;
     private long lastAutoDecisionAt, bankAuditStartedAt;
+    // Observational telemetry only: never feeds input timing or decisions.
+    private final Map<String, Long> activityMillis = new HashMap<>();
+    private long activitySampleAt;
+    private String previousActivity;
+    private volatile String observedActivity = "Starting";
+    private volatile long observedActivityMillis, observedSessionMillis;
     private boolean initialBankAuditComplete;
     private int cookingStartXp, craftingStartXp, smithingStartXp;
     private int attackStartXp, strengthStartXp, defenceStartXp, rangedStartXp,
@@ -110,6 +116,11 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         halted = false;
         lastEval = noNodeSince = lastHop = lastGatherClick = lastFishingActionDiagnosticAt = 0L;
         start = System.currentTimeMillis();
+        activityMillis.clear();
+        activitySampleAt = 0L;
+        previousActivity = null;
+        observedActivity = "Starting";
+        observedActivityMillis = observedSessionMillis = 0L;
         miningStartXp = skillXp(Skill.MINING);
         woodcuttingStartXp = skillXp(Skill.WOODCUTTING);
         fishingStartXp = skillXp(Skill.FISHING);
@@ -147,7 +158,13 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     {
         try
         {
-            if (!super.run() || !Microbot.isLoggedIn() || halted) return;
+            if (!super.run() || !Microbot.isLoggedIn() || halted)
+            {
+                activitySampleAt = 0L;
+                previousActivity = null;
+                return;
+            }
+            sampleActivity();
             if (config.stopIfMembersWorld() && Rs2Player.isInMemberWorld())
             {
                 halt("F2P world required");
@@ -1372,6 +1389,33 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         skillProgressSampleAt = now;
         return cachedSkillProgress;
     }
+
+    private void sampleActivity()
+    {
+        long now = System.nanoTime() / 1_000_000L;
+        String activity = geController.isBusy() ? "Grand Exchange"
+                : Rs2Bank.isOpen() ? "Banking"
+                : Rs2Player.isMoving() || Rs2Walker.getCurrentTarget() != null ? "Travel"
+                : effectiveMode == null ? "Selecting" : effectiveMode.name();
+        if (previousActivity != null && activitySampleAt > 0L)
+        {
+            // Do not attribute long scheduler gaps to continuous activity.
+            long elapsed = now - activitySampleAt;
+            if (elapsed > 0L && elapsed <= 2_500L)
+            {
+                activityMillis.merge(previousActivity, elapsed, Long::sum);
+                observedSessionMillis += elapsed;
+            }
+        }
+        activitySampleAt = now;
+        previousActivity = activity;
+        observedActivityMillis = activityMillis.getOrDefault(activity, 0L);
+        observedActivity = activity;
+    }
+
+    public String getObservedActivity() { return observedActivity; }
+    public long getObservedActivityMillis() { return observedActivityMillis; }
+    public long getObservedSessionMillis() { return observedSessionMillis; }
 
     public String getGeStatus() { return geController.status(); }
     public long getGeQueuedValue() { return geController.queuedSaleValue(); }
