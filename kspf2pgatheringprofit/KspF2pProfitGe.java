@@ -316,7 +316,7 @@ final class KspF2pProfitGe
 
     private int affordableUnits(ProcessingProfitMethod recipe, KspF2pGatheringProfitConfig config)
     {
-        long budget = spendingBudget(config);
+        long budget = Math.min((long) Integer.MAX_VALUE, spendingBudget(config));
         // At least one primary ingredient is consumed per unit. Even at
         // one GP per ingredient, owned primary stock plus the budget is an
         // upper bound. Bound both ingredient quantities to the int API.
@@ -327,7 +327,7 @@ final class KspF2pProfitGe
         int low = 0, high = (int) Math.min(upper, Integer.MAX_VALUE / maxRatio);
         while (low < high)
         {
-            int mid = low + (high - low + 1) / 2;
+            int mid = low + (int) (((long) high - low + 1) / 2);
             if (recipeCost(recipe, mid) <= budget) low = mid;
             else high = mid - 1;
         }
