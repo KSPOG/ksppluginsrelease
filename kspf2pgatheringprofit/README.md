@@ -1,4 +1,4 @@
-# KSP F2P Gathering Profit v0.0.24
+# KSP F2P Gathering Profit v0.0.25
 
 Profit-oriented F2P gathering, combat, Cooking, Crafting and Smithing for `KSPOG/ksppluginsrelease`.
 
@@ -459,6 +459,33 @@ price is higher. Increase this cap or supply the tools in the bank.
   live behavior.
 - Log spam from third-party `AccountStatusManager` showing
   `Item container was null!` is separate and not changed here.
+
+## v0.0.25 Blocked GE purchase diagnostics and bank-idle fix
+
+- Fix the visible `Waiting to retry GE purchase` loop when
+  `Buy missing inputs` is enabled but an input cannot be bought.
+  In v0.0.24, spending-cap and insufficient-coin conditions were
+  cached as 30-second failures; each loadout tick retried bank
+  inventory actions while the reason was hidden.
+- A **spending cap is not a transient request failure**. Show
+  `Buy blocked: raise spending cap` and recheck the current config
+  on every pass; a raised cap can immediately schedule the actual
+  GE offer. Similarly recheck available coins/reserve immediately
+  when funds change. Neither condition causes an invalid offer.
+- Preserve the exact reason for item-ID/name lookup failures across
+  their 60-second retry window, rather than overwriting it with
+  a generic message. Keep rate limiting for genuine lookup failures
+  and Wiki price problems.
+- The banking controller now checks whether any inventory items
+  actually need depositing before calling Deposit Inventory or
+  Deposit All Except. An already prepared/empty inventory is a
+  **no-op**, removing repeated bank clicks and the 1.2-second
+  wait on every 600ms loadout tick.
+- **Important setting:** a `Max GE spending` cap of 100 GP
+  prevents purchasing a tool with a quoted total above 100 GP;
+  the plugin must not silently exceed the limit. Increase the
+  configured cap to enable the purchase. Unrelated offers in
+  pre-existing GE slots remain untouched.
 
 ## Build
 
