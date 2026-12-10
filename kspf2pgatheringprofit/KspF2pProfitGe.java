@@ -2,6 +2,8 @@ package net.runelite.client.plugins.microbot.kspf2pgatheringprofit;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.HashMap;
+import java.util.Map;
 import net.runelite.api.GrandExchangeOffer;
 import net.runelite.api.GrandExchangeOfferState;
 import net.runelite.api.coords.WorldPoint;
@@ -34,8 +36,15 @@ final class KspF2pProfitGe
     private static final long OFFER_TIMEOUT_MS = 10L * 60L * 1000L;
     private static final int F2P_SLOTS = 3;
     private static final int COINS = 995;
+    private static final long PRICE_REFRESH_MS = 2L * 60L * 1000L;
+    private static final long PRICE_MAX_AGE_MS = 10L * 60L * 1000L;
+    private static final long PRICE_RETRY_BASE_MS = 2L * 60L * 1000L;
+    private static final long PRICE_RETRY_MAX_MS = 15L * 60L * 1000L;
 
     private final Deque<Sale> sales = new ArrayDeque<>();
+    // Per-item positive/negative caching shields the shared Microbot price
+    // utility from calls every 600ms while the Wiki API returns bad JSON.
+    private final Map<Integer, PriceRecord> priceRecords = new HashMap<>();
     private Trade pending;
     private Trade preparing;
     private long nextActionAt;
@@ -52,6 +61,7 @@ final class KspF2pProfitGe
     void start()
     {
         sales.clear();
+        priceRecords.clear();
         pending = preparing = null;
         nextActionAt = spent = received = queuedSaleValue = 0L;
         hold = forceSale = false;
@@ -67,6 +77,7 @@ final class KspF2pProfitGe
     void reset()
     {
         sales.clear();
+        priceRecords.clear();
         pending = preparing = null;
         firstSaleQueuedAt = queuedSaleValue = 0L;
         forceSale = false;
@@ -105,11 +116,65 @@ final class KspF2pProfitGe
     private int quote(int itemId, boolean buying)
     {
         if (itemId <= 0) return 0;
-        WikiPrice market = Rs2GrandExchange.getRealTimePrices(itemId);
-        if (market == null) return 0;
-        // Wiki 'high' is the instant-buy side; 'low' is instant-sell.
-        int price = buying ? market.buyPrice : market.sellPrice;
-        return Math.max(0, price);
+        long now = System.currentTimeMillis();
+        PriceRecord record = priceRecords.computeIfAbsent(itemId, ignored -> new PriceRecord());
+
+        // Re-use a successful recent market observation instead of calling
+        // the HTTP-backed utility on each scheduler tick.
+        if (record.observedAt > 0L && now - record.observedAt < PRICE_REFRESH_MS)
+            return buying ? record.buy : record.sell;
+
+        if (now >= record.nextRequestAt)
+        {
+            // Reserve a retry window before network access, ensuring that
+            // exceptions cannot cause immediate repeated requests.
+            record.nextRequestAt = now + PRICE_RETRY_BASE_MS;
+            WikiPrice market = null;
+            try
+            {
+                market = Rs2GrandExchange.getRealTimePrices(itemId);
+            }
+            catch (RuntimeException ex)
+            {
+                // Microbot already logs malformed JSON itself. Avoid
+                // producing another stack trace for the same response.
+                LOG.debug("KSP F2P GE price lookup failed | item={} error={}",
+                        itemId, ex.toString());
+            }
+
+            if (market != null && market.buyPrice > 0 && market.sellPrice > 0)
+            {
+                record.buy = market.buyPrice;
+                record.sell = market.sellPrice;
+                record.observedAt = now;
+                record.nextRequestAt = now + PRICE_REFRESH_MS;
+                record.failures = 0;
+            }
+            else
+            {
+                record.failures = Math.min(5, record.failures + 1);
+                long backoff = Math.min(PRICE_RETRY_MAX_MS,
+                        PRICE_RETRY_BASE_MS * (1L << (record.failures - 1)));
+                record.nextRequestAt = System.currentTimeMillis() + backoff;
+                if (record.failures == 1)
+                    LOG.warn("KSP F2P GE price temporarily unavailable | item={} retryAfterSeconds={}; activity continues",
+                            itemId, backoff / 1_000L);
+            }
+        }
+
+        // Do not place an offer using an outdated market observation.
+        if (record.observedAt == 0L || now - record.observedAt > PRICE_MAX_AGE_MS)
+            return 0;
+        return buying ? record.buy : record.sell;
+    }
+
+    private static final class PriceRecord
+    {
+        int buy;
+        int sell;
+        int failures;
+        long observedAt;
+        long nextRequestAt;
     }
 
     int bankCount(int id)
@@ -222,9 +287,23 @@ final class KspF2pProfitGe
         if (config.geAutoSell() && !sales.isEmpty())
         {
             long value = 0L;
+            boolean unpriced = false;
             for (Sale queued : sales)
-                value += (long) queued.quantity * quote(queued.itemId, false);
-            queuedSaleValue = value;
+            {
+                int price = quote(queued.itemId, false);
+                if (price <= 0)
+                    unpriced = true;
+                else
+                    value += (long) queued.quantity * price;
+            }
+            queuedSaleValue = unpriced ? 0L : value;
+            if (unpriced)
+            {
+                // A partially priced queue is not a reliable valuation,
+                // and is never an excuse to submit an invented-price offer.
+                status = "GE prices unavailable; sales queued for retry";
+                return forceSale;
+            }
             long waited = firstSaleQueuedAt == 0L ? 0L
                     : System.currentTimeMillis() - firstSaleQueuedAt;
             if (!forceSale && value < config.geSellBatchValueGp()
@@ -237,8 +316,11 @@ final class KspF2pProfitGe
             int price = quote(sale.itemId, false);
             if (price <= 0)
             {
-                status = "No reliable GE sell price for " + sale.name;
-                return true; // do not sell at an invented price
+                // Preserve pending sales, but do not stop gathering for a
+                // temporary pricing outage. Forced liquidity for processing
+                // remains paused until a verified price is available.
+                status = "GE prices unavailable; sales queued for retry";
+                return forceSale;
             }
             preparing = new Trade(GrandExchangeAction.SELL, sale.itemId, sale.name, sale.quantity, price);
             return prepare(config);

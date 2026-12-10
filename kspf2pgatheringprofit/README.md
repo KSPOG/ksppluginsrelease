@@ -1,4 +1,4 @@
-# KSP F2P Gathering Profit v0.0.20
+# KSP F2P Gathering Profit v0.0.21
 
 Profit-oriented F2P gathering, combat, Cooking, Crafting and Smithing for `KSPOG/ksppluginsrelease`.
 
@@ -361,6 +361,27 @@ may not be considered until a later bank refresh/re-evaluation.
   anchors use their skill's area type rather than guessing a town.
 - Coordinates remain unchanged internally for pathfinding, banking
   and area restrictions. This is a **presentation-only** improvement.
+
+## v0.0.21 OSRS Wiki price outage handling
+
+- Fix an observed error flood from the plugin's `KspF2pProfitGe.quote()`
+  when Microbot's shared `Rs2GrandExchange.getRealTimePrices` fails
+  to parse a malformed/HTML OSRS Wiki response (reported item IDs 321/317).
+- Cache each item ID's successful high/low quotes for 2 minutes and
+  prohibit offers based on data older than 10 minutes.
+- On missing/malformed data, negatively cache failed lookups and retry
+  with backoff starting at 2 minutes, doubling up to 15 minutes.
+  In particular, do NOT fetch price data on every 600ms script loop.
+- Protect against propagated runtime exceptions; keep the GE status
+  readable, logging one plugin warning on the first failure.
+- If any queued sale lacks a price, do not claim a partial queued
+  sale valuation and never submit a speculative GE order.
+  Keep its items queued and allow gathering to continue. Only
+  a processing task explicitly blocked on selling to fund the
+  next input batch is paused for missing prices.
+- The shared Microbot GE utility may still log a malformed response
+  once on each bounded retry. This plugin change does not rewrite
+  or relax the JSON parser or silently hide upstream errors.
 
 ## Build
 
