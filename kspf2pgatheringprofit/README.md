@@ -1,4 +1,4 @@
-# KSP F2P Gathering Profit v0.0.21
+# KSP F2P Gathering Profit v0.0.22
 
 Profit-oriented F2P gathering, combat, Cooking, Crafting and Smithing for `KSPOG/ksppluginsrelease`.
 
@@ -382,6 +382,34 @@ may not be considered until a later bank refresh/re-evaluation.
 - The shared Microbot GE utility may still log a malformed response
   once on each bounded retry. This plugin change does not rewrite
   or relax the JSON parser or silently hide upstream errors.
+
+## v0.0.22 Purchase missing gathering tools and bait
+
+- **Buy missing inputs** now applies to gathering, not just Cooking,
+  Crafting and Smithing recipes. If the nearest F2P bank has no required
+  `Fly fishing rod`, `Small fishing net`, `Lobster pot`, `Harpoon`
+  or `Feather`, the plugin attempts a guarded Grand Exchange purchase.
+- If the account lacks any usable mining pickaxe or woodcutting axe
+  in inventory, equipment and bank, it can buy a Bronze pickaxe or
+  Bronze axe as a starter tool instead of stopping permanently.
+- Uses Microbot's item search for an **exact name match** and the
+  existing Grand Exchange offer, collect and bank-stock verification
+  lifecycle. Never marks a required item as acquired until it exists
+  in inventory/bank; no duplicate offers while pending.
+- Enforces `Enable GE automation`, `Buy missing inputs`, `Max GE
+  spending`, `Coins to reserve`, current coin balance and reliable
+  prices. If funds are insufficient, may sell queued outputs first
+  when permitted. Otherwise show a clear blocked input/status rather
+  than calling `halt("Missing ...")`.
+- Feathers use the configured batch units (minimum one) capped at
+  the refill threshold; this avoids automatically attempting a large
+  purchase that exceeds a small spending limit.
+- Karamja ferry coins are *not* purchasable items; they must come
+  from coins in inventory/bank or legitimate GE sale revenue.
+
+**Important:** a configured maximum purchase amount of **100 GP**
+can prevent buying required tools if their current estimated market
+price is higher. Increase this cap or supply the tools in the bank.
 
 ## Build
 
