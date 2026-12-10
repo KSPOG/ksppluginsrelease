@@ -9,13 +9,13 @@ import net.runelite.api.GrandExchangeOffer;
 import net.runelite.api.GrandExchangeOfferState;
 import net.runelite.api.MenuAction;
 import net.runelite.api.widgets.Widget;
+import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.grandexchange.GrandExchangeAction;
 import net.runelite.client.plugins.microbot.util.grandexchange.GrandExchangeRequest;
 import net.runelite.client.plugins.microbot.util.grandexchange.GrandExchangeSlots;
-import net.runelite.client.plugins.microbot.util.grandexchange.GrandExchangeWidget;
 import net.runelite.client.plugins.microbot.util.grandexchange.Rs2GrandExchange;
 import net.runelite.client.plugins.microbot.util.grandexchange.models.WikiPrice;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
@@ -24,6 +24,7 @@ import net.runelite.client.plugins.microbot.util.menu.NewMenuEntry;
 import net.runelite.client.plugins.microbot.util.misc.Rs2UiHelper;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
+import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -718,7 +719,9 @@ final class KspF2pProfitGe
             Rs2GrandExchange.backToOverview();
             return false;
         }
-        Widget slot = GrandExchangeWidget.getSlot(trade.slot);
+        // GrandExchangeWidget.getSlot is package-private in Microbot.
+        // Its public RuneLite-backed component mapping uses children 7..14.
+        Widget slot = Rs2Widget.getWidget(InterfaceID.GE_OFFERS, 7 + trade.slot.ordinal());
         if (slot == null) return false;
         NewMenuEntry entry = new NewMenuEntry()
                 .option("Abort offer")
