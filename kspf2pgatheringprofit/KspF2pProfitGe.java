@@ -15,6 +15,7 @@ import net.runelite.client.plugins.microbot.util.grandexchange.GrandExchangeSlot
 import net.runelite.client.plugins.microbot.util.grandexchange.Rs2GrandExchange;
 import net.runelite.client.plugins.microbot.util.grandexchange.models.WikiPrice;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
+import net.runelite.client.plugins.microbot.util.item.Rs2ItemManager;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import org.slf4j.Logger;
@@ -49,6 +50,8 @@ final class KspF2pProfitGe
     private Trade preparing;
     private long nextActionAt;
     private boolean hold, forceSale;
+    private long blockedInputRetryAt;
+    private String blockedInputName;
     private long firstSaleQueuedAt;
     private long collectionPendingAt;
     private int collectionPendingItemId;
@@ -65,6 +68,8 @@ final class KspF2pProfitGe
         pending = preparing = null;
         nextActionAt = spent = received = queuedSaleValue = 0L;
         hold = forceSale = false;
+        blockedInputRetryAt = 0L;
+        blockedInputName = null;
         firstSaleQueuedAt = 0L;
         collectionPendingAt = 0L;
         collectionPendingItemId = 0;
@@ -81,6 +86,8 @@ final class KspF2pProfitGe
         pending = preparing = null;
         firstSaleQueuedAt = queuedSaleValue = 0L;
         forceSale = false;
+        blockedInputRetryAt = 0L;
+        blockedInputName = null;
         collectionPendingAt = 0L;
         collectionPendingItemId = 0;
         collectionSlot = null;
@@ -91,6 +98,8 @@ final class KspF2pProfitGe
 
     String status() { return status; }
     boolean isBusy() { return pending != null || preparing != null || hold; }
+    boolean isPurchasing() { return pending != null && pending.action == GrandExchangeAction.BUY
+            || preparing != null && preparing.action == GrandExchangeAction.BUY; }
     long spent() { return spent; }
     long received() { return received; }
     long queuedSaleValue() { return queuedSaleValue; }
@@ -386,6 +395,100 @@ final class KspF2pProfitGe
             return true;
         }
         return false;
+    }
+
+    /**
+     * Queue an exact, F2P gathering-tool or consumable purchase after the
+     * caller confirms its absence from both inventory and an open bank.
+     * Returns true if the GE subsystem owns the missing-input situation
+     * (including insufficient funds / unavailable prices); never issues a
+     * duplicate request while an order is pending.
+     */
+    boolean ensureGatheringInput(String name, int requiredQuantity,
+            KspF2pGatheringProfitConfig config)
+    {
+        if (!config.geAutoTrade() || !config.geAutoBuy() || name == null
+                || name.trim().isEmpty() || requiredQuantity <= 0) return false;
+        if (pending != null || preparing != null || collectionPendingAt > 0L || hold)
+        {
+            status = "GE purchase/collection pending for gathering supplies";
+            return true;
+        }
+
+        long now = System.currentTimeMillis();
+        if (name.equalsIgnoreCase(blockedInputName) && now < blockedInputRetryAt)
+        {
+            status = "Waiting to retry GE purchase: " + name;
+            return true;
+        }
+
+        int id = Rs2ItemManager.getItemIdByName(name, false);
+        if (id <= 0)
+        {
+            blockedInputName = name;
+            blockedInputRetryAt = now + 60_000L;
+            status = "GE input ID unresolved: " + name;
+            return true;
+        }
+
+        // Verify the exact name rather than relying on a fuzzy item search.
+        net.runelite.api.ItemComposition composition =
+                Microbot.getRs2ItemManager().getItemComposition(id);
+        if (composition == null || !name.equalsIgnoreCase(composition.getName()))
+        {
+            blockedInputName = name;
+            blockedInputRetryAt = now + 60_000L;
+            status = "GE exact item match unavailable: " + name;
+            return true;
+        }
+
+        int available = Rs2Inventory.itemQuantity(id) + bankCount(id);
+        int missing = Math.max(0, requiredQuantity - available);
+        if (missing == 0)
+        {
+            blockedInputName = null;
+            blockedInputRetryAt = 0L;
+            return false;
+        }
+
+        int price = quote(id, true);
+        if (price <= 0)
+        {
+            status = "Waiting for a reliable GE price: " + name;
+            return true;
+        }
+
+        long total = (long) missing * price;
+        if (total > config.geMaxSpendGp())
+        {
+            blockedInputName = name;
+            blockedInputRetryAt = now + 30_000L;
+            status = "GE input exceeds spending cap: " + name + " (" + total + " GP)";
+            return true;
+        }
+        if (total + config.geCoinReserve() > availableCoins())
+        {
+            if (config.geAutoSell() && !sales.isEmpty())
+            {
+                forceSale = true;
+                status = "Selling gathered outputs to fund " + name;
+            }
+            else
+            {
+                blockedInputName = name;
+                blockedInputRetryAt = now + 30_000L;
+                status = "Not enough coins to buy " + name + " (" + total + " GP)";
+            }
+            return true;
+        }
+
+        blockedInputName = null;
+        blockedInputRetryAt = 0L;
+        preparing = new Trade(GrandExchangeAction.BUY, id, name, missing, price);
+        status = "Buying missing gathering input: " + missing + " x " + name;
+        LOG.info("KSP F2P gathering GE buy planned | item={} qty={} unitPrice={} maxSpend={}",
+                name, missing, price, config.geMaxSpendGp());
+        return true;
     }
 
     private boolean prepare(KspF2pGatheringProfitConfig config)
