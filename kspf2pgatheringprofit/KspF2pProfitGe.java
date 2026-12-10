@@ -422,6 +422,7 @@ final class KspF2pProfitGe
         }
         if (restockUnits <= 0)
         {
+            restockRecipe = null;
             if (config.geAutoSell() && !sales.isEmpty())
             {
                 forceSale = true;
