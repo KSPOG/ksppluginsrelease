@@ -490,7 +490,7 @@ final class KspF2pProfitGe
                     openNearestBank();
                     return true;
                 }
-                if (availableCoins() < collectionCoinsBefore + collectionExpectedCoins)
+                if (Rs2Inventory.itemQuantity(COINS) < collectionCoinsBefore + collectionExpectedCoins)
                 {
                     if (since > 30_000L)
                     {
@@ -1290,7 +1290,10 @@ final class KspF2pProfitGe
         int filled = Math.max(0, Math.min(trade.quantity, offer.quantitySold));
         if (trade.action == GrandExchangeAction.SELL)
         {
-            collectionCoinsBefore = availableCoins();
+            collectionCoinsBefore = Rs2Inventory.itemQuantity(COINS);
+            // In the collect-to-bank flow the bank snapshot may already have
+            // included the payout when the slot clears; inventory coins are
+            // compared independently to avoid stale cached bank values.
             collectionExpectedCoins = Math.max(0L, (long) filled * offer.price);
         }
         if (trade.action == GrandExchangeAction.BUY)
