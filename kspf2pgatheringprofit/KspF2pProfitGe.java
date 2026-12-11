@@ -72,6 +72,7 @@ final class KspF2pProfitGe
     private boolean collectionRefreshCoins;
     private long collectionCoinsBefore;
     private long collectionExpectedCoins;
+    private long collectionBankCoinsBefore;
     private long bankBalanceOpenAt;
     private long lastLoggedBudget = -1L;
     private long lastLoggedTotal = -1L;
@@ -116,7 +117,7 @@ final class KspF2pProfitGe
         collectionSlot = null;
         collectionWasBuy = false;
         collectionRefreshCoins = false;
-        collectionCoinsBefore = collectionExpectedCoins = 0L;
+        collectionCoinsBefore = collectionExpectedCoins = collectionBankCoinsBefore = 0L;
         bankBalanceOpenAt = 0L;
         lastLoggedBudget = lastLoggedTotal = -1L;
         collectionBankBefore = collectionQuantity = 0;
@@ -150,7 +151,7 @@ final class KspF2pProfitGe
         collectionSlot = null;
         collectionWasBuy = false;
         collectionRefreshCoins = false;
-        collectionCoinsBefore = collectionExpectedCoins = 0L;
+        collectionCoinsBefore = collectionExpectedCoins = collectionBankCoinsBefore = 0L;
         bankBalanceOpenAt = 0L;
         lastLoggedBudget = lastLoggedTotal = -1L;
         collectionBankBefore = collectionQuantity = 0;
@@ -490,7 +491,7 @@ final class KspF2pProfitGe
                     openNearestBank();
                     return true;
                 }
-                if (Rs2Inventory.itemQuantity(COINS) < collectionCoinsBefore + collectionExpectedCoins)
+                if (availableCoins() < collectionCoinsBefore + collectionBankCoinsBefore + collectionExpectedCoins)
                 {
                     if (since > 30_000L)
                     {
@@ -501,7 +502,7 @@ final class KspF2pProfitGe
                     return true;
                 }
                 collectionRefreshCoins = false;
-                collectionCoinsBefore = collectionExpectedCoins = 0L;
+                collectionCoinsBefore = collectionExpectedCoins = collectionBankCoinsBefore = 0L;
                 blockedCapitalRetryAt = 0L;
             }
             if (recipeTrip && collectionWasBuy)
@@ -1279,6 +1280,7 @@ final class KspF2pProfitGe
         status = "GE collecting " + trade.name
                 + (overview ? " with Collect button" : " from owned slot");
         long inventoryCoinsBeforeCollect = Rs2Inventory.itemQuantity(COINS);
+        long bankCoinsBeforeCollect = bankCount(COINS);
         boolean issued = overview
                 ? Rs2GrandExchange.collectAll(true)
                 : Rs2GrandExchange.collectOffer(trade.slot, true);
@@ -1292,8 +1294,9 @@ final class KspF2pProfitGe
         if (trade.action == GrandExchangeAction.SELL)
         {
             collectionCoinsBefore = inventoryCoinsBeforeCollect;
-            // Capture the pre-collection coin balance, before the collect API
-            // can synchronously populate inventory.
+            collectionBankCoinsBefore = bankCoinsBeforeCollect;
+            // Capture both balances before issuing collection. The API may
+            // synchronously acknowledge an inventory or bank deposit.
             collectionExpectedCoins = Math.max(0L, (long) filled * offer.price);
         }
         if (trade.action == GrandExchangeAction.BUY)
