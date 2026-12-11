@@ -14,8 +14,6 @@ import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.depositbox.DepositBoxLocation;
 import net.runelite.client.plugins.microbot.util.depositbox.Rs2DepositBox;
 import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
-import net.runelite.client.plugins.microbot.util.grandexchange.Rs2GrandExchange;
-import net.runelite.client.plugins.microbot.util.grandexchange.models.WikiPrice;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
@@ -528,15 +526,14 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
 
     private int unitValue(GatheringMethod candidate)
     {
-        WikiPrice price = Rs2GrandExchange.getRealTimePrices(candidate.productId);
-        if (price == null) return 0;
-
-        int sell = Math.min(price.buyPrice, price.sellPrice);
-        if (sell <= 0) sell = Math.max(price.buyPrice, price.sellPrice);
-        return Math.max(0, sell - (int) Math.floor(sell * .02));
+        int sell = geController.conservativeValue(candidate.productId);
+        return sell - sell / 50;
     }
 
-    private int estimate(GatheringMethod candidate) { return unitValue(candidate) * candidate.unitsHour; }
+    private int estimate(GatheringMethod candidate)
+    {
+        return (int) Math.min(Integer.MAX_VALUE, (long) unitValue(candidate) * candidate.unitsHour);
+    }
 
     private void refreshQueuedSales()
     {

@@ -7,8 +7,6 @@ import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
-import net.runelite.client.plugins.microbot.util.grandexchange.Rs2GrandExchange;
-import net.runelite.client.plugins.microbot.util.grandexchange.models.WikiPrice;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
@@ -30,7 +28,6 @@ final class KspF2pProcessingController
     private static final long ACTION_GAP_MS = 1_350L;
     private static final long NO_PROGRESS_MS = 12_000L;
     private static final long BANK_RETRY_MS = 8_000L;
-    private final Map<Integer, Integer> priceCache = new HashMap<>();
     private final Map<Integer, Integer> lastConsumableCounts = new HashMap<>();
     private KspF2pProfitGe ge;
     private int unsoldProduced;
@@ -41,7 +38,7 @@ final class KspF2pProcessingController
     private int bankActionItemId, bankActionQuantityBefore, bankActionFailures;
     private int pendingOutputBeforeDeposit, pendingOutputDepositId;
     private String pendingOutputDepositName;
-    private long priceCacheAt, nextActionAt, lastProgressAt, lastPickAt;
+    private long nextActionAt, lastProgressAt, lastPickAt;
     private long bankAttemptAt, nextBankDiagnosticAt;
     private int lastOutputCount, lastInputCount, failures;
     private volatile long lastProjectedGpHour;
@@ -62,9 +59,8 @@ final class KspF2pProcessingController
         pendingOutputBeforeDeposit = pendingOutputDepositId = 0;
         pendingOutputDepositName = null;
         method = null;
-        priceCache.clear();
         lastConsumableCounts.clear();
-        priceCacheAt = nextActionAt = lastProgressAt = lastPickAt = 0L;
+        nextActionAt = lastProgressAt = lastPickAt = 0L;
         bankAttemptAt = nextBankDiagnosticAt = 0L;
         failures = made = 0;
         lastProjectedGpHour = 0L;
@@ -97,30 +93,9 @@ final class KspF2pProcessingController
         return recipe.recipe.estimatedProfitPerHour(this::inputPrice, unitPrice(recipe.outputId));
     }
 
-    private int unitPrice(int id)
-    {
-        if (id <= 0) return 0;
-        long now = System.currentTimeMillis();
-        if (priceCacheAt == 0L || now - priceCacheAt > 60_000L)
-        {
-            priceCache.clear();
-            priceCacheAt = now;
-        }
-        Integer value = priceCache.get(id);
-        if (value != null) return value;
-        WikiPrice quote = Rs2GrandExchange.getRealTimePrices(id);
-        int sell = quote == null ? 0 : quote.sellPrice;
-        priceCache.put(id, Math.max(0, sell));
-        return Math.max(0, sell);
-    }
+    private int unitPrice(int id) { return ge == null ? 0 : ge.quote(id, false); }
 
-    /** Use the instant-buy quote for inputs; the instant-sell quote for outputs. */
-    private int inputPrice(int id)
-    {
-        if (id <= 0) return 0;
-        WikiPrice quote = Rs2GrandExchange.getRealTimePrices(id);
-        return quote == null ? 0 : Math.max(0, quote.buyPrice);
-    }
+    private int inputPrice(int id) { return ge == null ? 0 : ge.quote(id, true); }
 
     /**
      * The inventory alone can support a batch. Checking the bank to
