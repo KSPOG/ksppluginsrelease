@@ -34,7 +34,7 @@ final class KspF2pProcessingController
     private KspF2pProfitGe ge;
     private int unsoldProduced;
     private long productionClickAt, lastConfirmedProductionAt;
-    private boolean productionStarted, awaitingProductionWidget;
+    private boolean productionStarted, awaitingProductionWidget, jewelleryMakeAll;
     private boolean productionBlocked, bankActionBlocked;
     private long bankActionAt;
     private int bankActionItemId, bankActionQuantityBefore, bankActionFailures;
@@ -54,7 +54,7 @@ final class KspF2pProcessingController
         this.ge = ge;
         unsoldProduced = 0;
         productionClickAt = lastConfirmedProductionAt = 0L;
-        productionStarted = awaitingProductionWidget = false;
+        productionStarted = awaitingProductionWidget = jewelleryMakeAll = false;
         productionBlocked = bankActionBlocked = false;
         bankActionAt = 0L;
         bankActionItemId = bankActionQuantityBefore = bankActionFailures = 0;
@@ -200,7 +200,7 @@ final class KspF2pProcessingController
         lastInputCount = next == null ? 0 : Rs2Inventory.itemQuantity(next.firstId);
         unsoldProduced = 0;
         productionClickAt = lastConfirmedProductionAt = 0L;
-        productionStarted = awaitingProductionWidget = false;
+        productionStarted = awaitingProductionWidget = jewelleryMakeAll = false;
         productionBlocked = bankActionBlocked = false;
         if (next == null)
         {
@@ -281,7 +281,7 @@ final class KspF2pProcessingController
             lastProgressAt = now;
             lastConfirmedProductionAt = now;
             productionStarted = true;
-            if (!recipe.furnace) productionClickAt = 0L;
+            if (recipe.recipe.station() == ProductionRecipe.Station.NONE) productionClickAt = 0L;
             failures = 0;
         }
         lastOutputCount = produced;
@@ -441,8 +441,12 @@ final class KspF2pProcessingController
 
         // A furnace/combine click only opens the production widget. Acknowledge
         // that transition once, then select Make-All a single time.
-        if (awaitingProductionWidget && (Rs2Widget.isSmithingWidgetOpen()
-                || Rs2Widget.isProductionWidgetOpen()))
+        boolean jewellery = recipe.recipe.interaction() == ProductionRecipe.Interface.GOLD_JEWELLERY;
+        boolean stationRequired = recipe.recipe.station() == ProductionRecipe.Station.FURNACE;
+        boolean stationWidgetOpen = stationRequired && (jewellery ? GoldJewelleryProduction.isOpen()
+                : Rs2Widget.isSmithingWidgetOpen() || Rs2Widget.isProductionWidgetOpen());
+        if (!stationWidgetOpen) jewelleryMakeAll = false;
+        if (awaitingProductionWidget && stationWidgetOpen)
         {
             awaitingProductionWidget = false;
             productionClickAt = 0L;
@@ -471,7 +475,7 @@ final class KspF2pProcessingController
                     recipe, failures, remaining, produced);
         }
 
-        if (!recipe.furnace)
+        if (!stationRequired)
         {
             if (Rs2Widget.isProductionWidgetOpen())
             {
@@ -509,15 +513,33 @@ final class KspF2pProcessingController
                     .nearestOnClientThread();
             if (furnace != null && Rs2Walker.getCurrentTarget() != null)
                 Rs2Walker.setTarget(null);
-            if (furnace == null && !Rs2Widget.isSmithingWidgetOpen()
-                    && !Rs2Widget.isProductionWidgetOpen())
+            if (furnace == null && !stationWidgetOpen)
             {
                 status = "Walking to Al Kharid furnace";
                 if (!Rs2Player.isMoving() && Rs2Walker.getCurrentTarget() == null)
                     Rs2Walker.walkTo(F2P_FURNACE, 1);
                 return;
             }
-            if (Rs2Widget.isSmithingWidgetOpen() || Rs2Widget.isProductionWidgetOpen())
+            if (stationWidgetOpen && jewellery)
+            {
+                status = "Selecting " + recipe.outputName;
+                if (!jewelleryMakeAll)
+                {
+                    jewelleryMakeAll = Rs2Widget.clickWidget("All", true);
+                    if (!jewelleryMakeAll)
+                    {
+                        status = "Jewellery Make All control unavailable";
+                        productionClickAt = now;
+                    }
+                }
+                else
+                {
+                    if (!GoldJewelleryProduction.selectOutput(recipe.outputId))
+                        status = "Jewellery output unavailable: " + recipe.outputName;
+                    productionClickAt = now;
+                }
+            }
+            else if (stationWidgetOpen)
             {
                 status = "Smelting " + recipe.outputName;
                 Rs2Widget.enableQuantityOption("All");
