@@ -85,7 +85,10 @@ public enum ProcessingProfitMethod
     SMITH_RUNE_DAGGER(85, "Rune dagger", 1213, 2363, 1, 75.0, 9),
     SMITH_RUNE_SCIMITAR(90, "Rune scimitar", 1333, 2363, 2, 150.0, 11),
     SMITH_RUNE_WARHAMMER(94, "Rune warhammer", 1347, 2363, 3, 225.0, 16),
-    SMITH_RUNE_PLATEBODY(99, "Rune platebody", 1127, 2363, 5, 375.0, 22);
+    SMITH_RUNE_PLATEBODY(99, "Rune platebody", 1127, 2363, 5, 375.0, 22),
+
+    SPIN_WOOL(Skill.CRAFTING, 1, "Ball of wool", 1759, 1737, 1, 0, 0, null, 0,
+            950, ProductionType.SPINNING, 2.5, 1.0, 0);
 
     public final Skill skill;
     public final int level;
@@ -195,6 +198,7 @@ public enum ProcessingProfitMethod
         this.furnace = productionType == ProductionType.FURNACE_SMELTING;
         boolean jewellery = productionType == ProductionType.JEWELLERY;
         boolean anvil = productionType == ProductionType.ANVIL_SMITHING;
+        boolean spinning = productionType == ProductionType.SPINNING;
         List<Ingredient> inputs = new ArrayList<>();
         if (firstId > 0 && firstAmount > 0) inputs.add(new Ingredient(firstId, firstAmount, false));
         if (secondId > 0 && secondAmount > 0) inputs.add(new Ingredient(secondId, secondAmount, false));
@@ -206,6 +210,7 @@ public enum ProcessingProfitMethod
                         ? List.of(new Ingredient(1734, 1, true, 5)) : List.of(),
                 xp, unitsHour, successProbability,
                 anvil ? ProductionRecipe.Station.ANVIL
+                        : spinning ? ProductionRecipe.Station.SPINNING_WHEEL
                         : furnace || jewellery ? ProductionRecipe.Station.FURNACE : ProductionRecipe.Station.NONE,
                 anvil ? ProductionRecipe.Interface.ANVIL_SMITHING
                         : jewellery ? ProductionRecipe.Interface.GOLD_JEWELLERY
