@@ -382,7 +382,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
             if (combat != null)
             {
                 int combatGp = combatController.projectedProfitPerHour(combat);
-                double rating = score(combatGp, Math.max(2_000, combat.recommendedCombat * 250));
+                double rating = score(combatGp, combatController.estimatedXpPerHour(combat));
                 if (rating > best)
                 {
                     best = rating;

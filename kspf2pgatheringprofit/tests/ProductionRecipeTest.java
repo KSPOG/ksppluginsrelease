@@ -88,6 +88,16 @@ public final class ProductionRecipeTest
                 0, 50_000, 0, 0) == 0.75);
         check(TrainingObjectiveScore.score(KspF2pGatheringProfitConfig.Objective.BALANCED,
                 -100_000, 50_000, -1, 0) == 0);
+        check(TrainingObjectiveScore.score(KspF2pGatheringProfitConfig.Objective.COMBINED,
+                100_000, 0, 100, 0) == 0.5);
+        check(TrainingObjectiveScore.score(KspF2pGatheringProfitConfig.Objective.CUSTOM,
+                100_000, 0, 80, 20) == 0.8);
+        check(TrainingObjectiveScore.score(KspF2pGatheringProfitConfig.Objective.BALANCED,
+                100_000, 0, 80, 20) == 0.8);
+        check(TrainingObjectiveScore.prioritizesExperience(
+                KspF2pGatheringProfitConfig.Objective.CUSTOM, 20, 80));
+        check(!TrainingObjectiveScore.prioritizesExperience(
+                KspF2pGatheringProfitConfig.Objective.COMBINED, 20, 80));
         ProcessingProfitMethod dough = ProcessingProfitMethod.BREAD_DOUGH;
         check(ProductionBatchCalculator.units(dough.recipe, id -> 100, id -> 0,
                 28, 28, dough.extraSlotsPerAttempt) == 9);

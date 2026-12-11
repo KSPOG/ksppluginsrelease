@@ -139,8 +139,8 @@ final class KspF2pProcessingController
         ProcessingProfitMethod best = null;
         double bestScore = Double.NEGATIVE_INFINITY;
         KspF2pGatheringProfitConfig.Objective objective = config.objective();
-        boolean experienceFocused = objective == KspF2pGatheringProfitConfig.Objective.MAX_XP
-                || objective == KspF2pGatheringProfitConfig.Objective.XP_PRIORITY;
+        boolean experienceFocused = TrainingObjectiveScore.prioritizesExperience(
+                objective, config.gpWeight(), config.xpWeight());
         for (ProcessingProfitMethod candidate : ProcessingProfitMethod.values())
         {
             if (filter != null && candidate.skill != filter) continue;

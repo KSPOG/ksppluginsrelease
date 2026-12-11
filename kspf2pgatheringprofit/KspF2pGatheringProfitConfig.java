@@ -23,7 +23,23 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
 
     String GROUP = "ksp-f2p-gathering-profit";
 
-    enum Objective { MAX_GP, MAX_XP, BALANCED, GP_PRIORITY, XP_PRIORITY }
+    enum Objective
+    {
+        MAX_GP("Profit only"),
+        MAX_XP("Experience only"),
+        BALANCED("Balanced (saved weights)"),
+        GP_PRIORITY("Profit priority"),
+        XP_PRIORITY("Experience priority"),
+        COMBINED("Combined (50/50)"),
+        CUSTOM("Custom weights");
+
+        private final String label;
+
+        Objective(String label) { this.label = label; }
+
+        @Override
+        public String toString() { return label; }
+    }
     enum SkillMode { AUTO, MINING, WOODCUTTING, FISHING, COMBAT, COOKING, CRAFTING, SMITHING }
     enum MiningTarget { AUTO, COPPER, TIN, IRON, COAL, MITHRIL, ADAMANTITE, RUNITE }
     enum WoodcuttingTarget { AUTO, TREE, OAK, WILLOW, YEW }
@@ -71,11 +87,11 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
     @ConfigItem(keyName = "objective", name = "Objective", description = "How GP and XP are prioritized.", position = 1)
     default Objective objective() { return Objective.BALANCED; }
 
-    @ConfigItem(keyName = "gpWeight", name = "GP weight", description = "GP weighting for Balanced mode.", position = 2)
+    @ConfigItem(keyName = "gpWeight", name = "GP weight", description = "GP weight for Custom and the legacy Balanced mode.", position = 2)
     @Range(min = 0, max = 100)
     default int gpWeight() { return 60; }
 
-    @ConfigItem(keyName = "xpWeight", name = "XP weight", description = "XP weighting for Balanced mode.", position = 3)
+    @ConfigItem(keyName = "xpWeight", name = "XP weight", description = "XP weight for Custom and the legacy Balanced mode.", position = 3)
     @Range(min = 0, max = 100)
     default int xpWeight() { return 40; }
 
