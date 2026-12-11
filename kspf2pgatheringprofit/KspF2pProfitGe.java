@@ -52,6 +52,9 @@ final class KspF2pProfitGe
     private static final long PRICE_RETRY_MAX_MS = 15L * 60L * 1000L;
 
     private final Deque<Sale> sales = new ArrayDeque<>();
+    // Delays repeated unfulfillable purchase plans without locking the GE sale queue.
+    private long blockedCapitalRetryAt;
+    private int blockedCapitalRecipeId;
     // Per-item positive/negative caching shields the shared Microbot price
     // utility from calls every 600ms while the Wiki API returns bad JSON.
     private final Map<Integer, PriceRecord> priceRecords = new HashMap<>();
@@ -99,6 +102,8 @@ final class KspF2pProfitGe
         hold = forceSale = false;
         geBankTransitionAt = 0L;
         blockedInputRetryAt = 0L;
+        blockedCapitalRetryAt = 0L;
+        blockedCapitalRecipeId = 0;
         blockedInputName = null;
         blockedInputReason = null;
         firstSaleQueuedAt = 0L;
@@ -130,6 +135,8 @@ final class KspF2pProfitGe
         forceSale = false;
         geBankTransitionAt = 0L;
         blockedInputRetryAt = 0L;
+        blockedCapitalRetryAt = 0L;
+        blockedCapitalRecipeId = 0;
         blockedInputName = null;
         blockedInputReason = null;
         collectionPendingAt = 0L;
@@ -199,7 +206,7 @@ final class KspF2pProfitGe
         {
             if (sale.itemId == itemId)
             {
-                sale.quantity += quantity;
+                sale.quantity = (int) Math.min(Integer.MAX_VALUE, (long) sale.quantity + quantity);
                 return;
             }
         }
@@ -351,6 +358,22 @@ final class KspF2pProfitGe
         return cost;
     }
 
+    private int ownedUnits(ProcessingProfitMethod recipe)
+    {
+        if (recipe == null) return 0;
+        long first = ((long) Rs2Inventory.itemQuantity(recipe.firstId) + bankCount(recipe.firstId)) / recipe.firstAmount;
+        long second = recipe.secondId <= 0 ? Integer.MAX_VALUE
+                : ((long) Rs2Inventory.itemQuantity(recipe.secondId) + bankCount(recipe.secondId)) / recipe.secondAmount;
+        long tools = recipe.toolId <= 0 || (long) Rs2Inventory.itemQuantity(recipe.toolId) + bankCount(recipe.toolId) > 0
+                ? Integer.MAX_VALUE : 0;
+        return (int) Math.min(Integer.MAX_VALUE, Math.min(first, Math.min(second, tools)));
+    }
+
+    private int minimumPurchaseUnits(KspF2pGatheringProfitConfig config)
+    {
+        return Math.max(2, config.geMinProcessingBatchUnits());
+    }
+
     private int affordableUnits(ProcessingProfitMethod recipe, KspF2pGatheringProfitConfig config)
     {
         long budget = Math.min((long) Integer.MAX_VALUE, spendingBudget(config));
@@ -373,8 +396,33 @@ final class KspF2pProfitGe
 
     boolean canFund(ProcessingProfitMethod recipe, KspF2pGatheringProfitConfig config)
     {
-        return config.geAutoTrade() && config.geAutoBuy() && recipe != null
-                && affordableUnits(recipe, config) > 0;
+        if (recipe == null) return false;
+        if (ownedUnits(recipe) > 0) return true;
+        return config.geAutoTrade() && config.geAutoBuy()
+                && affordableUnits(recipe, config) >= minimumPurchaseUnits(config)
+                && recipeCost(recipe, minimumPurchaseUnits(config)) > 0L;
+    }
+
+    /** Scan only declared processing outputs; unrelated bank contents are never liquidated. */
+    private void reconcileProcessingOutputs()
+    {
+        if (!Rs2Bank.isOpen()) return;
+        for (ProcessingProfitMethod method : ProcessingProfitMethod.values())
+        {
+            long owned = (long) bankCount(method.outputId)
+                    + Rs2Inventory.itemQuantity(method.outputId);
+            int queued = 0;
+            for (Sale sale : sales)
+                if (sale.itemId == method.outputId) queued += sale.quantity;
+            if (preparing != null && preparing.action == GrandExchangeAction.SELL
+                    && preparing.itemId == method.outputId)
+                queued = Math.max(queued, preparing.quantity);
+            if (pending != null && pending.action == GrandExchangeAction.SELL
+                    && pending.itemId == method.outputId)
+                queued = Math.max(queued, pending.quantity);
+            int additional = (int) Math.max(0L, Math.min(Integer.MAX_VALUE, owned - queued));
+            if (additional > 0) recordSale(method.outputId, method.outputName, additional);
+        }
     }
 
     /**
@@ -466,6 +514,7 @@ final class KspF2pProfitGe
         }
         if (pending != null) return monitorPending(config);
         if (preparing != null) return prepare(config);
+        if (Rs2Bank.isOpen() && config.geAutoSell()) reconcileProcessingOutputs();
         if (recipeTrip)
         {
             if (!recipePurchases.isEmpty())
@@ -543,60 +592,56 @@ final class KspF2pProfitGe
     {
         if (!config.geAutoTrade() || !config.geAutoBuy() || recipe == null) return false;
         if (isBusy()) return true;
+        if (Rs2Bank.isOpen() && config.geAutoSell()) reconcileProcessingOutputs();
         if (restockRecipe != recipe)
         {
             restockRecipe = null;
             restockUnits = 0;
         }
-        if (restockRecipe == null && Rs2Inventory.itemQuantity(recipe.firstId) + bankCount(recipe.firstId) >= recipe.firstAmount
-                && (recipe.secondId == 0
-                    || Rs2Inventory.itemQuantity(recipe.secondId) + bankCount(recipe.secondId) >= recipe.secondAmount)
-                && (recipe.toolId == 0
-                    || Rs2Inventory.itemQuantity(recipe.toolId) + bankCount(recipe.toolId) > 0))
-            return false;
+        if (restockRecipe == null && ownedUnits(recipe) > 0) return false;
 
         if (!ensureFundingSnapshot()) return true;
-        if (config.geAutoSell())
-        {
-            // Include pre-existing stock of this exact recipe's output.
-            // Reconcile rather than add the full stock to an existing queue.
-            long owned = (long) bankCount(recipe.outputId)
-                    + Rs2Inventory.itemQuantity(recipe.outputId);
-            int queued = 0;
-            for (Sale sale : sales)
-                if (sale.itemId == recipe.outputId) queued = sale.quantity;
-            int additional = (int) Math.max(0L, Math.min(Integer.MAX_VALUE, owned) - queued);
-            if (additional > 0) recordSale(recipe.outputId, recipe.outputName, additional);
-        }
+        if (config.geAutoSell()) reconcileProcessingOutputs();
         if (config.geAutoSell() && !sales.isEmpty())
         {
             forceSale = true;
-            status = "Selling all tracked outputs before restocking " + recipe.outputName;
+            status = "Selling existing processing outputs before purchasing inputs";
             return true;
         }
-
+        if (blockedCapitalRecipeId == recipe.outputId
+                && System.currentTimeMillis() < blockedCapitalRetryAt)
+        {
+            status = "Insufficient capital: awaiting funds or next evaluation";
+            return true;
+        }
+        status = "Recalculating available capital";
         int affordable = affordableUnits(recipe, config);
         if (restockRecipe == null)
         {
             restockUnits = affordable;
-            if (restockUnits > 0) restockRecipe = recipe;
+            if (restockUnits >= minimumPurchaseUnits(config)) restockRecipe = recipe;
         }
         else if (affordable < restockUnits)
         {
             restockUnits = affordable;
         }
-        if (restockUnits <= 0)
+        int minimum = minimumPurchaseUnits(config);
+        if (restockUnits < minimum)
         {
+            long required = recipeCost(recipe, minimum);
+            LOG.info("KSP F2P funding rejected | recipe={} capital={} required={} affordableUnits={} minimum={}",
+                    recipe.name(), spendingBudget(config), required, affordable, minimum);
             restockRecipe = null;
-            if (config.geAutoSell() && !sales.isEmpty())
-            {
-                forceSale = true;
-                status = "Selling banked output to fund next input batch";
-                return true;
-            }
-            status = "GE buying blocked: budget, coins or missing price";
+            restockUnits = 0;
+            blockedCapitalRecipeId = recipe.outputId;
+            blockedCapitalRetryAt = System.currentTimeMillis() + 15_000L;
+            status = "Insufficient capital: need " + required + " GP for " + minimum + " units";
             return true;
         }
+        blockedCapitalRetryAt = 0L;
+        blockedCapitalRecipeId = 0;
+        LOG.info("KSP F2P funding accepted | recipe={} capital={} required={} affordableUnits={} minimum={}",
+                recipe.name(), spendingBudget(config), recipeCost(recipe, minimum), affordable, minimum);
 
         int batch = restockUnits;
         int[] ids = {recipe.toolId, recipe.firstId, recipe.secondId};
@@ -711,6 +756,8 @@ final class KspF2pProfitGe
         {
             blockedInputName = null;
             blockedInputRetryAt = 0L;
+        blockedCapitalRetryAt = 0L;
+        blockedCapitalRecipeId = 0;
             blockedInputReason = null;
             return false;
         }
@@ -737,6 +784,8 @@ final class KspF2pProfitGe
             // failure. Re-evaluate immediately when the user raises it.
             blockedInputName = null;
             blockedInputRetryAt = 0L;
+        blockedCapitalRetryAt = 0L;
+        blockedCapitalRecipeId = 0;
             blockedInputReason = null;
             status = "GE buy blocked: " + name + " costs " + total
                     + " GP; spending cap " + config.geMaxSpendGp() + " GP";
@@ -755,6 +804,8 @@ final class KspF2pProfitGe
                 // 'retry' that prevents the next valid purchase.
                 blockedInputName = null;
                 blockedInputRetryAt = 0L;
+        blockedCapitalRetryAt = 0L;
+        blockedCapitalRecipeId = 0;
                 blockedInputReason = null;
                 status = "GE buy blocked: " + name + " requires "
                         + (total + config.geCoinReserve()) + " coins incl. reserve; "
@@ -765,6 +816,8 @@ final class KspF2pProfitGe
 
         blockedInputName = null;
         blockedInputRetryAt = 0L;
+        blockedCapitalRetryAt = 0L;
+        blockedCapitalRecipeId = 0;
         blockedInputReason = null;
         preparing = new Trade(GrandExchangeAction.BUY, id, name, missing, price);
         status = "Buying missing gathering input: " + missing + " x " + name;

@@ -192,6 +192,8 @@ final class KspF2pProcessingController
     {
         if (next == method) return;
         confirmDepositedOutputs();
+        if (method != null && unsoldProduced > 0 && ge != null)
+            LOG.info("KSP processing method change | previous={} unbankedOutputs={}", method, unsoldProduced);
         method = next;
         nextActionAt = lastProgressAt = bankAttemptAt = 0L;
         lastOutputCount = next == null ? 0 : Rs2Inventory.itemQuantity(next.outputId);
@@ -202,7 +204,7 @@ final class KspF2pProcessingController
         productionBlocked = bankActionBlocked = false;
         if (next == null)
         {
-            status = "No profitable stocked processing recipe";
+            status = "No affordable processing recipe";
             lastProjectedGpHour = 0L;
             return;
         }
