@@ -1,0 +1,77 @@
+package net.runelite.client.plugins.microbot.kspf2pgatheringprofit;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.function.IntUnaryOperator;
+import net.runelite.api.Skill;
+import net.runelite.client.plugins.microbot.kspf2pgatheringprofit.ProcessingProfitMethod.Ingredient;
+import net.runelite.client.plugins.microbot.kspf2pgatheringprofit.ProcessingProfitMethod.ProductionType;
+
+public final class ProductionRecipeTest
+{
+    public static void main(String[] args)
+    {
+        for (ProcessingProfitMethod method : ProcessingProfitMethod.values())
+        {
+            ProductionRecipe recipe = method.recipe;
+            check(recipe.outputQuantity() == 1 && recipe.outputId() == method.outputId);
+            check(recipe.ingredients().getFirst().itemId == method.firstId);
+            if (method.secondId > 0)
+                check(recipe.ingredients().get(1).quantity == method.secondAmount);
+        }
+        check(ProcessingProfitMethod.values().length == 18);
+        check(ProcessingProfitMethod.IRON_BAR.recipe.estimatedXpPerHour() == 5313);
+
+        List<Ingredient> ingredients = new ArrayList<>(List.of(
+                new Ingredient(1, 2, false), new Ingredient(2, 1, false),
+                new Ingredient(3, 5, true)));
+        ProductionRecipe recipe = create(ingredients);
+        ingredients.clear();
+        check(recipe.ingredients().size() == 3);
+        IntUnaryOperator stock = lookup(Map.of(1, 40, 2, 20, 3, 100, 4, 1, 5, 20));
+        check(recipe.hasRequirements(stock));
+        check(!recipe.hasRequirements(id -> id == 4 ? 0 : stock.applyAsInt(id)));
+        check(!recipe.hasRequirements(id -> id == 5 ? 0 : stock.applyAsInt(id)));
+        check(ProductionBatchCalculator.units(recipe, stock, id -> 0, 28, 20) == 8);
+        check(ProductionBatchCalculator.units(recipe, stock, lookup(Map.of(3, 5, 4, 1, 5, 1)), 27, 20) == 9);
+        check(ProductionBatchCalculator.units(recipe, stock, id -> 0, 28, 2) == 2);
+        check(ProductionBatchCalculator.units(recipe, id -> id == 4 ? 0 : stock.applyAsInt(id),
+                id -> 0, 28, 20) == 0);
+
+        check(recipe.estimatedProfitPerHour(id -> id == 2 ? 0 : 10, 100).isEmpty());
+        check(recipe.estimatedProfitPerHour(id -> 10, 0).isEmpty());
+        // Two outputs at 98 GP after tax, half succeed. Nine inputs at 10 GP, plus a 2 GP fee.
+        check(recipe.estimatedProfitPerHour(id -> 10, 100).orElseThrow() == 600);
+        check(recipe.estimatedProfitPerHour(id -> 100, 100).orElseThrow() == -80400);
+        check(recipe.estimatedProfitPerHour(id -> Integer.MAX_VALUE, 100).orElseThrow() == Integer.MIN_VALUE);
+        try
+        {
+            create(List.of(new Ingredient(1, 1, false), new Ingredient(1, 2, false)));
+            throw new AssertionError("Duplicate ingredient accepted");
+        }
+        catch (IllegalArgumentException expected)
+        {
+            check(expected.getMessage().contains("duplicate"));
+        }
+        System.out.println("Production recipe and batch tests passed (18 legacy recipes).");
+    }
+
+    private static ProductionRecipe create(List<Ingredient> inputs)
+    {
+        return new ProductionRecipe(Skill.CRAFTING, 1, ProductionType.TOOL_BASED, 6, 2,
+                inputs, List.of(4), List.of(new Ingredient(5, 1, true)), 20, 100, 0.5,
+                ProductionRecipe.Station.NONE, ProductionRecipe.Interface.MAKE_QUANTITY, 2);
+    }
+
+    private static IntUnaryOperator lookup(Map<Integer, Integer> quantities)
+    {
+        return id -> quantities.getOrDefault(id, 0);
+    }
+
+    private static void check(boolean passed)
+    {
+        if (!passed) throw new AssertionError(StackWalker.getInstance().walk(
+                frames -> frames.skip(1).findFirst().orElseThrow().toString()));
+    }
+}

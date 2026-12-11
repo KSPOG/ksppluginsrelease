@@ -2,7 +2,6 @@ package net.runelite.client.plugins.microbot.kspf2pgatheringprofit;
 
 import net.runelite.api.Skill;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 /**
@@ -11,24 +10,24 @@ import java.util.List;
  */
 public enum ProcessingProfitMethod
 {
-    CHOCOLATE_DUST(Skill.COOKING, 1, "Chocolate dust", 1975, 1973, 1, 0, 0, "Knife", 946, 1800, false),
-    PASTRY_DOUGH(Skill.COOKING, 1, "Pastry dough", 1953, 1933, 1, 1937, 1, null, 0, 1200, false),
-    PIE_SHELL(Skill.COOKING, 1, "Pie shell", 2315, 2313, 1, 1953, 1, null, 0, 1450, false),
-    UNCOOKED_BERRY_PIE(Skill.COOKING, 10, "Uncooked berry pie", 2321, 2315, 1, 1951, 1, null, 0, 1400, false),
-    CHOCOLATE_CAKE(Skill.COOKING, 50, "Chocolate cake", 1897, 1891, 1, 1973, 1, null, 0, 1800, false),
-    SOFT_CLAY(Skill.CRAFTING, 1, "Soft clay", 1761, 434, 1, 1937, 1, null, 0, 1300, false),
-    CUT_SAPPHIRE(Skill.CRAFTING, 20, "Sapphire", 1607, 1623, 1, 0, 0, "Chisel", 1755, 2000, false),
-    CUT_EMERALD(Skill.CRAFTING, 27, "Emerald", 1605, 1621, 1, 0, 0, "Chisel", 1755, 2000, false),
-    CUT_RUBY(Skill.CRAFTING, 34, "Ruby", 1603, 1619, 1, 0, 0, "Chisel", 1755, 2000, false),
-    CUT_DIAMOND(Skill.CRAFTING, 43, "Diamond", 1601, 1617, 1, 0, 0, "Chisel", 1755, 2000, false),
-    BRONZE_BAR(Skill.SMITHING, 1, "Bronze bar", 2349, 436, 1, 438, 1, null, 0, 900, true),
-    IRON_BAR(Skill.SMITHING, 15, "Iron bar", 2351, 440, 1, 0, 0, null, 0, 850, true),
-    SILVER_BAR(Skill.SMITHING, 20, "Silver bar", 2355, 442, 1, 0, 0, null, 0, 900, true),
-    STEEL_BAR(Skill.SMITHING, 30, "Steel bar", 2353, 440, 1, 453, 2, null, 0, 850, true),
-    GOLD_BAR(Skill.SMITHING, 40, "Gold bar", 2357, 444, 1, 0, 0, null, 0, 900, true),
-    MITHRIL_BAR(Skill.SMITHING, 50, "Mithril bar", 2359, 447, 1, 453, 4, null, 0, 650, true),
-    ADAMANTITE_BAR(Skill.SMITHING, 70, "Adamantite bar", 2361, 449, 1, 453, 6, null, 0, 550, true),
-    RUNITE_BAR(Skill.SMITHING, 85, "Runite bar", 2363, 451, 1, 453, 8, null, 0, 450, true);
+    CHOCOLATE_DUST(Skill.COOKING, 1, "Chocolate dust", 1975, 1973, 1, 0, 0, "Knife", 946, 1800, false, 0, 1.0),
+    PASTRY_DOUGH(Skill.COOKING, 1, "Pastry dough", 1953, 1933, 1, 1937, 1, null, 0, 1200, false, 0, 1.0),
+    PIE_SHELL(Skill.COOKING, 1, "Pie shell", 2315, 2313, 1, 1953, 1, null, 0, 1450, false, 0, 1.0),
+    UNCOOKED_BERRY_PIE(Skill.COOKING, 10, "Uncooked berry pie", 2321, 2315, 1, 1951, 1, null, 0, 1400, false, 0, 1.0),
+    CHOCOLATE_CAKE(Skill.COOKING, 50, "Chocolate cake", 1897, 1891, 1, 1973, 1, null, 0, 1800, false, 30, 1.0),
+    SOFT_CLAY(Skill.CRAFTING, 1, "Soft clay", 1761, 434, 1, 1937, 1, null, 0, 1300, false, 0, 1.0),
+    CUT_SAPPHIRE(Skill.CRAFTING, 20, "Sapphire", 1607, 1623, 1, 0, 0, "Chisel", 1755, 2000, false, 50, 1.0),
+    CUT_EMERALD(Skill.CRAFTING, 27, "Emerald", 1605, 1621, 1, 0, 0, "Chisel", 1755, 2000, false, 67.5, 1.0),
+    CUT_RUBY(Skill.CRAFTING, 34, "Ruby", 1603, 1619, 1, 0, 0, "Chisel", 1755, 2000, false, 85, 1.0),
+    CUT_DIAMOND(Skill.CRAFTING, 43, "Diamond", 1601, 1617, 1, 0, 0, "Chisel", 1755, 2000, false, 107.5, 1.0),
+    BRONZE_BAR(Skill.SMITHING, 1, "Bronze bar", 2349, 436, 1, 438, 1, null, 0, 900, true, 6.2, 1.0),
+    IRON_BAR(Skill.SMITHING, 15, "Iron bar", 2351, 440, 1, 0, 0, null, 0, 850, true, 12.5, 0.5),
+    SILVER_BAR(Skill.SMITHING, 20, "Silver bar", 2355, 442, 1, 0, 0, null, 0, 900, true, 13.7, 1.0),
+    STEEL_BAR(Skill.SMITHING, 30, "Steel bar", 2353, 440, 1, 453, 2, null, 0, 850, true, 17.5, 1.0),
+    GOLD_BAR(Skill.SMITHING, 40, "Gold bar", 2357, 444, 1, 0, 0, null, 0, 900, true, 22.5, 1.0),
+    MITHRIL_BAR(Skill.SMITHING, 50, "Mithril bar", 2359, 447, 1, 453, 4, null, 0, 650, true, 30, 1.0),
+    ADAMANTITE_BAR(Skill.SMITHING, 70, "Adamantite bar", 2361, 449, 1, 453, 6, null, 0, 550, true, 37.5, 1.0),
+    RUNITE_BAR(Skill.SMITHING, 85, "Runite bar", 2363, 451, 1, 453, 8, null, 0, 450, true, 50, 1.0);
 
     public final Skill skill;
     public final int level;
@@ -61,10 +60,11 @@ public enum ProcessingProfitMethod
     public final List<Ingredient> ingredients;
     public final int outputQuantity;
     public final List<Integer> reusableTools;
+    final ProductionRecipe recipe;
 
     ProcessingProfitMethod(Skill skill, int level, String outputName, int outputId,
                            int firstId, int firstAmount, int secondId, int secondAmount,
-                           String toolName, int toolId, int unitsHour, boolean furnace)
+                           String toolName, int toolId, int unitsHour, boolean furnace, double xp, double successProbability)
     {
         this.skill = skill;
         this.level = level;
@@ -83,8 +83,12 @@ public enum ProcessingProfitMethod
         List<Ingredient> inputs = new ArrayList<>();
         if (firstId > 0 && firstAmount > 0) inputs.add(new Ingredient(firstId, firstAmount, false));
         if (secondId > 0 && secondAmount > 0) inputs.add(new Ingredient(secondId, secondAmount, false));
-        this.ingredients = Collections.unmodifiableList(inputs);
-        this.outputQuantity = 1;
-        this.reusableTools = toolId > 0 ? Collections.singletonList(toolId) : Collections.emptyList();
+        this.recipe = new ProductionRecipe(skill, level, productionType, outputId, 1, inputs,
+                toolId > 0 ? List.of(toolId) : List.of(), List.of(), xp, unitsHour, successProbability,
+                furnace ? ProductionRecipe.Station.FURNACE : ProductionRecipe.Station.NONE,
+                furnace ? ProductionRecipe.Interface.FURNACE_SMELTING : ProductionRecipe.Interface.MAKE_QUANTITY, 0);
+        this.ingredients = recipe.ingredients();
+        this.outputQuantity = recipe.outputQuantity();
+        this.reusableTools = recipe.reusableTools();
     }
 }

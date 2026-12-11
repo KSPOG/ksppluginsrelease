@@ -88,15 +88,8 @@ final class KspF2pProcessingController
     int projectedProfitPerHour(ProcessingProfitMethod recipe)
     {
         if (recipe == null) return 0;
-        long outputPrice = unitPrice(recipe.outputId);
-        long ingredients = (long) recipe.firstAmount * inputPrice(recipe.firstId)
-                + (long) recipe.secondAmount * inputPrice(recipe.secondId);
-        if (outputPrice <= 0 || ingredients <= 0) return 0;
-        // The F2P iron furnace success rate is 50% without a special effect.
-        long netUnit = (recipe == ProcessingProfitMethod.IRON_BAR ? outputPrice / 2 : outputPrice)
-                - ingredients - outputPrice / 50;
-        long hourly = netUnit * recipe.unitsHour;
-        return (int) Math.min(Integer.MAX_VALUE, Math.max(0, hourly));
+        return Math.max(0, recipe.recipe.estimatedProfitPerHour(this::inputPrice,
+                unitPrice(recipe.outputId)).orElse(0));
     }
 
     private int unitPrice(int id)
@@ -131,18 +124,12 @@ final class KspF2pProcessingController
     boolean hasInventoryInputs(ProcessingProfitMethod recipe)
     {
         if (recipe == null) return false;
-        return Rs2Inventory.itemQuantity(recipe.firstId) >= recipe.firstAmount
-                && (recipe.secondId == 0
-                    || Rs2Inventory.itemQuantity(recipe.secondId) >= recipe.secondAmount)
-                && (recipe.toolId == 0 || Rs2Inventory.hasItem(recipe.toolId));
+        return recipe.recipe.hasRequirements(Rs2Inventory::itemQuantity);
     }
 
     boolean hasStock(ProcessingProfitMethod recipe)
     {
-        if (recipe == null) return false;
-        return available(recipe.firstId) >= recipe.firstAmount
-                && (recipe.secondId == 0 || available(recipe.secondId) >= recipe.secondAmount)
-                && (recipe.toolId == 0 || available(recipe.toolId) > 0);
+        return recipe != null && recipe.recipe.hasRequirements(this::available);
     }
 
     private int available(int itemId)
@@ -390,22 +377,27 @@ final class KspF2pProcessingController
                 return;
             }
             int secondHeld = recipe.secondId == 0 ? 0 : Rs2Inventory.itemQuantity(recipe.secondId);
-            int slots = Rs2Inventory.emptySlotCount();
-            int units = Math.min(available(recipe.firstId) / recipe.firstAmount,
-                    (slots + remaining + secondHeld) / (recipe.firstAmount + recipe.secondAmount));
-            if (recipe.secondId > 0)
-                units = Math.min(units, available(recipe.secondId) / recipe.secondAmount);
-            int firstMissing = units * recipe.firstAmount - remaining;
-            int secondMissing = units * recipe.secondAmount - secondHeld;
-            if (firstMissing < 0 || secondMissing < 0)
+            int units = ProductionBatchCalculator.units(recipe.recipe, this::available,
+                    Rs2Inventory::itemQuantity, Rs2Inventory.emptySlotCount(), 28);
+            if (units == 0)
             {
+                int excessId = remaining > recipe.firstAmount ? recipe.firstId
+                        : secondHeld > recipe.secondAmount ? recipe.secondId : 0;
+                if (excessId == 0)
+                {
+                    status = "Not enough inventory space for " + recipe.outputName;
+                    nextActionAt = now + 5_000L;
+                    return;
+                }
                 status = "Rebalancing leftover recipe ingredients";
-                trackBankAction(firstMissing < 0 ? recipe.firstId : recipe.secondId);
+                trackBankAction(excessId);
                 if (recipe.toolId > 0) Rs2Bank.depositAllExcept(recipe.toolId);
                 else Rs2Bank.depositAll();
                 nextActionAt = now + ACTION_GAP_MS;
                 return;
             }
+            int firstMissing = units * recipe.firstAmount - remaining;
+            int secondMissing = units * recipe.secondAmount - secondHeld;
             if (firstMissing > 0)
             {
                 status = "Withdrawing input for " + recipe.outputName;

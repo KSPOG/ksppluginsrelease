@@ -400,8 +400,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         if (processing != null)
         {
             int processingGp = processingController.projectedProfitPerHour(processing);
-            int estimatedXp = processing.skill == Skill.COOKING ? 3_000
-                    : processing.skill == Skill.CRAFTING ? 11_000 : 9_000;
+            int estimatedXp = processing.recipe.estimatedXpPerHour();
             double rating = score(processingGp, estimatedXp);
             if (rating > best)
             {
