@@ -86,7 +86,8 @@ final class KspF2pProfitGe
     private Trade relistAfterCollection;
     private boolean collectionManualCancel;
     private volatile String status = "GE idle";
-    private volatile long spent, received, queuedSaleValue;
+    private final GePurchaseAccounting purchaseAccounting = new GePurchaseAccounting();
+    private volatile long received, queuedSaleValue;
 
     void start()
     {
@@ -99,7 +100,8 @@ final class KspF2pProfitGe
         recipeExpectedStock.clear();
         recipeFunding = 0L;
         recipeTrip = false;
-        nextActionAt = spent = received = queuedSaleValue = 0L;
+        purchaseAccounting.reset();
+        nextActionAt = received = queuedSaleValue = 0L;
         hold = forceSale = false;
         geBankTransitionAt = 0L;
         blockedInputRetryAt = 0L;
@@ -125,6 +127,7 @@ final class KspF2pProfitGe
 
     void reset()
     {
+        purchaseAccounting.clearUnconfirmed();
         sales.clear();
         market.clear();
         pending = preparing = null;
@@ -161,7 +164,7 @@ final class KspF2pProfitGe
     boolean isBusy() { return pending != null || preparing != null || collectionPendingAt > 0L || recipeTrip || hold; }
     boolean isPurchasing() { return pending != null && pending.action == GrandExchangeAction.BUY
             || preparing != null && preparing.action == GrandExchangeAction.BUY; }
-    long spent() { return spent; }
+    long spent() { return purchaseAccounting.confirmed(); }
     long received() { return received; }
     long queuedSaleValue() { return queuedSaleValue; }
 
@@ -444,14 +447,20 @@ final class KspF2pProfitGe
                     return true;
                 }
                 received += Math.max(0L, availableCoins() - collectionCoinsBefore - collectionBankCoinsBefore);
+                confirmSaleStock(collectionPendingItemId, collectionQuantity);
                 collectionRefreshCoins = false;
                 collectionCoinsBefore = collectionExpectedCoins = collectionBankCoinsBefore = 0L;
                 blockedCapitalRetryAt = 0L;
             }
-            if (recipeTrip && collectionWasBuy)
+            if (collectionWasBuy)
             {
-                recipeExpectedStock.merge(collectionPendingItemId,
-                        (long) collectionQuantity, Long::sum);
+                long cost = purchaseAccounting.acknowledgeCollection(recipeTrip);
+                if (recipeTrip)
+                {
+                    recipeFunding -= cost;
+                    recipeExpectedStock.merge(collectionPendingItemId,
+                            (long) collectionQuantity, Long::sum);
+                }
             }
             collectionPendingAt = 0L;
             collectionPendingItemId = 0;
@@ -498,6 +507,7 @@ final class KspF2pProfitGe
                     return true;
                 }
             }
+            purchaseAccounting.confirmRecipeStock();
             LOG.info("KSP F2P GE recipe restock verified | recipe={} units={}", restockRecipe, restockUnits);
             recipeTrip = false;
             recipeExpectedStock.clear();
@@ -1249,26 +1259,8 @@ final class KspF2pProfitGe
             // Confirm observable net coin growth; do not assume gross proceeds.
             collectionExpectedCoins = filled > 0 ? 1L : 0L;
         }
-        if (trade.action == GrandExchangeAction.BUY)
-        {
-            spent += Math.max(0, offer.spent); // live GE fill amount
-            if (recipeTrip) recipeFunding -= Math.max(0L, offer.spent);
-        }
-        else
-        {
-            // Record actual observed coin growth after collection is acknowledged.
-            Sale sale = sales.peekFirst();
-            if (sale != null && sale.itemId == trade.itemId)
-            {
-                sale.quantity = Math.max(0, sale.quantity - filled);
-                if (sale.quantity == 0) sales.removeFirst();
-                if (sales.isEmpty())
-                {
-                    firstSaleQueuedAt = 0L;
-                    forceSale = false;
-                }
-            }
-        }
+        if (trade.action == GrandExchangeAction.BUY && filled > 0)
+            purchaseAccounting.stage(Math.max(0L, offer.spent));
 
         relistAfterCollection = null;
         collectionManualCancel = cancelled && trade.cancelRequestedAt == 0L;
@@ -1296,6 +1288,19 @@ final class KspF2pProfitGe
         collectionPendingAt = System.currentTimeMillis();
         nextActionAt = now + INTERACT_DELAY_MS;
         return true;
+    }
+
+    private void confirmSaleStock(int itemId, int filled)
+    {
+        Sale sale = sales.peekFirst();
+        if (sale == null || sale.itemId != itemId) return;
+        sale.quantity = Math.max(0, sale.quantity - filled);
+        if (sale.quantity == 0) sales.removeFirst();
+        if (sales.isEmpty())
+        {
+            firstSaleQueuedAt = 0L;
+            forceSale = false;
+        }
     }
 
     private static final class Sale
