@@ -30,7 +30,7 @@ final class ProductionBatchCalculator
         inputs.addAll(recipe.consumables());
         int upper = maxUnits;
         for (Ingredient item : inputs)
-            upper = Math.min(upper, Math.max(0, available.applyAsInt(item.itemId)) / item.quantity);
+            upper = Math.min(upper, (int) Math.min(Integer.MAX_VALUE, item.supportedAttempts(available.applyAsInt(item.itemId))));
 
         int lower = 0;
         while (lower < upper)
@@ -40,7 +40,7 @@ final class ProductionBatchCalculator
             for (Ingredient item : inputs)
             {
                 int heldCount = Math.max(0, held.applyAsInt(item.itemId));
-                long missing = Math.max(0L, (long) middle * item.quantity - heldCount);
+                long missing = Math.max(0L, item.requiredFor(middle) - heldCount);
                 requiredSlots += item.stackable ? (missing > 0 && heldCount == 0 ? 1 : 0) : missing;
                 if (requiredSlots > emptySlots) break;
             }

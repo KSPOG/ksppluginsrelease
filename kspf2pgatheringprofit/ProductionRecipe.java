@@ -73,7 +73,7 @@ record ProductionRecipe(Skill skill, int level, ProductionType type, int outputI
         for (List<Ingredient> inputs : List.of(ingredients, consumables))
         {
             for (Ingredient item : inputs)
-                requirements.put(item.itemId, (long) attempts * item.quantity);
+                requirements.put(item.itemId, item.requiredFor(attempts));
         }
         return Collections.unmodifiableMap(requirements);
     }
@@ -100,7 +100,7 @@ record ProductionRecipe(Skill skill, int level, ProductionType type, int outputI
         for (List<Ingredient> inputs : List.of(ingredients, consumables))
         {
             for (Ingredient item : inputs)
-                units = Math.min(units, Math.max(0L, owned.applyAsLong(item.itemId)) / item.quantity);
+                units = Math.min(units, item.supportedAttempts(owned.applyAsLong(item.itemId)));
         }
         return (int) units;
     }
@@ -116,7 +116,7 @@ record ProductionRecipe(Skill skill, int level, ProductionType type, int outputI
             {
                 int price = buyPrice.applyAsInt(item.itemId);
                 if (price <= 0) return java.util.OptionalInt.empty();
-                inputCost += (long) price * item.quantity;
+                inputCost += (double) price * item.quantity / item.attemptsPerUse;
             }
         }
         double netOutputPerAttempt = ((long) outputPrice - outputPrice / 50)

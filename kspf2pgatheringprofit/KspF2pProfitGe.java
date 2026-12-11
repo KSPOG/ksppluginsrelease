@@ -416,12 +416,11 @@ final class KspF2pProfitGe
     private void reconcileProcessingOutputs(ProcessingProfitMethod active, KspF2pGatheringProfitConfig config)
     {
         if (!Rs2Bank.isOpen() || Rs2Bank.getBankLiveEpoch() <= 0) return;
+        var protectedInputs = active == null ? java.util.Set.<Integer>of()
+                : active.recipe.requirementsFor(1).keySet();
         for (ProcessingProfitMethod method : ProcessingProfitMethod.values())
         {
-            // Retain intermediates needed by the active recipe; never sell them
-            // merely because they are another recipe's output.
-            if (active != null && (method.outputId == active.firstId
-                    || method.outputId == active.secondId || method.outputId == active.toolId))
+            if (protectedInputs.contains(method.outputId))
                 continue;
             long owned = (long) bankCount(method.outputId)
                     + Rs2Inventory.itemQuantity(method.outputName, true);

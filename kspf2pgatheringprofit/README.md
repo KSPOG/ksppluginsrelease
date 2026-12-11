@@ -509,3 +509,12 @@ matching reusable mould and gold bars, plus cut gems where applicable. These
 recipes use Al Kharid's gold crafting interface. Stringing remains a separate
 production method that uses a ball of wool. The 550 attempts/hour jewellery
 rate is a planning estimate before measured travel and banking delays.
+
+### F2P leather crafting
+
+Crafting targets include leather gloves, boots, cowls, vambraces, bodies,
+chaps, and hardleather bodies. Batch planning reserves a slot for a needle and
+one for stacked thread. Estimates price thread at one spool per five items.
+Funding and withdrawal calculations allow for the first spool to have only
+one stitch left. Leather and hard leather are purchased or taken from bank
+stock. Tanning is outside this production path.
