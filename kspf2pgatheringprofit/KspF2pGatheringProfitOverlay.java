@@ -157,8 +157,8 @@ public class KspF2pGatheringProfitOverlay extends OverlayPanel
             line("Loot value", gp(script.getCombatLootGp()));
         if (script.getGeSpent() > 0 || script.getGeReceived() > 0)
         {
-            line("GE spent (estimate)", gp(script.getGeSpent()));
-            line("GE sales (estimate)", gp(script.getGeReceived()));
+            line("GE buys confirmed", gp(script.getGeSpent()));
+            line("GE proceeds observed", gp(script.getGeReceived()));
         }
 
         section("SESSION");
