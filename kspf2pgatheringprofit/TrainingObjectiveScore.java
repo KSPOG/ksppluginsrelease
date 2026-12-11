@@ -20,11 +20,19 @@ final class TrainingObjectiveScore
             case MAX_XP: return xp;
             case GP_PRIORITY: return gp * 0.75 + xp * 0.25;
             case XP_PRIORITY: return gp * 0.25 + xp * 0.75;
-            default:
+            case COMBINED: return (gp + xp) / 2;
+            case BALANCED:
+            case CUSTOM:
                 double profitWeight = Math.max(0, gpWeight);
                 double experienceWeight = Math.max(0, xpWeight);
                 double total = profitWeight + experienceWeight;
                 return total == 0 ? (gp + xp) / 2 : (gp * profitWeight + xp * experienceWeight) / total;
+            default: throw new IllegalArgumentException("Unrecognized training objective " + objective);
         }
+    }
+    static boolean prioritizesExperience(Objective objective, int gpWeight, int xpWeight)
+    {
+        return objective == Objective.MAX_XP || objective == Objective.XP_PRIORITY
+                || (objective == Objective.CUSTOM && Math.max(0, xpWeight) > Math.max(0, gpWeight));
     }
 }

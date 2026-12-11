@@ -541,3 +541,11 @@ no-burn level for a normal range, with the fire threshold used where the stove
 does not reduce burns. The recipe's underlying game unlock remains separate.
 Lower-level cooking with burns is outside these estimates. Banking uses
 Edgeville, and the 1,000 attempts/hour figure is a planning estimate.
+
+### Training objectives
+
+Combined weights normalized GP/hour and XP/hour equally. Custom uses the GP
+and XP weight settings. Existing Balanced selections retain their saved
+weights. Profit only, Experience only, and the two priority presets also
+remain available. Combat uses the same scoring engine as gathering and
+processing, with the existing estimated XP model and supply restrictions.

@@ -276,6 +276,7 @@ final class KspF2pCombatController
         }
 
         CombatProfitMethod best = null;
+        double bestScore = Double.NEGATIVE_INFINITY;
         for (CombatProfitMethod candidate : CombatProfitMethod.values())
         {
             if (combat < candidate.recommendedCombat) continue;
@@ -284,7 +285,14 @@ final class KspF2pCombatController
             if (!candidate.simpleSurfaceLocation && !npcNearby(candidate)) continue;
             if (!config.combatAllowDangerousAuto() && dangerousAutoTarget(candidate)) continue;
             if (!suppliesForAuto(candidate)) continue;
-            if (best == null || priority(candidate) > priority(best)) best = candidate;
+            double score = TrainingObjectiveScore.score(config.objective(),
+                    projectedProfitPerHour(candidate), estimatedXpPerHour(candidate),
+                    config.gpWeight(), config.xpWeight());
+            if (score > bestScore)
+            {
+                best = candidate;
+                bestScore = score;
+            }
         }
         return best;
     }
@@ -346,10 +354,10 @@ final class KspF2pCombatController
         }
     }
 
-    private int priority(CombatProfitMethod candidate)
+    int estimatedXpPerHour(CombatProfitMethod candidate)
     {
-        // Used to rank candidates, NOT shown as a realistic GP/hour estimate.
-        return candidate.guideGpHour / 1000 + candidate.recommendedCombat / 5;
+        // Keep the existing cross-skill combat heuristic until measured rates are available.
+        return candidate == null ? 0 : Math.max(2_000, candidate.recommendedCombat * 250);
     }
 
     private boolean npcNearby(CombatProfitMethod candidate)
