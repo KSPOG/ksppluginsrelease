@@ -33,6 +33,7 @@ final class KspF2pProcessingController
     private int unsoldProduced;
     private long productionClickAt, lastConfirmedProductionAt;
     private boolean productionStarted, awaitingProductionWidget, jewelleryMakeAll;
+    private boolean awaitingAnvilQuantity;
     private boolean productionBlocked, bankActionBlocked;
     private long bankActionAt;
     private int bankActionItemId, bankActionQuantityBefore, bankActionFailures;
@@ -52,7 +53,7 @@ final class KspF2pProcessingController
         this.ge = ge;
         unsoldProduced = 0;
         productionClickAt = lastConfirmedProductionAt = 0L;
-        productionStarted = awaitingProductionWidget = jewelleryMakeAll = false;
+        productionStarted = awaitingProductionWidget = jewelleryMakeAll = awaitingAnvilQuantity = false;
         productionBlocked = bankActionBlocked = false;
         bankActionAt = 0L;
         bankActionItemId = bankActionQuantityBefore = bankActionFailures = 0;
@@ -178,7 +179,7 @@ final class KspF2pProcessingController
         lastInputCount = next == null ? 0 : Rs2Inventory.itemQuantity(next.firstId);
         unsoldProduced = 0;
         productionClickAt = lastConfirmedProductionAt = 0L;
-        productionStarted = awaitingProductionWidget = jewelleryMakeAll = false;
+        productionStarted = awaitingProductionWidget = jewelleryMakeAll = awaitingAnvilQuantity = false;
         productionBlocked = bankActionBlocked = false;
         if (next == null)
         {
@@ -419,10 +420,18 @@ final class KspF2pProcessingController
         // A furnace/combine click only opens the production widget. Acknowledge
         // that transition once, then select Make-All a single time.
         boolean jewellery = recipe.recipe.interaction() == ProductionRecipe.Interface.GOLD_JEWELLERY;
-        boolean stationRequired = recipe.recipe.station() == ProductionRecipe.Station.FURNACE;
-        boolean stationWidgetOpen = stationRequired && (jewellery ? GoldJewelleryProduction.isOpen()
+        boolean anvil = recipe.recipe.station() == ProductionRecipe.Station.ANVIL;
+        boolean stationRequired = recipe.recipe.station() != ProductionRecipe.Station.NONE;
+        boolean stationWidgetOpen = stationRequired && (anvil ? AnvilProduction.isOpen()
+                : jewellery ? GoldJewelleryProduction.isOpen()
                 : Rs2Widget.isSmithingWidgetOpen() || Rs2Widget.isProductionWidgetOpen());
-        if (!stationWidgetOpen) jewelleryMakeAll = false;
+        if (!stationWidgetOpen) jewelleryMakeAll = awaitingAnvilQuantity = false;
+        if (awaitingAnvilQuantity && anvil && stationWidgetOpen
+                && !AnvilProduction.needsQuantityChange(remaining / recipe.firstAmount))
+        {
+            awaitingAnvilQuantity = false;
+            productionClickAt = 0L;
+        }
         if (awaitingProductionWidget && stationWidgetOpen)
         {
             awaitingProductionWidget = false;
@@ -482,22 +491,41 @@ final class KspF2pProcessingController
         {
             WorldPoint current = Rs2Player.getWorldLocation();
             if (current == null) return;
-            Rs2TileObjectModel furnace = Microbot.getRs2TileObjectCache().query()
-                    .withName("Furnace")
-                    .within(F2P_FURNACE, 8)
+            WorldPoint approach = anvil ? AnvilProduction.APPROACH : F2P_FURNACE;
+            String stationName = anvil ? "Anvil" : "Furnace";
+            Rs2TileObjectModel station = Microbot.getRs2TileObjectCache().query()
+                    .withName(stationName)
+                    .within(approach, anvil ? 5 : 8)
                     .where(object -> object.isReachable() && object.getLocalLocation() != null
                             && Rs2Camera.isTileOnScreen(object.getLocalLocation()))
                     .nearestOnClientThread();
-            if (furnace != null && Rs2Walker.getCurrentTarget() != null)
+            if (station != null && Rs2Walker.getCurrentTarget() != null)
                 Rs2Walker.setTarget(null);
-            if (furnace == null && !stationWidgetOpen)
+            if (station == null && !stationWidgetOpen)
             {
-                status = "Walking to Al Kharid furnace";
+                status = anvil ? "Walking to Varrock West anvil" : "Walking to Al Kharid furnace";
                 if (!Rs2Player.isMoving() && Rs2Walker.getCurrentTarget() == null)
-                    Rs2Walker.walkTo(F2P_FURNACE, 1);
+                    Rs2Walker.walkTo(approach, 1);
                 return;
             }
-            if (stationWidgetOpen && jewellery)
+            if (stationWidgetOpen && anvil)
+            {
+                status = "Smithing " + recipe.outputName;
+                int products = remaining / recipe.firstAmount;
+                if (AnvilProduction.needsQuantityChange(products))
+                {
+                    awaitingAnvilQuantity = AnvilProduction.selectAll();
+                    productionClickAt = now;
+                    if (!awaitingAnvilQuantity) status = "Anvil Make All control unavailable";
+                }
+                else
+                {
+                    if (!AnvilProduction.selectProduct(recipe.anvilProductChild))
+                        status = "Anvil product unavailable: " + recipe.outputName;
+                    productionClickAt = now;
+                }
+            }
+            else if (stationWidgetOpen && jewellery)
             {
                 status = "Selecting " + recipe.outputName;
                 if (!jewelleryMakeAll)
@@ -526,20 +554,20 @@ final class KspF2pProcessingController
             }
             else
             {
-                status = "Opening furnace";
-                if (furnace != null && furnace.isReachable() && furnace.getLocalLocation() != null
-                        && Rs2Camera.isTileOnScreen(furnace.getLocalLocation()))
+                status = "Opening " + stationName;
+                if (station != null && station.isReachable() && station.getLocalLocation() != null
+                        && Rs2Camera.isTileOnScreen(station.getLocalLocation()))
                 {
                     boolean dispatched = jewellery
-                            ? Rs2Inventory.useUnNotedItemOnObject("Gold bar", furnace)
-                            : furnace.click("Smelt");
+                            ? Rs2Inventory.useUnNotedItemOnObject("Gold bar", station)
+                            : station.click(anvil ? "Smith" : "Smelt");
                     if (dispatched)
                     {
                         productionClickAt = now;
                         awaitingProductionWidget = true;
                     }
                 }
-                else status = "Waiting for reachable Al Kharid furnace";
+                else status = "Waiting for reachable " + stationName;
             }
         }
         if (lastProgressAt == 0L) lastProgressAt = now;

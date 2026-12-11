@@ -518,3 +518,10 @@ one for stacked thread. Estimates price thread at one spool per five items.
 Funding and withdrawal calculations allow for the first spool to have only
 one stitch left. Leather and hard leather are purchased or taken from bank
 stock. Tanning is outside this production path.
+
+### F2P anvil smithing
+
+The Smithing processing targets include ten bronze, iron, and steel products
+from the Varrock West anvil. The plugin budgets a hammer and the required
+number of bars per product. The 450 attempts/hour rate is a planning estimate.
+Bar smelting continues to use the furnace path.

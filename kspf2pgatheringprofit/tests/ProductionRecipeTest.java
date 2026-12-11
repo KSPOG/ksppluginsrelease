@@ -21,7 +21,7 @@ public final class ProductionRecipeTest
             if (method.secondId > 0)
                 check(recipe.ingredients().get(1).quantity == method.secondAmount);
         }
-        check(ProcessingProfitMethod.values().length == 50);
+        check(ProcessingProfitMethod.values().length == 60);
         int jewelleryCount = 0;
         for (ProcessingProfitMethod method : ProcessingProfitMethod.values())
         {
@@ -38,6 +38,12 @@ public final class ProductionRecipeTest
         check(gloves.ownedUnits(id -> id == 1734 ? 2 : 100) == 6);
         check(ProductionBatchCalculator.units(gloves, id -> 100, id -> 0, 28, 28, 0) == 26);
         check(gloves.estimatedProfitPerHour(id -> id == 1734 ? 10 : 5, 10).orElseThrow() == 4200);
+        ProcessingProfitMethod platebody = ProcessingProfitMethod.SMITH_STEEL_PLATEBODY;
+        check(platebody.recipe.station() == ProductionRecipe.Station.ANVIL);
+        check(platebody.recipe.interaction() == ProductionRecipe.Interface.ANVIL_SMITHING);
+        check(platebody.recipe.requirementsFor(5).equals(Map.of(2347, 1L, 2353, 25L)));
+        check(platebody.recipe.xpPerSuccess() == 187.5 && platebody.outputId == 1119);
+        check(ProductionBatchCalculator.units(platebody.recipe, id -> 100, id -> 0, 28, 28, 0) == 5);
         check(jewelleryCount == 15);
         ProductionRecipe goldRing = ProcessingProfitMethod.CRAFT_GOLD_RING.recipe;
         check(goldRing.outputId() == 1635 && goldRing.reusableTools().equals(List.of(1592)));
@@ -100,7 +106,7 @@ public final class ProductionRecipeTest
         {
             check(expected.getMessage().contains("duplicate"));
         }
-        System.out.println("Production recipe and batch tests passed (50 recipes, including 18 legacy definitions).");
+        System.out.println("Production recipe and batch tests passed (60 recipes, including 18 legacy definitions).");
     }
 
     private static ProductionRecipe create(List<Ingredient> inputs)
