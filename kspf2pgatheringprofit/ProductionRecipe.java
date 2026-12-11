@@ -1,9 +1,13 @@
 package net.runelite.client.plugins.microbot.kspf2pgatheringprofit;
 
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.IntToLongFunction;
 import java.util.function.IntUnaryOperator;
 import net.runelite.api.Skill;
 import net.runelite.client.plugins.microbot.kspf2pgatheringprofit.ProcessingProfitMethod.Ingredient;
@@ -59,6 +63,46 @@ record ProductionRecipe(Skill skill, int level, ProductionType type, int outputI
         return ingredients.stream().allMatch(item -> quantity.applyAsInt(item.itemId) >= item.quantity)
                 && consumables.stream().allMatch(item -> quantity.applyAsInt(item.itemId) >= item.quantity)
                 && reusableTools.stream().allMatch(id -> quantity.applyAsInt(id) > 0);
+    }
+
+    Map<Integer, Long> requirementsFor(int attempts)
+    {
+        if (attempts <= 0) throw new IllegalArgumentException("Expected a positive batch size");
+        Map<Integer, Long> requirements = new LinkedHashMap<>();
+        for (int id : reusableTools) requirements.put(id, 1L);
+        for (List<Ingredient> inputs : List.of(ingredients, consumables))
+        {
+            for (Ingredient item : inputs)
+                requirements.put(item.itemId, (long) attempts * item.quantity);
+        }
+        return Collections.unmodifiableMap(requirements);
+    }
+
+    long acquisitionCost(int attempts, IntToLongFunction owned, IntUnaryOperator buyPrice)
+    {
+        long cost = (long) attempts * feePerAttempt;
+        for (Map.Entry<Integer, Long> item : requirementsFor(attempts).entrySet())
+        {
+            long missing = Math.max(0L, item.getValue() - Math.max(0L, owned.applyAsLong(item.getKey())));
+            if (missing == 0) continue;
+            int price = buyPrice.applyAsInt(item.getKey());
+            if (price <= 0 || missing > (Long.MAX_VALUE - cost) / price) return Long.MAX_VALUE;
+            cost += missing * price;
+        }
+        return cost;
+    }
+
+    int ownedUnits(IntToLongFunction owned)
+    {
+        for (int id : reusableTools)
+            if (owned.applyAsLong(id) <= 0) return 0;
+        long units = Integer.MAX_VALUE;
+        for (List<Ingredient> inputs : List.of(ingredients, consumables))
+        {
+            for (Ingredient item : inputs)
+                units = Math.min(units, Math.max(0L, owned.applyAsLong(item.itemId)) / item.quantity);
+        }
+        return (int) units;
     }
 
     /** Empty when an input or output quote is unavailable. Returns signed estimates. */

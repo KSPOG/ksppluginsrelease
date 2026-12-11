@@ -352,34 +352,19 @@ final class KspF2pProfitGe
         return Math.max(config.geCoinReserve(), total * Math.max(0, Math.min(100, config.geCoinReservePercent())) / 100L);
     }
 
+    private long ownedQuantity(int id)
+    {
+        return (long) Rs2Inventory.itemQuantity(id) + bankCount(id);
+    }
+
     private long recipeCost(ProcessingProfitMethod recipe, int batches)
     {
-        int[] ids = {recipe.toolId, recipe.firstId, recipe.secondId};
-        int[] required = {1, batches * recipe.firstAmount, batches * recipe.secondAmount};
-        long cost = 0L;
-        for (int i = 0; i < ids.length; i++)
-        {
-            if (ids[i] <= 0) continue;
-            long missing = Math.max(0L, (long) required[i] - Rs2Inventory.itemQuantity(ids[i]) - bankCount(ids[i]));
-            if (missing == 0) continue;
-            int price = quote(ids[i], true);
-            if (price <= 0) return Long.MAX_VALUE;
-            long ingredientCost = missing * price;
-            if (Long.MAX_VALUE - cost < ingredientCost) return Long.MAX_VALUE;
-            cost += ingredientCost;
-        }
-        return cost;
+        return recipe.recipe.acquisitionCost(batches, this::ownedQuantity, id -> quote(id, true));
     }
 
     private int ownedUnits(ProcessingProfitMethod recipe)
     {
-        if (recipe == null) return 0;
-        long first = ((long) Rs2Inventory.itemQuantity(recipe.firstId) + bankCount(recipe.firstId)) / recipe.firstAmount;
-        long second = recipe.secondId <= 0 ? Integer.MAX_VALUE
-                : ((long) Rs2Inventory.itemQuantity(recipe.secondId) + bankCount(recipe.secondId)) / recipe.secondAmount;
-        long tools = recipe.toolId <= 0 || (long) Rs2Inventory.itemQuantity(recipe.toolId) + bankCount(recipe.toolId) > 0
-                ? Integer.MAX_VALUE : 0;
-        return (int) Math.min(Integer.MAX_VALUE, Math.min(first, Math.min(second, tools)));
+        return recipe == null ? 0 : recipe.recipe.ownedUnits(this::ownedQuantity);
     }
 
     private int minimumPurchaseUnits(KspF2pGatheringProfitConfig config)
@@ -683,17 +668,22 @@ final class KspF2pProfitGe
                 recipe.name(), spendingBudget(config), recipeCost(recipe, minimum), affordable, minimum);
 
         int batch = restockUnits;
-        int[] ids = {recipe.toolId, recipe.firstId, recipe.secondId};
-        int[] required = {1, batch * recipe.firstAmount, batch * recipe.secondAmount};
         Deque<Trade> plan = new ArrayDeque<>();
         Map<Integer, Long> expected = new HashMap<>();
-        long total = 0L;
-        for (int i = 0; i < ids.length; i++)
+        long total = (long) recipe.recipe.feePerAttempt() * batch;
+        for (Map.Entry<Integer, Long> requirement : recipe.recipe.requirementsFor(batch).entrySet())
         {
-            int id = ids[i];
-            if (id <= 0) continue;
-            long owned = (long) Rs2Inventory.itemQuantity(id) + bankCount(id);
-            int missing = (int) Math.max(0L, required[i] - owned);
+            int id = requirement.getKey();
+            long owned = ownedQuantity(id);
+            long shortfall = Math.max(0L, requirement.getValue() - owned);
+            if (shortfall > Integer.MAX_VALUE)
+            {
+                status = "GE recipe quantity exceeds the order limit";
+                restockRecipe = null;
+                restockUnits = 0;
+                return true;
+            }
+            int missing = (int) shortfall;
             if (missing == 0) continue;
             int price = quote(id, true);
             if (price <= 0) { status = "GE buy price unavailable, item " + id; return true; }

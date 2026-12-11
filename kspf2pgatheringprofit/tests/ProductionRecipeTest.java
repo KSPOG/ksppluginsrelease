@@ -45,6 +45,12 @@ public final class ProductionRecipeTest
         check(ProductionBatchCalculator.units(recipe, id -> id == 4 ? 0 : stock.applyAsInt(id),
                 id -> 0, 28, 20, 0) == 0);
 
+        check(recipe.ownedUnits(stock::applyAsInt) == 20);
+        check(recipe.ownedUnits(id -> id == 5 ? 2 : stock.applyAsInt(id)) == 2);
+        check(recipe.acquisitionCost(2, id -> 0, id -> 10) == 194);
+        check(recipe.acquisitionCost(2, stock::applyAsInt, id -> 0) == 4);
+        check(recipe.acquisitionCost(2, id -> 0, id -> id == 4 ? 0 : 10) == Long.MAX_VALUE);
+        check(recipe.acquisitionCost(Integer.MAX_VALUE, id -> 0, id -> Integer.MAX_VALUE) == Long.MAX_VALUE);
         check(recipe.estimatedProfitPerHour(id -> id == 2 ? 0 : 10, 100).isEmpty());
         check(recipe.estimatedProfitPerHour(id -> 10, 0).isEmpty());
         // Two outputs at 98 GP after tax, half succeed. Nine inputs at 10 GP, plus a 2 GP fee.
