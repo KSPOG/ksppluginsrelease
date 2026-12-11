@@ -70,6 +70,8 @@ final class KspF2pProfitGe
     private long nextActionAt;
     private boolean hold, forceSale;
     private boolean collectionRefreshCoins;
+    private long collectionCoinsBefore;
+    private long collectionExpectedCoins;
     private long bankBalanceOpenAt;
     private long lastLoggedBudget = -1L;
     private long lastLoggedTotal = -1L;
@@ -114,6 +116,7 @@ final class KspF2pProfitGe
         collectionSlot = null;
         collectionWasBuy = false;
         collectionRefreshCoins = false;
+        collectionCoinsBefore = collectionExpectedCoins = 0L;
         bankBalanceOpenAt = 0L;
         lastLoggedBudget = lastLoggedTotal = -1L;
         collectionBankBefore = collectionQuantity = 0;
@@ -147,6 +150,7 @@ final class KspF2pProfitGe
         collectionSlot = null;
         collectionWasBuy = false;
         collectionRefreshCoins = false;
+        collectionCoinsBefore = collectionExpectedCoins = 0L;
         bankBalanceOpenAt = 0L;
         lastLoggedBudget = lastLoggedTotal = -1L;
         collectionBankBefore = collectionQuantity = 0;
@@ -480,13 +484,25 @@ final class KspF2pProfitGe
             }
             if (collectionRefreshCoins)
             {
-                if (!Rs2Bank.isOpen())
+                if (!Rs2Bank.isOpen() || Rs2Bank.getBankLiveEpoch() <= 0)
                 {
-                    status = "Refreshing bank coins after GE sale";
+                    status = "Awaiting confirmed sale proceeds: refreshing bank coins";
                     openNearestBank();
                     return true;
                 }
+                if (availableCoins() < collectionCoinsBefore + collectionExpectedCoins)
+                {
+                    if (since > 30_000L)
+                    {
+                        status = "GE sale proceeds not confirmed; manual review";
+                        hold = true;
+                    }
+                    else status = "Awaiting confirmed sale proceeds";
+                    return true;
+                }
                 collectionRefreshCoins = false;
+                collectionCoinsBefore = collectionExpectedCoins = 0L;
+                blockedCapitalRetryAt = 0L;
             }
             if (recipeTrip && collectionWasBuy)
             {
@@ -1272,6 +1288,11 @@ final class KspF2pProfitGe
         }
 
         int filled = Math.max(0, Math.min(trade.quantity, offer.quantitySold));
+        if (trade.action == GrandExchangeAction.SELL)
+        {
+            collectionCoinsBefore = availableCoins();
+            collectionExpectedCoins = Math.max(0L, (long) filled * offer.price);
+        }
         if (trade.action == GrandExchangeAction.BUY)
         {
             spent += Math.max(0, offer.spent); // live GE fill amount
