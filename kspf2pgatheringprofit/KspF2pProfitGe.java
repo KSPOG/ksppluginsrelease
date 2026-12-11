@@ -4,6 +4,7 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.awt.Rectangle;
 import net.runelite.api.GrandExchangeOffer;
 import net.runelite.api.GrandExchangeOfferState;
@@ -339,12 +340,39 @@ final class KspF2pProfitGe
         return low;
     }
 
+    static Set<Integer> protectedInputIds(ProcessingProfitMethod recipe)
+    {
+        return recipe == null ? Set.of() : recipe.recipe.requirementsFor(1).keySet();
+    }
+
+    static Sale firstEligibleSale(Iterable<Sale> queue, Set<Integer> protectedIds)
+    {
+        for (Sale sale : queue)
+            if (!protectedIds.contains(sale.itemId)) return sale;
+        return null;
+    }
+
+    private static ProcessingProfitMethod protectedRecipe(KspF2pGatheringProfitConfig config,
+                                                              ProcessingProfitMethod active)
+    {
+        var mode = config.skillMode();
+        boolean processingEnabled = mode == KspF2pGatheringProfitConfig.SkillMode.COOKING
+                || mode == KspF2pGatheringProfitConfig.SkillMode.CRAFTING
+                || mode == KspF2pGatheringProfitConfig.SkillMode.SMITHING
+                || mode == KspF2pGatheringProfitConfig.SkillMode.AUTO && config.autoIncludeProcessing();
+        if (!processingEnabled) return null;
+        var target = config.processingTarget();
+        return target == KspF2pGatheringProfitConfig.ProcessingTarget.AUTO
+                ? active : ProcessingProfitMethod.valueOf(target.name());
+    }
+
     boolean recoverCapital(ProcessingProfitMethod active, KspF2pGatheringProfitConfig config)
     {
         if (!config.geAutoTrade() || !config.geAutoSell() || isBusy()) return false;
         if (!ensureFundingSnapshot()) return true;
-        reconcileProcessingOutputs(active, config);
-        if (sales.isEmpty()) return false;
+        ProcessingProfitMethod protectedMethod = protectedRecipe(config, active);
+        reconcileProcessingOutputs(protectedMethod, config);
+        if (firstEligibleSale(sales, protectedInputIds(protectedMethod)) == null) return false;
         forceSale = true;
         status = "Selling existing outputs to recover capital";
         return true;
@@ -363,8 +391,7 @@ final class KspF2pProfitGe
     private void reconcileProcessingOutputs(ProcessingProfitMethod active, KspF2pGatheringProfitConfig config)
     {
         if (!Rs2Bank.isOpen() || Rs2Bank.getBankLiveEpoch() <= 0) return;
-        var protectedInputs = active == null ? java.util.Set.<Integer>of()
-                : active.recipe.requirementsFor(1).keySet();
+        var protectedInputs = protectedInputIds(active);
         for (ProcessingProfitMethod method : ProcessingProfitMethod.values())
         {
             if (protectedInputs.contains(method.outputId))
@@ -388,9 +415,10 @@ final class KspF2pProfitGe
      * Returns true while GE has exclusive control of this script's tick.
      * With no pending trade and no sale, it leaves gameplay to the caller.
      */
-    boolean tick(KspF2pGatheringProfitConfig config)
+    boolean tick(KspF2pGatheringProfitConfig config, ProcessingProfitMethod activeRecipe)
     {
         if (!config.geAutoTrade()) return false;
+        Set<Integer> protectedIds = protectedInputIds(protectedRecipe(config, activeRecipe));
         if (hold)
         {
             status = "GE action paused: manual review required";
@@ -486,6 +514,17 @@ final class KspF2pProfitGe
             }
         }
         if (pending != null) return monitorPending(config);
+        if (preparing != null && preparing.action == GrandExchangeAction.SELL
+                && protectedIds.contains(preparing.itemId))
+        {
+            preparing = null;
+            status = "Retaining queued stock required by the active recipe";
+            if (Rs2Bank.isOpen() && Rs2Bank.hasWithdrawAsNote())
+            {
+                Rs2Bank.setWithdrawAsItem();
+                return true;
+            }
+        }
         if (preparing != null) return prepare(config);
         // Processing output reconciliation belongs to the processing bank phase,
         // not every GE tick (which may see stock mid-transfer).
@@ -517,12 +556,15 @@ final class KspF2pProfitGe
             return false;
         }
 
-        if (config.geAutoSell() && !sales.isEmpty())
+        Sale sale = firstEligibleSale(sales, protectedIds);
+        if (sale == null) forceSale = false;
+        if (config.geAutoSell() && sale != null)
         {
             long value = 0L;
             boolean unpriced = false;
             for (Sale queued : sales)
             {
+                if (protectedIds.contains(queued.itemId)) continue;
                 int price = quote(queued.itemId, false);
                 if (price <= 0)
                     unpriced = true;
@@ -543,7 +585,6 @@ final class KspF2pProfitGe
                 status = "GE sale queued (value " + value + " GP; batching locally)";
                 return false;
             }
-            Sale sale = sales.peekFirst();
             int price = quote(sale.itemId, false);
             if (price <= 0)
             {
@@ -576,7 +617,7 @@ final class KspF2pProfitGe
         }
         if (restockRecipe == null && ownedUnits(recipe) > 0) return false;
 
-        if (config.geAutoSell() && !sales.isEmpty())
+        if (config.geAutoSell() && firstEligibleSale(sales, protectedInputIds(recipe)) != null)
         {
             forceSale = true;
             status = "Selling existing processing outputs before purchasing inputs";
@@ -1292,10 +1333,14 @@ final class KspF2pProfitGe
 
     private void confirmSaleStock(int itemId, int filled)
     {
-        Sale sale = sales.peekFirst();
-        if (sale == null || sale.itemId != itemId) return;
-        sale.quantity = Math.max(0, sale.quantity - filled);
-        if (sale.quantity == 0) sales.removeFirst();
+        for (var iterator = sales.iterator(); iterator.hasNext(); )
+        {
+            Sale sale = iterator.next();
+            if (sale.itemId != itemId) continue;
+            sale.quantity = Math.max(0, sale.quantity - filled);
+            if (sale.quantity == 0) iterator.remove();
+            break;
+        }
         if (sales.isEmpty())
         {
             firstSaleQueuedAt = 0L;
@@ -1303,7 +1348,7 @@ final class KspF2pProfitGe
         }
     }
 
-    private static final class Sale
+    static final class Sale
     {
         final int itemId;
         final String name;

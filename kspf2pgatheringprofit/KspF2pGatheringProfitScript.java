@@ -189,7 +189,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
             refreshQueuedSales();
             // GE owns the scheduler while placing/monitoring/collecting an
             // offer, preventing competing bank and production clicks.
-            if (geController.tick(config)) return;
+            if (geController.tick(config, isProcessingMode() ? processingController.method() : null)) return;
 
             KspF2pGatheringProfitConfig.SkillMode selected = config.skillMode();
             if (selected == KspF2pGatheringProfitConfig.SkillMode.AUTO)
