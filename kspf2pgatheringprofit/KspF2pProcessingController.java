@@ -31,6 +31,7 @@ final class KspF2pProcessingController
     private static final long NO_PROGRESS_MS = 12_000L;
     private static final long BANK_RETRY_MS = 8_000L;
     private final Map<Integer, Integer> priceCache = new HashMap<>();
+    private final Map<Integer, Integer> lastConsumableCounts = new HashMap<>();
     private KspF2pProfitGe ge;
     private int unsoldProduced;
     private long productionClickAt, lastConfirmedProductionAt;
@@ -62,6 +63,7 @@ final class KspF2pProcessingController
         pendingOutputDepositName = null;
         method = null;
         priceCache.clear();
+        lastConsumableCounts.clear();
         priceCacheAt = nextActionAt = lastProgressAt = lastPickAt = 0L;
         bankAttemptAt = nextBankDiagnosticAt = 0L;
         failures = made = 0;
@@ -195,6 +197,7 @@ final class KspF2pProcessingController
         if (method != null && unsoldProduced > 0 && ge != null)
             LOG.info("KSP processing method change | previous={} unbankedOutputs={}", method, unsoldProduced);
         method = next;
+        lastConsumableCounts.clear();
         nextActionAt = lastProgressAt = bankAttemptAt = 0L;
         lastOutputCount = next == null ? 0 : Rs2Inventory.itemQuantity(next.outputId);
         lastInputCount = next == null ? 0 : Rs2Inventory.itemQuantity(next.firstId);
@@ -270,6 +273,14 @@ final class KspF2pProcessingController
         }
         int produced = Rs2Inventory.itemQuantity(recipe.outputId);
         int remaining = Rs2Inventory.itemQuantity(recipe.firstId);
+        for (ProcessingProfitMethod.Ingredient consumable : recipe.recipe.consumables())
+        {
+            int id = consumable.itemId;
+            int quantity = Rs2Inventory.itemQuantity(id);
+            Integer previous = lastConsumableCounts.put(id, quantity);
+            if (previous != null && lastProgressAt > 0L && !Rs2Bank.isOpen() && previous > quantity)
+                inputCost += (long) (previous - quantity) * inputPrice(id);
+        }
         if (lastProgressAt > 0L && (produced > lastOutputCount || remaining < lastInputCount))
         {
             int gain = Math.max(0, produced - lastOutputCount);
@@ -281,7 +292,9 @@ final class KspF2pProcessingController
             lastProgressAt = now;
             lastConfirmedProductionAt = now;
             productionStarted = true;
-            if (recipe.recipe.station() == ProductionRecipe.Station.NONE) productionClickAt = 0L;
+            if (recipe.recipe.station() == ProductionRecipe.Station.NONE
+                    && recipe.productionType != ProcessingProfitMethod.ProductionType.LEATHER_CRAFTING)
+                productionClickAt = 0L;
             failures = 0;
         }
         lastOutputCount = produced;
@@ -298,8 +311,7 @@ final class KspF2pProcessingController
 
         // A bank trip ends each batch; prefer the selected recipe while stock
         // remains, and return to AUTO selection when its inputs are exhausted.
-        if (Rs2Bank.isOpen() || remaining < recipe.firstAmount
-                || recipe.secondId > 0 && Rs2Inventory.itemQuantity(recipe.secondId) < recipe.secondAmount)
+        if (Rs2Bank.isOpen() || !hasInventoryInputs(recipe))
         {
             // Bank travel and withdrawal are not processing stalls. Restart
             // the production watchdog only after the next actual click.
@@ -334,11 +346,12 @@ final class KspF2pProcessingController
             }
             bankAttemptAt = 0L;
 
+            var keep = recipe.recipe.requirementsFor(1).keySet();
             int unwantedId = -1;
             for (Rs2ItemModel item : Rs2Inventory.all())
             {
                 int id = item.getId();
-                if (id != recipe.firstId && id != recipe.secondId && id != recipe.toolId)
+                if (!keep.contains(id))
                 {
                     unwantedId = id;
                     break;
@@ -354,10 +367,6 @@ final class KspF2pProcessingController
                     pendingOutputDepositName = recipe.outputName;
                 }
                 trackBankAction(unwantedId);
-                java.util.List<Integer> keep = new java.util.ArrayList<>();
-                keep.add(recipe.firstId);
-                if (recipe.secondId > 0) keep.add(recipe.secondId);
-                if (recipe.toolId > 0) keep.add(recipe.toolId);
                 Rs2Bank.depositAllExcept(keep.toArray(new Integer[0]));
                 nextActionAt = now + ACTION_GAP_MS;
                 return;
@@ -407,21 +416,14 @@ final class KspF2pProcessingController
                 nextActionAt = now + ACTION_GAP_MS;
                 return;
             }
-            int firstMissing = units * recipe.firstAmount - remaining;
-            int secondMissing = units * recipe.secondAmount - secondHeld;
-            if (firstMissing > 0)
+            for (Map.Entry<Integer, Long> requirement : recipe.recipe.requirementsFor(units).entrySet())
             {
-                status = "Withdrawing input for " + recipe.outputName;
-                trackBankAction(recipe.firstId);
-                Rs2Bank.withdrawX(recipe.firstId, firstMissing);
-                nextActionAt = now + ACTION_GAP_MS;
-                return;
-            }
-            if (recipe.secondId > 0 && secondMissing > 0)
-            {
-                status = "Withdrawing second input";
-                trackBankAction(recipe.secondId);
-                Rs2Bank.withdrawX(recipe.secondId, secondMissing);
+                int id = requirement.getKey();
+                int missing = (int) (requirement.getValue() - Rs2Inventory.itemQuantity(id));
+                if (missing <= 0) continue;
+                status = "Withdrawing input " + id + " for " + recipe.outputName;
+                trackBankAction(id);
+                Rs2Bank.withdrawX(id, missing);
                 nextActionAt = now + ACTION_GAP_MS;
                 return;
             }
@@ -553,7 +555,10 @@ final class KspF2pProcessingController
                 if (furnace != null && furnace.isReachable() && furnace.getLocalLocation() != null
                         && Rs2Camera.isTileOnScreen(furnace.getLocalLocation()))
                 {
-                    if (furnace.click("Smelt"))
+                    boolean dispatched = jewellery
+                            ? Rs2Inventory.useUnNotedItemOnObject("Gold bar", furnace)
+                            : furnace.click("Smelt");
+                    if (dispatched)
                     {
                         productionClickAt = now;
                         awaitingProductionWidget = true;

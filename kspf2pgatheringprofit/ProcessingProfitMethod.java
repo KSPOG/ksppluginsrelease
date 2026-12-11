@@ -53,7 +53,15 @@ public enum ProcessingProfitMethod
     CRAFT_RUBY_AMULET(50, "Ruby amulet (u)", 1679, 1603, "Amulet mould", 1595, 85.0),
     CRAFT_DIAMOND_RING(43, "Diamond ring", 1643, 1601, "Ring mould", 1592, 85.0),
     CRAFT_DIAMOND_NECKLACE(56, "Diamond necklace", 1662, 1601, "Necklace mould", 1597, 90.0),
-    CRAFT_DIAMOND_AMULET(70, "Diamond amulet (u)", 1681, 1601, "Amulet mould", 1595, 100.0);
+    CRAFT_DIAMOND_AMULET(70, "Diamond amulet (u)", 1681, 1601, "Amulet mould", 1595, 100.0),
+
+    LEATHER_GLOVES(1, "Leather gloves", 1059, 1741, 13.8),
+    LEATHER_BOOTS(7, "Leather boots", 1061, 1741, 16.3),
+    LEATHER_COWL(9, "Leather cowl", 1167, 1741, 18.5),
+    LEATHER_VAMBRACES(11, "Leather vambraces", 1063, 1741, 22),
+    LEATHER_BODY(14, "Leather body", 1129, 1741, 25),
+    LEATHER_CHAPS(18, "Leather chaps", 1095, 1741, 27),
+    HARDLEATHER_BODY(28, "Hardleather body", 1131, 1743, 35);
 
     public final Skill skill;
     public final int level;
@@ -72,13 +80,35 @@ public enum ProcessingProfitMethod
         public final int itemId;
         public final int quantity;
         public final boolean stackable;
+        final int attemptsPerUse;
 
         public Ingredient(int itemId, int quantity, boolean stackable)
         {
-            if (itemId <= 0 || quantity <= 0) throw new IllegalArgumentException("Invalid ingredient");
+            this(itemId, quantity, stackable, 1);
+        }
+
+        Ingredient(int itemId, int quantity, boolean stackable, int attemptsPerUse)
+        {
+            if (itemId <= 0 || quantity <= 0 || attemptsPerUse <= 0)
+                throw new IllegalArgumentException("Invalid ingredient");
+            this.attemptsPerUse = attemptsPerUse;
             this.itemId = itemId;
             this.quantity = quantity;
             this.stackable = stackable;
+        }
+
+        long requiredFor(long attempts)
+        {
+            if (attempts <= 0) return 0;
+            // A partially used stack's first unit may have only one use left.
+            return attemptsPerUse == 1 ? attempts * quantity
+                    : (1 + (attempts + attemptsPerUse - 2) / attemptsPerUse) * quantity;
+        }
+
+        long supportedAttempts(long stock)
+        {
+            long units = Math.max(0, stock) / quantity;
+            return units == 0 ? 0 : 1 + (Math.min(units, Integer.MAX_VALUE) - 1) * attemptsPerUse;
         }
     }
 
@@ -88,6 +118,12 @@ public enum ProcessingProfitMethod
     public final List<Integer> reusableTools;
     final ProductionRecipe recipe;
     final int extraSlotsPerAttempt;
+
+    ProcessingProfitMethod(int level, String outputName, int outputId, int leatherId, double xp)
+    {
+        this(Skill.CRAFTING, level, outputName, outputId, leatherId, 1, 0, 0,
+                "Needle", 1733, 1400, ProductionType.LEATHER_CRAFTING, xp, 1.0);
+    }
 
     ProcessingProfitMethod(int level, String outputName, int outputId, int gemId,
                            String mouldName, int mouldId, double xp)
@@ -131,7 +167,10 @@ public enum ProcessingProfitMethod
         // Flour and water leave an empty pot and jug in addition to the dough.
         this.extraSlotsPerAttempt = firstId == 1933 && secondId == 1937 ? 1 : 0;
         this.recipe = new ProductionRecipe(skill, level, productionType, outputId, 1, inputs,
-                toolId > 0 ? List.of(toolId) : List.of(), List.of(), xp, unitsHour, successProbability,
+                toolId > 0 ? List.of(toolId) : List.of(),
+                productionType == ProductionType.LEATHER_CRAFTING
+                        ? List.of(new Ingredient(1734, 1, true, 5)) : List.of(),
+                xp, unitsHour, successProbability,
                 furnace || jewellery ? ProductionRecipe.Station.FURNACE : ProductionRecipe.Station.NONE,
                 jewellery ? ProductionRecipe.Interface.GOLD_JEWELLERY
                         : furnace ? ProductionRecipe.Interface.FURNACE_SMELTING : ProductionRecipe.Interface.MAKE_QUANTITY, 0);
