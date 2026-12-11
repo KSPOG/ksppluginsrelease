@@ -14,9 +14,10 @@ final class ProductionBatchCalculator
      * Available stock includes the amount already held.
      */
     static int units(ProductionRecipe recipe, IntUnaryOperator available, IntUnaryOperator held,
-                     int emptySlots, int maxUnits)
+                     int emptySlots, int maxUnits, int extraSlotsPerAttempt)
     {
-        if (emptySlots < 0 || maxUnits < 0) throw new IllegalArgumentException("Invalid batch limits");
+        if (emptySlots < 0 || maxUnits < 0 || extraSlotsPerAttempt < 0)
+            throw new IllegalArgumentException("Invalid batch limits");
         int toolSlots = 0;
         for (int id : recipe.reusableTools())
         {
@@ -35,7 +36,7 @@ final class ProductionBatchCalculator
         while (lower < upper)
         {
             int middle = lower + (int) (((long) upper - lower + 1) / 2);
-            long requiredSlots = toolSlots;
+            long requiredSlots = toolSlots + (long) middle * extraSlotsPerAttempt;
             for (Ingredient item : inputs)
             {
                 int heldCount = Math.max(0, held.applyAsInt(item.itemId));

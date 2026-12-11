@@ -378,7 +378,7 @@ final class KspF2pProcessingController
             }
             int secondHeld = recipe.secondId == 0 ? 0 : Rs2Inventory.itemQuantity(recipe.secondId);
             int units = ProductionBatchCalculator.units(recipe.recipe, this::available,
-                    Rs2Inventory::itemQuantity, Rs2Inventory.emptySlotCount(), 28);
+                    Rs2Inventory::itemQuantity, Rs2Inventory.emptySlotCount(), 28, recipe.extraSlotsPerAttempt);
             if (units == 0)
             {
                 int excessId = remaining > recipe.firstAmount ? recipe.firstId

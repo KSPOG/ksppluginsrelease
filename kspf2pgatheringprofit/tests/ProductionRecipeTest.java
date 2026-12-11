@@ -20,7 +20,12 @@ public final class ProductionRecipeTest
             if (method.secondId > 0)
                 check(recipe.ingredients().get(1).quantity == method.secondAmount);
         }
-        check(ProcessingProfitMethod.values().length == 18);
+        check(ProcessingProfitMethod.values().length == 21);
+        ProcessingProfitMethod dough = ProcessingProfitMethod.BREAD_DOUGH;
+        check(ProductionBatchCalculator.units(dough.recipe, id -> 100, id -> 0,
+                28, 28, dough.extraSlotsPerAttempt) == 9);
+        check(ProductionBatchCalculator.units(dough.recipe, id -> 100, id -> 9,
+                10, 28, dough.extraSlotsPerAttempt) == 9);
         check(ProcessingProfitMethod.IRON_BAR.recipe.estimatedXpPerHour() == 5313);
 
         List<Ingredient> ingredients = new ArrayList<>(List.of(
@@ -33,11 +38,11 @@ public final class ProductionRecipeTest
         check(recipe.hasRequirements(stock));
         check(!recipe.hasRequirements(id -> id == 4 ? 0 : stock.applyAsInt(id)));
         check(!recipe.hasRequirements(id -> id == 5 ? 0 : stock.applyAsInt(id)));
-        check(ProductionBatchCalculator.units(recipe, stock, id -> 0, 28, 20) == 8);
-        check(ProductionBatchCalculator.units(recipe, stock, lookup(Map.of(3, 5, 4, 1, 5, 1)), 27, 20) == 9);
-        check(ProductionBatchCalculator.units(recipe, stock, id -> 0, 28, 2) == 2);
+        check(ProductionBatchCalculator.units(recipe, stock, id -> 0, 28, 20, 0) == 8);
+        check(ProductionBatchCalculator.units(recipe, stock, lookup(Map.of(3, 5, 4, 1, 5, 1)), 27, 20, 0) == 9);
+        check(ProductionBatchCalculator.units(recipe, stock, id -> 0, 28, 2, 0) == 2);
         check(ProductionBatchCalculator.units(recipe, id -> id == 4 ? 0 : stock.applyAsInt(id),
-                id -> 0, 28, 20) == 0);
+                id -> 0, 28, 20, 0) == 0);
 
         check(recipe.estimatedProfitPerHour(id -> id == 2 ? 0 : 10, 100).isEmpty());
         check(recipe.estimatedProfitPerHour(id -> 10, 0).isEmpty());
@@ -54,7 +59,7 @@ public final class ProductionRecipeTest
         {
             check(expected.getMessage().contains("duplicate"));
         }
-        System.out.println("Production recipe and batch tests passed (18 legacy recipes).");
+        System.out.println("Production recipe and batch tests passed (21 recipes, including 18 legacy definitions).");
     }
 
     private static ProductionRecipe create(List<Ingredient> inputs)

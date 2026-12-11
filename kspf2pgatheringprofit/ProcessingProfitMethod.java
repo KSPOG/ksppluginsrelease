@@ -27,7 +27,10 @@ public enum ProcessingProfitMethod
     GOLD_BAR(Skill.SMITHING, 40, "Gold bar", 2357, 444, 1, 0, 0, null, 0, 900, true, 22.5, 1.0),
     MITHRIL_BAR(Skill.SMITHING, 50, "Mithril bar", 2359, 447, 1, 453, 4, null, 0, 650, true, 30, 1.0),
     ADAMANTITE_BAR(Skill.SMITHING, 70, "Adamantite bar", 2361, 449, 1, 453, 6, null, 0, 550, true, 37.5, 1.0),
-    RUNITE_BAR(Skill.SMITHING, 85, "Runite bar", 2363, 451, 1, 453, 8, null, 0, 450, true, 50, 1.0);
+    RUNITE_BAR(Skill.SMITHING, 85, "Runite bar", 2363, 451, 1, 453, 8, null, 0, 450, true, 50, 1.0),
+    BREAD_DOUGH(Skill.COOKING, 1, "Bread dough", 2307, 1933, 1, 1937, 1, null, 0, 1200, false, 0, 1.0),
+    PIZZA_BASE(Skill.COOKING, 1, "Pizza base", 2283, 1933, 1, 1937, 1, null, 0, 1200, false, 0, 1.0),
+    UNCOOKED_MEAT_PIE(Skill.COOKING, 20, "Uncooked meat pie", 2319, 2313, 1, 2142, 1, null, 0, 1400, false, 0, 1.0);
 
     public final Skill skill;
     public final int level;
@@ -61,6 +64,7 @@ public enum ProcessingProfitMethod
     public final int outputQuantity;
     public final List<Integer> reusableTools;
     final ProductionRecipe recipe;
+    final int extraSlotsPerAttempt;
 
     ProcessingProfitMethod(Skill skill, int level, String outputName, int outputId,
                            int firstId, int firstAmount, int secondId, int secondAmount,
@@ -83,6 +87,8 @@ public enum ProcessingProfitMethod
         List<Ingredient> inputs = new ArrayList<>();
         if (firstId > 0 && firstAmount > 0) inputs.add(new Ingredient(firstId, firstAmount, false));
         if (secondId > 0 && secondAmount > 0) inputs.add(new Ingredient(secondId, secondAmount, false));
+        // Flour and water leave an empty pot and jug in addition to the dough.
+        this.extraSlotsPerAttempt = firstId == 1933 && secondId == 1937 ? 1 : 0;
         this.recipe = new ProductionRecipe(skill, level, productionType, outputId, 1, inputs,
                 toolId > 0 ? List.of(toolId) : List.of(), List.of(), xp, unitsHour, successProbability,
                 furnace ? ProductionRecipe.Station.FURNACE : ProductionRecipe.Station.NONE,
