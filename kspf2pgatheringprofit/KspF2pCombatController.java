@@ -15,8 +15,6 @@ import net.runelite.client.plugins.microbot.api.tileitem.models.Rs2TileItemModel
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.combat.Rs2Combat;
 import net.runelite.client.plugins.microbot.util.equipment.Rs2Equipment;
-import net.runelite.client.plugins.microbot.util.grandexchange.Rs2GrandExchange;
-import net.runelite.client.plugins.microbot.util.grandexchange.models.WikiPrice;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
@@ -61,8 +59,7 @@ final class KspF2pCombatController
     private volatile long grossLootGp;
     private volatile int lootedItems, failures;
     private long started, lastSelect, attackPendingUntil, lootPendingUntil, currentLootPrice;
-    private long suppliesBlockedUntil, priceCacheAt;
-    private final Map<Integer, Long> priceCache = new HashMap<>();
+    private long suppliesBlockedUntil;
     private final Map<Integer, Integer> confirmedLoot = new HashMap<>();
     private final Map<Integer, Integer> pendingDeposit = new HashMap<>();
     private final Map<Integer, String> lootNames = new HashMap<>();
@@ -87,8 +84,7 @@ final class KspF2pCombatController
         gearDescription = "-";
         started = System.currentTimeMillis();
         lastSelect = attackPendingUntil = lootPendingUntil = grossLootGp = currentLootPrice = 0L;
-        suppliesBlockedUntil = priceCacheAt = 0L;
-        priceCache.clear();
+        suppliesBlockedUntil = 0L;
         lootedItems = failures = 0;
         pendingLootId = -1;
         pendingEquipment = null;
@@ -331,11 +327,7 @@ final class KspF2pCombatController
 
     private long priceForItem(int id)
     {
-        WikiPrice price = Rs2GrandExchange.getRealTimePrices(id);
-        if (price == null) return 0;
-        int sell = Math.min(price.buyPrice, price.sellPrice);
-        if (sell <= 0) sell = Math.max(price.buyPrice, price.sellPrice);
-        return Math.max(0, sell);
+        return ge == null ? 0 : ge.conservativeValue(id);
     }
 
     private boolean dangerousAutoTarget(CombatProfitMethod candidate)
@@ -444,25 +436,7 @@ final class KspF2pCombatController
     {
         // Coins are currency rather than an exchange-priced item.
         if (item.getId() == 995) return 1L;
-        long now = System.currentTimeMillis();
-        if (priceCacheAt == 0L || now - priceCacheAt >= 60_000L)
-        {
-            priceCache.clear();
-            priceCacheAt = now;
-        }
-        Long cached = priceCache.get(item.getId());
-        if (cached != null) return cached;
-        WikiPrice price = Rs2GrandExchange.getRealTimePrices(item.getId());
-        int sell = 0;
-        if (price != null)
-        {
-            sell = Math.min(price.buyPrice, price.sellPrice);
-            if (sell <= 0) sell = Math.max(price.buyPrice, price.sellPrice);
-        }
-        // Unit price: the confirmed inventory delta is multiplied only once.
-        long value = Math.max(0, sell);
-        priceCache.put(item.getId(), value);
-        return value;
+        return priceForItem(item.getId());
     }
 
     private void queueEquip(String name)
