@@ -146,7 +146,7 @@ final class KspF2pProcessingController
             if (filter != null && candidate.skill != filter) continue;
             if (config.processingTarget() != KspF2pGatheringProfitConfig.ProcessingTarget.AUTO
                     && !candidate.name().equals(config.processingTarget().name())) continue;
-            if (Rs2Player.getRealSkillLevel(candidate.skill) < candidate.level) continue;
+            if (Rs2Player.getRealSkillLevel(candidate.skill) < candidate.minimumSelectionLevel) continue;
             boolean manual = config.processingTarget() != KspF2pGatheringProfitConfig.ProcessingTarget.AUTO;
             if (!manual && !hasStock(candidate) && (ge == null || !ge.canFund(candidate, config))) continue;
             if (manual) return candidate;
@@ -208,6 +208,17 @@ final class KspF2pProcessingController
             {
                 lastPickAt = System.currentTimeMillis();
                 Skill filter = skillForMode(config.skillMode());
+                var target = config.processingTarget();
+                if (target != KspF2pGatheringProfitConfig.ProcessingTarget.AUTO)
+                {
+                    ProcessingProfitMethod requested = ProcessingProfitMethod.valueOf(target.name());
+                    if (requested.productionType == ProcessingProfitMethod.ProductionType.COOKING
+                            && Rs2Player.getRealSkillLevel(requested.skill) < requested.minimumSelectionLevel)
+                    {
+                        status = "Requires Cooking " + requested.minimumSelectionLevel + " for no-burn production";
+                        return;
+                    }
+                }
                 ProcessingProfitMethod next = selectBest(config, filter);
                 if (next == null && ge != null && ge.recoverCapital(null, config))
                 {
@@ -221,6 +232,8 @@ final class KspF2pProcessingController
 
         long now = System.currentTimeMillis();
         boolean spinning = recipe.recipe.station() == ProductionRecipe.Station.SPINNING_WHEEL;
+        boolean rangeCooking = recipe.recipe.station() == ProductionRecipe.Station.RANGE;
+        var preferredBank = spinning ? WoolSpinningProduction.BANK : rangeCooking ? FishRangeProduction.BANK : null;
         confirmDepositedOutputs();
         long observationAt = System.currentTimeMillis();
         if (bankActionAt > 0L)
@@ -310,7 +323,7 @@ final class KspF2pProcessingController
                                 recipe.name(), Rs2Player.getWorldLocation(), Rs2Walker.getCurrentTarget());
                         nextBankDiagnosticAt = now + 15_000L;
                     }
-                    KspF2pProfitBank.open(spinning ? WoolSpinningProduction.BANK : null);
+                    KspF2pProfitBank.open(preferredBank);
                     return;
                 }
                 if (bankAttemptAt > 0L && now - bankAttemptAt < BANK_RETRY_MS)
@@ -319,7 +332,7 @@ final class KspF2pProcessingController
                 LOG.info("KSP F2P processing opening bank | recipe={} firstInv={} secondInv={} outputInv={}",
                         recipe.name(), remaining,
                         recipe.secondId == 0 ? 0 : Rs2Inventory.itemQuantity(recipe.secondId), produced);
-                KspF2pProfitBank.open(spinning ? WoolSpinningProduction.BANK : null);
+                KspF2pProfitBank.open(preferredBank);
                 nextActionAt = System.currentTimeMillis() + ACTION_GAP_MS;
                 return;
             }
@@ -428,6 +441,7 @@ final class KspF2pProcessingController
         boolean stationWidgetOpen = stationRequired && (anvil ? AnvilProduction.isOpen()
                 : jewellery ? GoldJewelleryProduction.isOpen()
                 : spinning ? WoolSpinningProduction.isOpen(Rs2Player.getWorldLocation())
+                : rangeCooking ? FishRangeProduction.isOpen(Rs2Player.getWorldLocation())
                 : Rs2Widget.isSmithingWidgetOpen() || Rs2Widget.isProductionWidgetOpen());
         if (!stationWidgetOpen) jewelleryMakeAll = awaitingAnvilQuantity = false;
         if (awaitingAnvilQuantity && anvil && stationWidgetOpen
@@ -496,19 +510,23 @@ final class KspF2pProcessingController
             WorldPoint current = Rs2Player.getWorldLocation();
             if (current == null) return;
             WorldPoint approach = spinning ? WoolSpinningProduction.WHEEL
-                    : anvil ? AnvilProduction.APPROACH : F2P_FURNACE;
-            String stationName = spinning ? "Spinning wheel" : anvil ? "Anvil" : "Furnace";
-            Rs2TileObjectModel station = Microbot.getRs2TileObjectCache().query()
-                    .withName(stationName)
-                    .within(approach, spinning ? 1 : anvil ? 5 : 8)
+                    : rangeCooking ? FishRangeProduction.APPROACH : anvil ? AnvilProduction.APPROACH : F2P_FURNACE;
+            String stationName = spinning ? "Spinning wheel" : rangeCooking ? "Edgeville stove"
+                    : anvil ? "Anvil" : "Furnace";
+            var stations = Microbot.getRs2TileObjectCache().query();
+            if (!rangeCooking) stations = stations.withName(stationName);
+            Rs2TileObjectModel station = stations
+                    .within(approach, spinning ? 1 : rangeCooking || anvil ? 5 : 8)
+                    .where(object -> !rangeCooking || object.getId() == FishRangeProduction.STOVE_ID)
                     .where(object -> object.isReachable() && object.getLocalLocation() != null
-                            && (spinning || Rs2Camera.isTileOnScreen(object.getLocalLocation())))
+                            && (spinning || rangeCooking || Rs2Camera.isTileOnScreen(object.getLocalLocation())))
                     .nearestOnClientThread();
             if (station != null && Rs2Walker.getCurrentTarget() != null)
                 Rs2Walker.setTarget(null);
             if (station == null && !stationWidgetOpen)
             {
                 status = spinning ? "Walking to Lumbridge Castle spinning wheel"
+                        : rangeCooking ? "Walking to Edgeville stove"
                         : anvil ? "Walking to Varrock West anvil" : "Walking to Al Kharid furnace";
                 if (!Rs2Player.isMoving() && Rs2Walker.getCurrentTarget() == null)
                     Rs2Walker.walkTo(approach, 1);
@@ -519,6 +537,12 @@ final class KspF2pProcessingController
             {
                 status = WoolSpinningProduction.spinAll(recipe.outputName)
                         ? "Spinning wool" : "Wool spinning product unavailable";
+                productionClickAt = now;
+            }
+            else if (stationWidgetOpen && rangeCooking)
+            {
+                status = FishRangeProduction.cookAll(recipe.outputName)
+                        ? "Cooking " + recipe.outputName : "Cooking product unavailable: " + recipe.outputName;
                 productionClickAt = now;
             }
             else if (stationWidgetOpen && anvil)
@@ -571,7 +595,7 @@ final class KspF2pProcessingController
                 if (station != null && station.isReachable() && station.getLocalLocation() != null
                         && Rs2Camera.isTileOnScreen(station.getLocalLocation()))
                 {
-                    if (spinning && !Rs2Camera.isTileOnScreen(station.getLocalLocation()))
+                    if ((spinning || rangeCooking) && !Rs2Camera.isTileOnScreen(station.getLocalLocation()))
                     {
                         Rs2Camera.turnTo(station);
                         nextActionAt = now + ACTION_GAP_MS;
@@ -579,7 +603,7 @@ final class KspF2pProcessingController
                     }
                     boolean dispatched = jewellery
                             ? Rs2Inventory.useUnNotedItemOnObject("Gold bar", station)
-                            : station.click(spinning ? "Spin" : anvil ? "Smith" : "Smelt");
+                            : station.click(spinning ? "Spin" : rangeCooking ? "Cook" : anvil ? "Smith" : "Smelt");
                     if (dispatched)
                     {
                         productionClickAt = now;

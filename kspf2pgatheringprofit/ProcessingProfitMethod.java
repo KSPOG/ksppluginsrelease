@@ -88,7 +88,18 @@ public enum ProcessingProfitMethod
     SMITH_RUNE_PLATEBODY(99, "Rune platebody", 1127, 2363, 5, 375.0, 22),
 
     SPIN_WOOL(Skill.CRAFTING, 1, "Ball of wool", 1759, 1737, 1, 0, 0, null, 0,
-            950, ProductionType.SPINNING, 2.5, 1.0, 0);
+            950, ProductionType.SPINNING, 2.5, 1.0, 0),
+
+    COOK_SHRIMPS(1, 34, "Shrimps", 315, 317, 30),
+    COOK_ANCHOVIES(1, 34, "Anchovies", 319, 321, 30),
+    COOK_SARDINE(1, 38, "Sardine", 325, 327, 40),
+    COOK_HERRING(5, 41, "Herring", 347, 345, 50),
+    COOK_TROUT(15, 49, "Trout", 333, 335, 70),
+    COOK_PIKE(20, 54, "Pike", 351, 349, 80),
+    COOK_SALMON(25, 58, "Salmon", 329, 331, 90),
+    COOK_TUNA(30, 63, "Tuna", 361, 359, 100),
+    COOK_LOBSTER(40, 74, "Lobster", 379, 377, 120),
+    COOK_SWORDFISH(45, 80, "Swordfish", 373, 371, 140);
 
     public final Skill skill;
     public final int level;
@@ -146,6 +157,14 @@ public enum ProcessingProfitMethod
     final ProductionRecipe recipe;
     final int extraSlotsPerAttempt;
     final int anvilProductChild;
+    final int minimumSelectionLevel;
+
+    ProcessingProfitMethod(int level, int noBurnLevel, String outputName, int outputId,
+                           int rawId, double xp)
+    {
+        this(Skill.COOKING, level, outputName, outputId, rawId, 1, 0, 0,
+                null, 0, 1000, ProductionType.COOKING, xp, 1.0, 0, noBurnLevel);
+    }
 
     ProcessingProfitMethod(int level, String outputName, int outputId, int barId,
                            int bars, double xp, int productChild)
@@ -182,8 +201,20 @@ public enum ProcessingProfitMethod
                            String toolName, int toolId, int unitsHour, ProductionType productionType,
                            double xp, double successProbability, int anvilProductChild)
     {
+        this(skill, level, outputName, outputId, firstId, firstAmount, secondId, secondAmount,
+                toolName, toolId, unitsHour, productionType, xp, successProbability, anvilProductChild, level);
+    }
+
+    ProcessingProfitMethod(Skill skill, int level, String outputName, int outputId,
+                           int firstId, int firstAmount, int secondId, int secondAmount,
+                           String toolName, int toolId, int unitsHour, ProductionType productionType,
+                           double xp, double successProbability, int anvilProductChild, int minimumSelectionLevel)
+    {
         this.skill = skill;
         this.level = level;
+        if (minimumSelectionLevel < level || minimumSelectionLevel > 99)
+            throw new IllegalArgumentException("Invalid production selection level");
+        this.minimumSelectionLevel = minimumSelectionLevel;
         this.outputName = outputName;
         this.outputId = outputId;
         this.firstId = firstId;
@@ -199,6 +230,7 @@ public enum ProcessingProfitMethod
         boolean jewellery = productionType == ProductionType.JEWELLERY;
         boolean anvil = productionType == ProductionType.ANVIL_SMITHING;
         boolean spinning = productionType == ProductionType.SPINNING;
+        boolean cooking = productionType == ProductionType.COOKING;
         List<Ingredient> inputs = new ArrayList<>();
         if (firstId > 0 && firstAmount > 0) inputs.add(new Ingredient(firstId, firstAmount, false));
         if (secondId > 0 && secondAmount > 0) inputs.add(new Ingredient(secondId, secondAmount, false));
@@ -211,6 +243,7 @@ public enum ProcessingProfitMethod
                 xp, unitsHour, successProbability,
                 anvil ? ProductionRecipe.Station.ANVIL
                         : spinning ? ProductionRecipe.Station.SPINNING_WHEEL
+                        : cooking ? ProductionRecipe.Station.RANGE
                         : furnace || jewellery ? ProductionRecipe.Station.FURNACE : ProductionRecipe.Station.NONE,
                 anvil ? ProductionRecipe.Interface.ANVIL_SMITHING
                         : jewellery ? ProductionRecipe.Interface.GOLD_JEWELLERY

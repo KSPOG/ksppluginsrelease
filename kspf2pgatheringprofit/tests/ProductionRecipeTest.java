@@ -21,7 +21,7 @@ public final class ProductionRecipeTest
             if (method.secondId > 0)
                 check(recipe.ingredients().get(1).quantity == method.secondAmount);
         }
-        check(ProcessingProfitMethod.values().length == 73);
+        check(ProcessingProfitMethod.values().length == 83);
         int jewelleryCount = 0;
         for (ProcessingProfitMethod method : ProcessingProfitMethod.values())
         {
@@ -62,6 +62,14 @@ public final class ProductionRecipeTest
         check(ProductionBatchCalculator.units(wool, id -> 28, id -> 0, 28, 28, 0) == 28);
         check(WoolSpinningProduction.WHEEL.getPlane() == 1);
         check(WoolSpinningProduction.BANK.getWorldPoint().getPlane() == 2);
+        ProcessingProfitMethod shrimp = ProcessingProfitMethod.COOK_SHRIMPS;
+        check(shrimp.recipe.station() == ProductionRecipe.Station.RANGE);
+        check(shrimp.level == 1 && shrimp.minimumSelectionLevel == 34);
+        check(shrimp.recipe.requirementsFor(28).equals(Map.of(317, 28L)));
+        check(shrimp.recipe.xpPerSuccess() == 30 && shrimp.recipe.successProbability() == 1.0);
+        ProcessingProfitMethod swordfish = ProcessingProfitMethod.COOK_SWORDFISH;
+        check(swordfish.level == 45 && swordfish.minimumSelectionLevel == 80);
+        check(swordfish.recipe.outputId() == 373 && swordfish.recipe.xpPerSuccess() == 140);
         check(jewelleryCount == 15);
         ProductionRecipe goldRing = ProcessingProfitMethod.CRAFT_GOLD_RING.recipe;
         check(goldRing.outputId() == 1635 && goldRing.reusableTools().equals(List.of(1592)));
@@ -124,7 +132,7 @@ public final class ProductionRecipeTest
         {
             check(expected.getMessage().contains("duplicate"));
         }
-        System.out.println("Production recipe and batch tests passed (73 recipes, including 18 legacy definitions).");
+        System.out.println("Production recipe and batch tests passed (83 recipes, including 18 legacy definitions).");
     }
 
     private static ProductionRecipe create(List<Ingredient> inputs)
