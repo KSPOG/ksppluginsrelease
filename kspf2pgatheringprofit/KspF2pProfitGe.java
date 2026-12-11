@@ -1278,6 +1278,7 @@ final class KspF2pProfitGe
         boolean overview = canUseOverviewCollect(trade.slot);
         status = "GE collecting " + trade.name
                 + (overview ? " with Collect button" : " from owned slot");
+        long inventoryCoinsBeforeCollect = Rs2Inventory.itemQuantity(COINS);
         boolean issued = overview
                 ? Rs2GrandExchange.collectAll(true)
                 : Rs2GrandExchange.collectOffer(trade.slot, true);
@@ -1290,10 +1291,9 @@ final class KspF2pProfitGe
         int filled = Math.max(0, Math.min(trade.quantity, offer.quantitySold));
         if (trade.action == GrandExchangeAction.SELL)
         {
-            collectionCoinsBefore = Rs2Inventory.itemQuantity(COINS);
-            // In the collect-to-bank flow the bank snapshot may already have
-            // included the payout when the slot clears; inventory coins are
-            // compared independently to avoid stale cached bank values.
+            collectionCoinsBefore = inventoryCoinsBeforeCollect;
+            // Capture the pre-collection coin balance, before the collect API
+            // can synchronously populate inventory.
             collectionExpectedCoins = Math.max(0L, (long) filled * offer.price);
         }
         if (trade.action == GrandExchangeAction.BUY)
