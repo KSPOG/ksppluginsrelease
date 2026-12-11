@@ -87,9 +87,12 @@ final class KspF2pProcessingController
     /** Profit per hour AFTER GE sale tax and input prices, before travel. */
     int projectedProfitPerHour(ProcessingProfitMethod recipe)
     {
-        if (recipe == null) return 0;
-        return Math.max(0, recipe.recipe.estimatedProfitPerHour(this::inputPrice,
-                unitPrice(recipe.outputId)).orElse(0));
+        return recipe == null ? 0 : projectedMargin(recipe).orElse(0);
+    }
+
+    private java.util.OptionalInt projectedMargin(ProcessingProfitMethod recipe)
+    {
+        return recipe.recipe.estimatedProfitPerHour(this::inputPrice, unitPrice(recipe.outputId));
     }
 
     private int unitPrice(int id)
@@ -156,7 +159,10 @@ final class KspF2pProcessingController
     ProcessingProfitMethod selectBest(KspF2pGatheringProfitConfig config, Skill filter)
     {
         ProcessingProfitMethod best = null;
-        int bestScore = 0;
+        double bestScore = Double.NEGATIVE_INFINITY;
+        KspF2pGatheringProfitConfig.Objective objective = config.objective();
+        boolean experienceFocused = objective == KspF2pGatheringProfitConfig.Objective.MAX_XP
+                || objective == KspF2pGatheringProfitConfig.Objective.XP_PRIORITY;
         for (ProcessingProfitMethod candidate : ProcessingProfitMethod.values())
         {
             if (filter != null && candidate.skill != filter) continue;
@@ -165,13 +171,18 @@ final class KspF2pProcessingController
             if (Rs2Player.getRealSkillLevel(candidate.skill) < candidate.level) continue;
             boolean manual = config.processingTarget() != KspF2pGatheringProfitConfig.ProcessingTarget.AUTO;
             if (!manual && !hasStock(candidate) && (ge == null || !ge.canFund(candidate, config))) continue;
-            int value = projectedProfitPerHour(candidate);
             if (manual) return candidate;
-            if (value < config.geMinProfitGpHour()) continue;
-            if (value > bestScore)
+            java.util.OptionalInt projection = projectedMargin(candidate);
+            if (projection.isEmpty()) continue;
+            int value = projection.getAsInt();
+            int xp = candidate.recipe.estimatedXpPerHour();
+            if (experienceFocused ? value < 0 || xp <= 0 : value < Math.max(1, config.geMinProfitGpHour()))
+                continue;
+            double score = TrainingObjectiveScore.score(objective, value, xp, config.gpWeight(), config.xpWeight());
+            if (score > bestScore)
             {
                 best = candidate;
-                bestScore = value;
+                bestScore = score;
             }
         }
         return best;

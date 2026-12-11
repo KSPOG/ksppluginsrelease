@@ -22,6 +22,15 @@ public final class ProductionRecipeTest
                 check(recipe.ingredients().get(1).quantity == method.secondAmount);
         }
         check(ProcessingProfitMethod.values().length == 28);
+        check(ProcessingProfitMethod.UNCOOKED_MEAT_PIE.firstId == 2315);
+        check(TrainingObjectiveScore.score(KspF2pGatheringProfitConfig.Objective.BALANCED,
+                100_000, 50_000, 50, 50) == 1);
+        check(TrainingObjectiveScore.score(KspF2pGatheringProfitConfig.Objective.GP_PRIORITY,
+                100_000, 0, 0, 0) == 0.75);
+        check(TrainingObjectiveScore.score(KspF2pGatheringProfitConfig.Objective.XP_PRIORITY,
+                0, 50_000, 0, 0) == 0.75);
+        check(TrainingObjectiveScore.score(KspF2pGatheringProfitConfig.Objective.BALANCED,
+                -100_000, 50_000, -1, 0) == 0);
         ProcessingProfitMethod dough = ProcessingProfitMethod.BREAD_DOUGH;
         check(ProductionBatchCalculator.units(dough.recipe, id -> 100, id -> 0,
                 28, 28, dough.extraSlotsPerAttempt) == 9);

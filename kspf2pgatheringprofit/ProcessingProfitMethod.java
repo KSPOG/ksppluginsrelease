@@ -30,7 +30,7 @@ public enum ProcessingProfitMethod
     RUNITE_BAR(Skill.SMITHING, 85, "Runite bar", 2363, 451, 1, 453, 8, null, 0, 450, true, 50, 1.0),
     BREAD_DOUGH(Skill.COOKING, 1, "Bread dough", 2307, 1933, 1, 1937, 1, null, 0, 1200, false, 0, 1.0),
     PIZZA_BASE(Skill.COOKING, 1, "Pizza base", 2283, 1933, 1, 1937, 1, null, 0, 1200, false, 0, 1.0),
-    UNCOOKED_MEAT_PIE(Skill.COOKING, 20, "Uncooked meat pie", 2319, 2313, 1, 2142, 1, null, 0, 1400, false, 0, 1.0),
+    UNCOOKED_MEAT_PIE(Skill.COOKING, 20, "Uncooked meat pie", 2319, 2315, 1, 2142, 1, null, 0, 1400, false, 0, 1.0),
     MEAT_PIZZA(Skill.COOKING, 45, "Meat pizza", 2293, 2289, 1, 2142, 1, null, 0, 1400, false, 26, 1.0),
     ANCHOVY_PIZZA(Skill.COOKING, 55, "Anchovy pizza", 2297, 2289, 1, 319, 1, null, 0, 1400, false, 39, 1.0),
     STRING_GOLD_AMULET(Skill.CRAFTING, 1, "Gold amulet", 1692, 1673, 1, 1759, 1, null, 0, 1600, false, 4, 1.0),
