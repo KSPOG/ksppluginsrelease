@@ -817,8 +817,6 @@ final class KspF2pProfitGe
 
         blockedInputName = null;
         blockedInputRetryAt = 0L;
-        blockedCapitalRetryAt = 0L;
-        blockedCapitalRecipeId = 0;
         blockedInputReason = null;
         preparing = new Trade(GrandExchangeAction.BUY, id, name, missing, price);
         status = "Buying missing gathering input: " + missing + " x " + name;
