@@ -380,6 +380,13 @@ final class KspF2pProcessingController
                 nextActionAt = now + 15_000L;
                 return;
             }
+            if (Rs2Bank.hasWithdrawAsNote())
+            {
+                status = "Setting item withdrawal for " + recipe.outputName;
+                Rs2Bank.setWithdrawAsItem();
+                nextActionAt = now + ACTION_GAP_MS;
+                return;
+            }
             if (recipe.toolId > 0 && !Rs2Inventory.hasItem(recipe.toolId))
             {
                 status = "Withdrawing " + recipe.toolName;
