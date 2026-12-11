@@ -55,6 +55,7 @@ final class KspF2pProfitGe
     // Delays repeated unfulfillable purchase plans without locking the GE sale queue.
     private long blockedCapitalRetryAt;
     private int blockedCapitalRecipeId;
+    private long blockedCapitalBudget = -1L;
     // Per-item positive/negative caching shields the shared Microbot price
     // utility from calls every 600ms while the Wiki API returns bad JSON.
     private final Map<Integer, PriceRecord> priceRecords = new HashMap<>();
@@ -104,6 +105,7 @@ final class KspF2pProfitGe
         blockedInputRetryAt = 0L;
         blockedCapitalRetryAt = 0L;
         blockedCapitalRecipeId = 0;
+        blockedCapitalBudget = -1L;
         blockedInputName = null;
         blockedInputReason = null;
         firstSaleQueuedAt = 0L;
@@ -137,6 +139,7 @@ final class KspF2pProfitGe
         blockedInputRetryAt = 0L;
         blockedCapitalRetryAt = 0L;
         blockedCapitalRecipeId = 0;
+        blockedCapitalBudget = -1L;
         blockedInputName = null;
         blockedInputReason = null;
         collectionPendingAt = 0L;
@@ -406,14 +409,15 @@ final class KspF2pProfitGe
     /** Scan only declared processing outputs; unrelated bank contents are never liquidated. */
     private void reconcileProcessingOutputs()
     {
-        if (!Rs2Bank.isOpen()) return;
+        if (!Rs2Bank.isOpen() || Rs2Bank.getBankLiveEpoch() <= 0) return;
         for (ProcessingProfitMethod method : ProcessingProfitMethod.values())
         {
             long owned = (long) bankCount(method.outputId)
                     + Rs2Inventory.itemQuantity(method.outputId);
             int queued = 0;
             for (Sale sale : sales)
-                if (sale.itemId == method.outputId) queued += sale.quantity;
+                if (sale.itemId == method.outputId)
+                    queued = (int) Math.min(Integer.MAX_VALUE, (long) queued + sale.quantity);
             if (preparing != null && preparing.action == GrandExchangeAction.SELL
                     && preparing.itemId == method.outputId)
                 queued = Math.max(queued, preparing.quantity);
@@ -609,6 +613,7 @@ final class KspF2pProfitGe
             return true;
         }
         if (blockedCapitalRecipeId == recipe.outputId
+                && blockedCapitalBudget == spendingBudget(config)
                 && System.currentTimeMillis() < blockedCapitalRetryAt)
         {
             status = "Insufficient capital: awaiting funds or next evaluation";
@@ -634,12 +639,14 @@ final class KspF2pProfitGe
             restockRecipe = null;
             restockUnits = 0;
             blockedCapitalRecipeId = recipe.outputId;
+            blockedCapitalBudget = spendingBudget(config);
             blockedCapitalRetryAt = System.currentTimeMillis() + 15_000L;
             status = "Insufficient capital: need " + required + " GP for " + minimum + " units";
             return true;
         }
         blockedCapitalRetryAt = 0L;
         blockedCapitalRecipeId = 0;
+        blockedCapitalBudget = -1L;
         LOG.info("KSP F2P funding accepted | recipe={} capital={} required={} affordableUnits={} minimum={}",
                 recipe.name(), spendingBudget(config), recipeCost(recipe, minimum), affordable, minimum);
 
@@ -756,8 +763,6 @@ final class KspF2pProfitGe
         {
             blockedInputName = null;
             blockedInputRetryAt = 0L;
-        blockedCapitalRetryAt = 0L;
-        blockedCapitalRecipeId = 0;
             blockedInputReason = null;
             return false;
         }
@@ -784,8 +789,6 @@ final class KspF2pProfitGe
             // failure. Re-evaluate immediately when the user raises it.
             blockedInputName = null;
             blockedInputRetryAt = 0L;
-        blockedCapitalRetryAt = 0L;
-        blockedCapitalRecipeId = 0;
             blockedInputReason = null;
             status = "GE buy blocked: " + name + " costs " + total
                     + " GP; spending cap " + config.geMaxSpendGp() + " GP";
@@ -804,8 +807,6 @@ final class KspF2pProfitGe
                 // 'retry' that prevents the next valid purchase.
                 blockedInputName = null;
                 blockedInputRetryAt = 0L;
-        blockedCapitalRetryAt = 0L;
-        blockedCapitalRecipeId = 0;
                 blockedInputReason = null;
                 status = "GE buy blocked: " + name + " requires "
                         + (total + config.geCoinReserve()) + " coins incl. reserve; "
