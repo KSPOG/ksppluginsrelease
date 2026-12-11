@@ -329,12 +329,12 @@ final class KspF2pProfitGe
         return true;
     }
 
-    private long spendingBudget(KspF2pGatheringProfitConfig config)
+    long spendingBudget(KspF2pGatheringProfitConfig config)
     {
         long inventory = Rs2Inventory.itemQuantity(COINS);
         long bank = bankCount(COINS);
         long total = inventory + bank;
-        long spendable = Math.max(0L, total - config.geCoinReserve());
+        long spendable = Math.max(0L, total - reserve(config, total));
         long budget = config.geMaxSpendGp() == 0 ? spendable
                 : Math.min(spendable, config.geMaxSpendGp());
         if (Rs2Bank.isOpen() && (budget != lastLoggedBudget || total != lastLoggedTotal))
@@ -345,6 +345,11 @@ final class KspF2pProfitGe
             lastLoggedTotal = total;
         }
         return budget;
+    }
+
+    private long reserve(KspF2pGatheringProfitConfig config, long total)
+    {
+        return Math.max(config.geCoinReserve(), total * Math.max(0, Math.min(100, config.geCoinReservePercent())) / 100L);
     }
 
     private long recipeCost(ProcessingProfitMethod recipe, int batches)
@@ -402,6 +407,17 @@ final class KspF2pProfitGe
         return low;
     }
 
+    boolean recoverCapital(ProcessingProfitMethod active, KspF2pGatheringProfitConfig config)
+    {
+        if (!config.geAutoTrade() || !config.geAutoSell() || isBusy()) return false;
+        if (!ensureFundingSnapshot()) return true;
+        reconcileProcessingOutputs(active, config);
+        if (sales.isEmpty()) return false;
+        forceSale = true;
+        status = "Selling existing outputs to recover capital";
+        return true;
+    }
+
     boolean canFund(ProcessingProfitMethod recipe, KspF2pGatheringProfitConfig config)
     {
         if (recipe == null) return false;
@@ -412,25 +428,28 @@ final class KspF2pProfitGe
     }
 
     /** Scan only declared processing outputs; unrelated bank contents are never liquidated. */
-    private void reconcileProcessingOutputs()
+    private void reconcileProcessingOutputs(ProcessingProfitMethod active, KspF2pGatheringProfitConfig config)
     {
         if (!Rs2Bank.isOpen() || Rs2Bank.getBankLiveEpoch() <= 0) return;
         for (ProcessingProfitMethod method : ProcessingProfitMethod.values())
         {
+            // Retain intermediates needed by the active recipe; never sell them
+            // merely because they are another recipe's output.
+            if (active != null && (method.outputId == active.firstId
+                    || method.outputId == active.secondId || method.outputId == active.toolId))
+                continue;
             long owned = (long) bankCount(method.outputId)
-                    + Rs2Inventory.itemQuantity(method.outputId);
-            int queued = 0;
+                    + Rs2Inventory.itemQuantity(method.outputName, true);
+            int actual = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, owned));
+            Sale existing = null;
             for (Sale sale : sales)
-                if (sale.itemId == method.outputId)
-                    queued = (int) Math.min(Integer.MAX_VALUE, (long) queued + sale.quantity);
-            if (preparing != null && preparing.action == GrandExchangeAction.SELL
-                    && preparing.itemId == method.outputId)
-                queued = Math.max(queued, preparing.quantity);
-            if (pending != null && pending.action == GrandExchangeAction.SELL
-                    && pending.itemId == method.outputId)
-                queued = Math.max(queued, pending.quantity);
-            int additional = (int) Math.max(0L, Math.min(Integer.MAX_VALUE, owned - queued));
-            if (additional > 0) recordSale(method.outputId, method.outputName, additional);
+                if (sale.itemId == method.outputId) { existing = sale; break; }
+            if (existing != null)
+            {
+                if (actual == 0) sales.remove(existing);
+                else existing.quantity = actual;
+            }
+            else if (actual > 0) recordSale(method.outputId, method.outputName, actual);
         }
     }
 
@@ -485,12 +504,7 @@ final class KspF2pProfitGe
             }
             if (collectionRefreshCoins)
             {
-                if (!Rs2Bank.isOpen() || Rs2Bank.getBankLiveEpoch() <= 0)
-                {
-                    status = "Awaiting confirmed sale proceeds: refreshing bank coins";
-                    openNearestBank();
-                    return true;
-                }
+                if (!ensureFundingSnapshot()) return true;
                 if (availableCoins() < collectionCoinsBefore + collectionBankCoinsBefore + collectionExpectedCoins)
                 {
                     if (since > 30_000L)
@@ -501,6 +515,7 @@ final class KspF2pProfitGe
                     else status = "Awaiting confirmed sale proceeds";
                     return true;
                 }
+                received += Math.max(0L, availableCoins() - collectionCoinsBefore - collectionBankCoinsBefore);
                 collectionRefreshCoins = false;
                 collectionCoinsBefore = collectionExpectedCoins = collectionBankCoinsBefore = 0L;
                 blockedCapitalRetryAt = 0L;
@@ -535,7 +550,8 @@ final class KspF2pProfitGe
         }
         if (pending != null) return monitorPending(config);
         if (preparing != null) return prepare(config);
-        if (Rs2Bank.isOpen() && config.geAutoSell()) reconcileProcessingOutputs();
+        // Processing output reconciliation belongs to the processing bank phase,
+        // not every GE tick (which may see stock mid-transfer).
         if (recipeTrip)
         {
             if (!recipePurchases.isEmpty())
@@ -613,7 +629,8 @@ final class KspF2pProfitGe
     {
         if (!config.geAutoTrade() || !config.geAutoBuy() || recipe == null) return false;
         if (isBusy()) return true;
-        if (Rs2Bank.isOpen() && config.geAutoSell()) reconcileProcessingOutputs();
+        if (!ensureFundingSnapshot()) return true;
+        if (config.geAutoSell()) reconcileProcessingOutputs(recipe, config);
         if (restockRecipe != recipe)
         {
             restockRecipe = null;
@@ -621,8 +638,6 @@ final class KspF2pProfitGe
         }
         if (restockRecipe == null && ownedUnits(recipe) > 0) return false;
 
-        if (!ensureFundingSnapshot()) return true;
-        if (config.geAutoSell()) reconcileProcessingOutputs();
         if (config.geAutoSell() && !sales.isEmpty())
         {
             forceSale = true;
@@ -1297,7 +1312,9 @@ final class KspF2pProfitGe
             collectionBankCoinsBefore = bankCoinsBeforeCollect;
             // Capture both balances before issuing collection. The API may
             // synchronously acknowledge an inventory or bank deposit.
-            collectionExpectedCoins = Math.max(0L, (long) filled * offer.price);
+            // GE reports executed consideration rather than the limit price.
+            // Confirm observable net coin growth; do not assume gross proceeds.
+            collectionExpectedCoins = filled > 0 ? 1L : 0L;
         }
         if (trade.action == GrandExchangeAction.BUY)
         {
@@ -1306,7 +1323,7 @@ final class KspF2pProfitGe
         }
         else
         {
-            received += (long) filled * offer.price; // order-price estimate
+            // Record actual observed coin growth after collection is acknowledged.
             Sale sale = sales.peekFirst();
             if (sale != null && sale.itemId == trade.itemId)
             {

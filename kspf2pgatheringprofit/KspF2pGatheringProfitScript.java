@@ -213,6 +213,10 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
                     }
                 }
                 if (!auditProcessingBank()) return;
+                if (Rs2Bank.isOpen() && config.autoIncludeProcessing()
+                        && processingController.method() == null
+                        && processingController.selectBest(config, null) == null
+                        && geController.recoverCapital(null, config)) return;
                 long now = System.currentTimeMillis();
                 long decisionInterval = Math.max(1, config.reevaluateMinutes()) * 60_000L;
                 if (effectiveMode == null || now - lastAutoDecisionAt >= decisionInterval
@@ -333,7 +337,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
             initialBankAuditComplete = true;
             return true;
         }
-        if (Rs2Bank.isOpen())
+        if (Rs2Bank.isOpen() && Rs2Bank.getBankLiveEpoch() > 0)
         {
             initialBankAuditComplete = true;
             // Keep the bank open until the profit decision completes. The
@@ -1419,6 +1423,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
 
     public String getGeStatus() { return geController.status(); }
     public long getGeQueuedValue() { return geController.queuedSaleValue(); }
+    public long getAvailableCapital() { return geController.spendingBudget(config); }
     public long getGeSpent() { return geController.spent(); }
     public long getGeReceived() { return geController.received(); }
 

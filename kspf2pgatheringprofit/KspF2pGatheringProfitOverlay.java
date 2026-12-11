@@ -114,6 +114,7 @@ public class KspF2pGatheringProfitOverlay extends OverlayPanel
         line("Activity time", elapsed(script.getObservedActivityMillis()));
         line("Sampled session", elapsed(script.getObservedSessionMillis()));
         line("GE", shortStatus(script.getGeStatus()));
+        line("Available capital", gp(script.getAvailableCapital()));
         if (script.getGeQueuedValue() > 0)
             line("Queued sales", gp(script.getGeQueuedValue()));
 

@@ -195,6 +195,12 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
             description = "Retain this many coins when purchasing inputs.", position = 5, section = geSection)
     default int geCoinReserve() { return 5000; }
 
+    @Range(min = 0, max = 100)
+    @ConfigItem(keyName = "geCoinReservePercent", name = "Coin reserve (%)",
+            description = "Retain at least this percentage of combined coins, or the fixed reserve if larger. Zero disables the percentage reserve.",
+            position = 13, section = geSection)
+    default int geCoinReservePercent() { return 0; }
+
     @Range(min = 0, max = 100000)
     @ConfigItem(keyName = "geMinProfitGpHour", name = "Minimum projected GP/h",
             description = "Do not buy inputs unless modeled hourly net margin exceeds this amount.", position = 6, section = geSection)
