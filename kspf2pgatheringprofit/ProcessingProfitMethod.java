@@ -1,6 +1,9 @@
 package net.runelite.client.plugins.microbot.kspf2pgatheringprofit;
 
 import net.runelite.api.Skill;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 /**
  * Supported bank-stock F2P processing recipes. Prices are read at selection
@@ -36,6 +39,28 @@ public enum ProcessingProfitMethod
     public final int toolId, unitsHour;
     public final boolean furnace;
 
+    /** Read-only recipe metadata; legacy fields remain source compatible. */
+    public enum ProductionType { INVENTORY_COMBINATION, TOOL_BASED, FURNACE_SMELTING }
+
+    public static final class Ingredient
+    {
+        public final int itemId;
+        public final int quantity;
+        public final boolean stackable;
+
+        private Ingredient(int itemId, int quantity, boolean stackable)
+        {
+            this.itemId = itemId;
+            this.quantity = quantity;
+            this.stackable = stackable;
+        }
+    }
+
+    public final ProductionType productionType;
+    public final List<Ingredient> ingredients;
+    public final int outputQuantity;
+    public final List<Integer> reusableTools;
+
     ProcessingProfitMethod(Skill skill, int level, String outputName, int outputId,
                            int firstId, int firstAmount, int secondId, int secondAmount,
                            String toolName, int toolId, int unitsHour, boolean furnace)
@@ -52,5 +77,13 @@ public enum ProcessingProfitMethod
         this.toolId = toolId;
         this.unitsHour = unitsHour;
         this.furnace = furnace;
+        this.productionType = furnace ? ProductionType.FURNACE_SMELTING
+                : toolId > 0 ? ProductionType.TOOL_BASED : ProductionType.INVENTORY_COMBINATION;
+        List<Ingredient> inputs = new ArrayList<>();
+        if (firstId > 0 && firstAmount > 0) inputs.add(new Ingredient(firstId, firstAmount, false));
+        if (secondId > 0 && secondAmount > 0) inputs.add(new Ingredient(secondId, secondAmount, false));
+        this.ingredients = Collections.unmodifiableList(inputs);
+        this.outputQuantity = 1;
+        this.reusableTools = toolId > 0 ? Collections.singletonList(toolId) : Collections.emptyList();
     }
 }
