@@ -37,7 +37,23 @@ public enum ProcessingProfitMethod
     STRING_SAPPHIRE_AMULET(Skill.CRAFTING, 1, "Sapphire amulet", 1694, 1675, 1, 1759, 1, null, 0, 1600, false, 4, 1.0),
     STRING_EMERALD_AMULET(Skill.CRAFTING, 1, "Emerald amulet", 1696, 1677, 1, 1759, 1, null, 0, 1600, false, 4, 1.0),
     STRING_RUBY_AMULET(Skill.CRAFTING, 1, "Ruby amulet", 1698, 1679, 1, 1759, 1, null, 0, 1600, false, 4, 1.0),
-    STRING_DIAMOND_AMULET(Skill.CRAFTING, 1, "Diamond amulet", 1700, 1681, 1, 1759, 1, null, 0, 1600, false, 4, 1.0);
+    STRING_DIAMOND_AMULET(Skill.CRAFTING, 1, "Diamond amulet", 1700, 1681, 1, 1759, 1, null, 0, 1600, false, 4, 1.0),
+
+    CRAFT_GOLD_RING(5, "Gold ring", 1635, 0, "Ring mould", 1592, 15.0),
+    CRAFT_GOLD_NECKLACE(6, "Gold necklace", 1654, 0, "Necklace mould", 1597, 20.0),
+    CRAFT_GOLD_AMULET(8, "Gold amulet (u)", 1673, 0, "Amulet mould", 1595, 30.0),
+    CRAFT_SAPPHIRE_RING(20, "Sapphire ring", 1637, 1607, "Ring mould", 1592, 40.0),
+    CRAFT_SAPPHIRE_NECKLACE(22, "Sapphire necklace", 1656, 1607, "Necklace mould", 1597, 55.0),
+    CRAFT_SAPPHIRE_AMULET(24, "Sapphire amulet (u)", 1675, 1607, "Amulet mould", 1595, 65.0),
+    CRAFT_EMERALD_RING(27, "Emerald ring", 1639, 1605, "Ring mould", 1592, 55.0),
+    CRAFT_EMERALD_NECKLACE(29, "Emerald necklace", 1658, 1605, "Necklace mould", 1597, 60.0),
+    CRAFT_EMERALD_AMULET(31, "Emerald amulet (u)", 1677, 1605, "Amulet mould", 1595, 70.0),
+    CRAFT_RUBY_RING(34, "Ruby ring", 1641, 1603, "Ring mould", 1592, 70.0),
+    CRAFT_RUBY_NECKLACE(40, "Ruby necklace", 1660, 1603, "Necklace mould", 1597, 75.0),
+    CRAFT_RUBY_AMULET(50, "Ruby amulet (u)", 1679, 1603, "Amulet mould", 1595, 85.0),
+    CRAFT_DIAMOND_RING(43, "Diamond ring", 1643, 1601, "Ring mould", 1592, 85.0),
+    CRAFT_DIAMOND_NECKLACE(56, "Diamond necklace", 1662, 1601, "Necklace mould", 1597, 90.0),
+    CRAFT_DIAMOND_AMULET(70, "Diamond amulet (u)", 1681, 1601, "Amulet mould", 1595, 100.0);
 
     public final Skill skill;
     public final int level;
@@ -73,9 +89,27 @@ public enum ProcessingProfitMethod
     final ProductionRecipe recipe;
     final int extraSlotsPerAttempt;
 
+    ProcessingProfitMethod(int level, String outputName, int outputId, int gemId,
+                           String mouldName, int mouldId, double xp)
+    {
+        this(Skill.CRAFTING, level, outputName, outputId, 2357, 1, gemId, gemId == 0 ? 0 : 1,
+                mouldName, mouldId, 550, ProductionType.JEWELLERY, xp, 1.0);
+    }
+
     ProcessingProfitMethod(Skill skill, int level, String outputName, int outputId,
                            int firstId, int firstAmount, int secondId, int secondAmount,
                            String toolName, int toolId, int unitsHour, boolean furnace, double xp, double successProbability)
+    {
+        this(skill, level, outputName, outputId, firstId, firstAmount, secondId, secondAmount,
+                toolName, toolId, unitsHour, furnace ? ProductionType.FURNACE_SMELTING
+                        : toolId > 0 ? ProductionType.TOOL_BASED : ProductionType.INVENTORY_COMBINATION,
+                xp, successProbability);
+    }
+
+    ProcessingProfitMethod(Skill skill, int level, String outputName, int outputId,
+                           int firstId, int firstAmount, int secondId, int secondAmount,
+                           String toolName, int toolId, int unitsHour, ProductionType productionType,
+                           double xp, double successProbability)
     {
         this.skill = skill;
         this.level = level;
@@ -88,9 +122,9 @@ public enum ProcessingProfitMethod
         this.toolName = toolName;
         this.toolId = toolId;
         this.unitsHour = unitsHour;
-        this.furnace = furnace;
-        this.productionType = furnace ? ProductionType.FURNACE_SMELTING
-                : toolId > 0 ? ProductionType.TOOL_BASED : ProductionType.INVENTORY_COMBINATION;
+        this.productionType = productionType;
+        this.furnace = productionType == ProductionType.FURNACE_SMELTING;
+        boolean jewellery = productionType == ProductionType.JEWELLERY;
         List<Ingredient> inputs = new ArrayList<>();
         if (firstId > 0 && firstAmount > 0) inputs.add(new Ingredient(firstId, firstAmount, false));
         if (secondId > 0 && secondAmount > 0) inputs.add(new Ingredient(secondId, secondAmount, false));
@@ -98,8 +132,9 @@ public enum ProcessingProfitMethod
         this.extraSlotsPerAttempt = firstId == 1933 && secondId == 1937 ? 1 : 0;
         this.recipe = new ProductionRecipe(skill, level, productionType, outputId, 1, inputs,
                 toolId > 0 ? List.of(toolId) : List.of(), List.of(), xp, unitsHour, successProbability,
-                furnace ? ProductionRecipe.Station.FURNACE : ProductionRecipe.Station.NONE,
-                furnace ? ProductionRecipe.Interface.FURNACE_SMELTING : ProductionRecipe.Interface.MAKE_QUANTITY, 0);
+                furnace || jewellery ? ProductionRecipe.Station.FURNACE : ProductionRecipe.Station.NONE,
+                jewellery ? ProductionRecipe.Interface.GOLD_JEWELLERY
+                        : furnace ? ProductionRecipe.Interface.FURNACE_SMELTING : ProductionRecipe.Interface.MAKE_QUANTITY, 0);
         this.ingredients = recipe.ingredients();
         this.outputQuantity = recipe.outputQuantity();
         this.reusableTools = recipe.reusableTools();

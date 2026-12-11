@@ -21,7 +21,25 @@ public final class ProductionRecipeTest
             if (method.secondId > 0)
                 check(recipe.ingredients().get(1).quantity == method.secondAmount);
         }
-        check(ProcessingProfitMethod.values().length == 28);
+        check(ProcessingProfitMethod.values().length == 43);
+        int jewelleryCount = 0;
+        for (ProcessingProfitMethod method : ProcessingProfitMethod.values())
+        {
+            if (method.productionType != ProductionType.JEWELLERY) continue;
+            jewelleryCount++;
+            check(!method.furnace && method.recipe.station() == ProductionRecipe.Station.FURNACE);
+            check(method.recipe.interaction() == ProductionRecipe.Interface.GOLD_JEWELLERY);
+            check(method.firstId == 2357 && method.firstAmount == 1 && method.toolId > 0);
+        }
+        check(jewelleryCount == 15);
+        ProductionRecipe goldRing = ProcessingProfitMethod.CRAFT_GOLD_RING.recipe;
+        check(goldRing.outputId() == 1635 && goldRing.reusableTools().equals(List.of(1592)));
+        check(ProductionBatchCalculator.units(goldRing, id -> 100, id -> 0, 28, 28, 0) == 27);
+        ProductionRecipe diamondAmulet = ProcessingProfitMethod.CRAFT_DIAMOND_AMULET.recipe;
+        check(diamondAmulet.outputId() == 1681 && diamondAmulet.level() == 70);
+        check(diamondAmulet.requirementsFor(13).equals(Map.of(1595, 1L, 2357, 13L, 1601, 13L)));
+        check(ProductionBatchCalculator.units(diamondAmulet, id -> 100, id -> 0, 28, 28, 0) == 13);
+        check(!diamondAmulet.hasRequirements(id -> id == 1595 ? 0 : 13));
         check(ProcessingProfitMethod.UNCOOKED_MEAT_PIE.firstId == 2315);
         check(TrainingObjectiveScore.score(KspF2pGatheringProfitConfig.Objective.BALANCED,
                 100_000, 50_000, 50, 50) == 1);
@@ -75,7 +93,7 @@ public final class ProductionRecipeTest
         {
             check(expected.getMessage().contains("duplicate"));
         }
-        System.out.println("Production recipe and batch tests passed (28 recipes, including 18 legacy definitions).");
+        System.out.println("Production recipe and batch tests passed (43 recipes, including 18 legacy definitions).");
     }
 
     private static ProductionRecipe create(List<Ingredient> inputs)

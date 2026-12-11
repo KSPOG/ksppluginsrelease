@@ -500,3 +500,12 @@ than rebuilding the full client, e.g.:
 The source release repository does not include the full Microbot dependency
 classpath. A local Microbot client test is required to validate live
 movement, targeting, loot ownership, and banking.
+
+### F2P gold jewellery
+
+The Crafting processing targets include rings, necklaces, and unstrung amulets
+in gold, sapphire, emerald, ruby, and diamond variants. The plugin takes the
+matching reusable mould and gold bars, plus cut gems where applicable. These
+recipes use Al Kharid's gold crafting interface. Stringing remains a separate
+production method that uses a ball of wool. The 550 attempts/hour jewellery
+rate is a planning estimate before measured travel and banking delays.
