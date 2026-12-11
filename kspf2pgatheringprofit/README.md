@@ -525,3 +525,10 @@ The Smithing processing targets include 22 bronze, iron, steel, mithril, adamant
 from the Varrock West anvil. The plugin budgets a hammer and the required
 number of bars per product. The 450 attempts/hour rate is a planning estimate.
 Bar smelting continues to use the furnace path.
+
+### Wool spinning
+
+Select Ball of wool in Crafting processing to spin wool at Lumbridge Castle.
+The wheel is on the first floor above ground. The route banks one floor up.
+Each batch takes up to 28 wool and yields one ball of wool per input.
+The recipe uses an estimated rate of 950 attempts per hour.

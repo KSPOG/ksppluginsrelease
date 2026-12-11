@@ -21,7 +21,7 @@ public final class ProductionRecipeTest
             if (method.secondId > 0)
                 check(recipe.ingredients().get(1).quantity == method.secondAmount);
         }
-        check(ProcessingProfitMethod.values().length == 72);
+        check(ProcessingProfitMethod.values().length == 73);
         int jewelleryCount = 0;
         for (ProcessingProfitMethod method : ProcessingProfitMethod.values())
         {
@@ -55,6 +55,13 @@ public final class ProductionRecipeTest
         check(mithrilSword.requirementsFor(1).equals(Map.of(2347, 1L, 2359, 2L)));
         check(!AnvilProduction.hasMixedBars(2363, lookup(Map.of(2363, 25, 2357, 1))));
         check(AnvilProduction.hasMixedBars(2363, lookup(Map.of(2363, 25, 2359, 1))));
+        ProductionRecipe wool = ProcessingProfitMethod.SPIN_WOOL.recipe;
+        check(wool.station() == ProductionRecipe.Station.SPINNING_WHEEL);
+        check(wool.outputId() == 1759 && wool.xpPerSuccess() == 2.5 && wool.level() == 1);
+        check(wool.requirementsFor(28).equals(Map.of(1737, 28L)));
+        check(ProductionBatchCalculator.units(wool, id -> 28, id -> 0, 28, 28, 0) == 28);
+        check(WoolSpinningProduction.WHEEL.getPlane() == 1);
+        check(WoolSpinningProduction.BANK.getWorldPoint().getPlane() == 2);
         check(jewelleryCount == 15);
         ProductionRecipe goldRing = ProcessingProfitMethod.CRAFT_GOLD_RING.recipe;
         check(goldRing.outputId() == 1635 && goldRing.reusableTools().equals(List.of(1592)));
@@ -117,7 +124,7 @@ public final class ProductionRecipeTest
         {
             check(expected.getMessage().contains("duplicate"));
         }
-        System.out.println("Production recipe and batch tests passed (72 recipes, including 18 legacy definitions).");
+        System.out.println("Production recipe and batch tests passed (73 recipes, including 18 legacy definitions).");
     }
 
     private static ProductionRecipe create(List<Ingredient> inputs)

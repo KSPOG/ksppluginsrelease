@@ -58,7 +58,12 @@ final class KspF2pProfitBank
         lastClickedEntityId = -1;
     }
 
-    static synchronized boolean open()
+    static boolean open()
+    {
+        return open(null);
+    }
+
+    static synchronized boolean open(BankLocation preferred)
     {
         if (Rs2Bank.isOpen())
         {
@@ -73,12 +78,12 @@ final class KspF2pProfitBank
         // bank (e.g. AUTO switched to furnace production). Reevaluate the
         // destination if no bank route is in progress and the player is now
         // substantially closer to a DIFFERENT accessible F2P bank.
-        BankLocation nearest = chooseBank(player);
+        BankLocation nearest = preferred == null ? chooseBank(player) : preferred;
         boolean activeRoute = Rs2Player.isMoving() || Rs2Walker.getCurrentTarget() != null;
         if (destination == null ||
                 (!activeRoute && nearest != destination &&
-                        player.distanceTo2D(nearest.getWorldPoint()) + 15
-                                < player.distanceTo2D(destination.getWorldPoint())))
+                        (preferred != null || player.distanceTo2D(nearest.getWorldPoint()) + 15
+                                < player.distanceTo2D(destination.getWorldPoint()))))
         {
             BankLocation old = destination;
             destination = nearest;
