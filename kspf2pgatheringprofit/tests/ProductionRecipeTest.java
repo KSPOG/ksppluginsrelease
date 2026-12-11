@@ -14,13 +14,14 @@ public final class ProductionRecipeTest
     {
         for (ProcessingProfitMethod method : ProcessingProfitMethod.values())
         {
+            check(KspF2pGatheringProfitConfig.ProcessingTarget.valueOf(method.name()) != null);
             ProductionRecipe recipe = method.recipe;
             check(recipe.outputQuantity() == 1 && recipe.outputId() == method.outputId);
             check(recipe.ingredients().getFirst().itemId == method.firstId);
             if (method.secondId > 0)
                 check(recipe.ingredients().get(1).quantity == method.secondAmount);
         }
-        check(ProcessingProfitMethod.values().length == 21);
+        check(ProcessingProfitMethod.values().length == 28);
         ProcessingProfitMethod dough = ProcessingProfitMethod.BREAD_DOUGH;
         check(ProductionBatchCalculator.units(dough.recipe, id -> 100, id -> 0,
                 28, 28, dough.extraSlotsPerAttempt) == 9);
@@ -59,7 +60,7 @@ public final class ProductionRecipeTest
         {
             check(expected.getMessage().contains("duplicate"));
         }
-        System.out.println("Production recipe and batch tests passed (21 recipes, including 18 legacy definitions).");
+        System.out.println("Production recipe and batch tests passed (28 recipes, including 18 legacy definitions).");
     }
 
     private static ProductionRecipe create(List<Ingredient> inputs)
