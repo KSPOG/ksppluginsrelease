@@ -176,8 +176,10 @@ final class KspF2pProcessingController
             if (config.processingTarget() != KspF2pGatheringProfitConfig.ProcessingTarget.AUTO
                     && !candidate.name().equals(config.processingTarget().name())) continue;
             if (Rs2Player.getRealSkillLevel(candidate.skill) < candidate.level) continue;
-            if (!hasStock(candidate) && (ge == null || !ge.canFund(candidate, config))) continue;
+            boolean manual = config.processingTarget() != KspF2pGatheringProfitConfig.ProcessingTarget.AUTO;
+            if (!manual && !hasStock(candidate) && (ge == null || !ge.canFund(candidate, config))) continue;
             int value = projectedProfitPerHour(candidate);
+            if (manual) return candidate;
             if (value < config.geMinProfitGpHour()) continue;
             if (value > bestScore)
             {
@@ -229,7 +231,13 @@ final class KspF2pProcessingController
             {
                 lastPickAt = System.currentTimeMillis();
                 Skill filter = skillForMode(config.skillMode());
-                choose(selectBest(config, filter));
+                ProcessingProfitMethod next = selectBest(config, filter);
+                if (next == null && ge != null && ge.recoverCapital(null, config))
+                {
+                    status = ge.status();
+                    return;
+                }
+                choose(next);
             }
             return;
         }
@@ -359,7 +367,10 @@ final class KspF2pProcessingController
 
             if (ge != null && ge.ensureRecipe(recipe, config))
             {
-                status = "Preparing GE inputs for " + recipe.outputName;
+                status = ge.status();
+                if (status.startsWith("Insufficient capital")
+                        && config.processingTarget() == KspF2pGatheringProfitConfig.ProcessingTarget.AUTO)
+                    choose(null);
                 return;
             }
             if (!hasStock(recipe))
@@ -553,7 +564,8 @@ final class KspF2pProcessingController
         int toSell = Math.min(unsoldProduced, deposited);
         if (toSell > 0)
         {
-            ge.recordSale(pendingOutputDepositId, pendingOutputDepositName, toSell);
+            // The GE bank reconciliation owns the absolute output quantity.
+            // Do not add a second delta for the same deposit.
             unsoldProduced -= toSell;
         }
         pendingOutputDepositId = pendingOutputBeforeDeposit = 0;
