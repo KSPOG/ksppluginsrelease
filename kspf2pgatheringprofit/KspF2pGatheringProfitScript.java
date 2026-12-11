@@ -400,8 +400,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         if (processing != null)
         {
             int processingGp = processingController.projectedProfitPerHour(processing);
-            int estimatedXp = processing.skill == Skill.COOKING ? 3_000
-                    : processing.skill == Skill.CRAFTING ? 11_000 : 9_000;
+            int estimatedXp = processing.recipe.estimatedXpPerHour();
             double rating = score(processingGp, estimatedXp);
             if (rating > best)
             {
@@ -524,17 +523,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
 
     private double score(int gp, int xp)
     {
-        switch (config.objective())
-        {
-            case MAX_GP: return gp;
-            case MAX_XP: return xp;
-            case GP_PRIORITY: return gp * .75 + xp * .25;
-            case XP_PRIORITY: return gp * .25 + xp * .75;
-            default:
-                int total = Math.max(1, config.gpWeight() + config.xpWeight());
-                return gp * (config.gpWeight() / (double) total)
-                        + xp * (config.xpWeight() / (double) total);
-        }
+        return TrainingObjectiveScore.score(config.objective(), gp, xp, config.gpWeight(), config.xpWeight());
     }
 
     private int unitValue(GatheringMethod candidate)

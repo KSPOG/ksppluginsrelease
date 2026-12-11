@@ -87,16 +87,12 @@ final class KspF2pProcessingController
     /** Profit per hour AFTER GE sale tax and input prices, before travel. */
     int projectedProfitPerHour(ProcessingProfitMethod recipe)
     {
-        if (recipe == null) return 0;
-        long outputPrice = unitPrice(recipe.outputId);
-        long ingredients = (long) recipe.firstAmount * inputPrice(recipe.firstId)
-                + (long) recipe.secondAmount * inputPrice(recipe.secondId);
-        if (outputPrice <= 0 || ingredients <= 0) return 0;
-        // The F2P iron furnace success rate is 50% without a special effect.
-        long netUnit = (recipe == ProcessingProfitMethod.IRON_BAR ? outputPrice / 2 : outputPrice)
-                - ingredients - outputPrice / 50;
-        long hourly = netUnit * recipe.unitsHour;
-        return (int) Math.min(Integer.MAX_VALUE, Math.max(0, hourly));
+        return recipe == null ? 0 : projectedMargin(recipe).orElse(0);
+    }
+
+    private java.util.OptionalInt projectedMargin(ProcessingProfitMethod recipe)
+    {
+        return recipe.recipe.estimatedProfitPerHour(this::inputPrice, unitPrice(recipe.outputId));
     }
 
     private int unitPrice(int id)
@@ -131,18 +127,12 @@ final class KspF2pProcessingController
     boolean hasInventoryInputs(ProcessingProfitMethod recipe)
     {
         if (recipe == null) return false;
-        return Rs2Inventory.itemQuantity(recipe.firstId) >= recipe.firstAmount
-                && (recipe.secondId == 0
-                    || Rs2Inventory.itemQuantity(recipe.secondId) >= recipe.secondAmount)
-                && (recipe.toolId == 0 || Rs2Inventory.hasItem(recipe.toolId));
+        return recipe.recipe.hasRequirements(Rs2Inventory::itemQuantity);
     }
 
     boolean hasStock(ProcessingProfitMethod recipe)
     {
-        if (recipe == null) return false;
-        return available(recipe.firstId) >= recipe.firstAmount
-                && (recipe.secondId == 0 || available(recipe.secondId) >= recipe.secondAmount)
-                && (recipe.toolId == 0 || available(recipe.toolId) > 0);
+        return recipe != null && recipe.recipe.hasRequirements(this::available);
     }
 
     private int available(int itemId)
@@ -169,7 +159,10 @@ final class KspF2pProcessingController
     ProcessingProfitMethod selectBest(KspF2pGatheringProfitConfig config, Skill filter)
     {
         ProcessingProfitMethod best = null;
-        int bestScore = 0;
+        double bestScore = Double.NEGATIVE_INFINITY;
+        KspF2pGatheringProfitConfig.Objective objective = config.objective();
+        boolean experienceFocused = objective == KspF2pGatheringProfitConfig.Objective.MAX_XP
+                || objective == KspF2pGatheringProfitConfig.Objective.XP_PRIORITY;
         for (ProcessingProfitMethod candidate : ProcessingProfitMethod.values())
         {
             if (filter != null && candidate.skill != filter) continue;
@@ -178,13 +171,18 @@ final class KspF2pProcessingController
             if (Rs2Player.getRealSkillLevel(candidate.skill) < candidate.level) continue;
             boolean manual = config.processingTarget() != KspF2pGatheringProfitConfig.ProcessingTarget.AUTO;
             if (!manual && !hasStock(candidate) && (ge == null || !ge.canFund(candidate, config))) continue;
-            int value = projectedProfitPerHour(candidate);
             if (manual) return candidate;
-            if (value < config.geMinProfitGpHour()) continue;
-            if (value > bestScore)
+            java.util.OptionalInt projection = projectedMargin(candidate);
+            if (projection.isEmpty()) continue;
+            int value = projection.getAsInt();
+            int xp = candidate.recipe.estimatedXpPerHour();
+            if (experienceFocused ? value < 0 || xp <= 0 : value < Math.max(1, config.geMinProfitGpHour()))
+                continue;
+            double score = TrainingObjectiveScore.score(objective, value, xp, config.gpWeight(), config.xpWeight());
+            if (score > bestScore)
             {
                 best = candidate;
-                bestScore = value;
+                bestScore = score;
             }
         }
         return best;
@@ -390,22 +388,27 @@ final class KspF2pProcessingController
                 return;
             }
             int secondHeld = recipe.secondId == 0 ? 0 : Rs2Inventory.itemQuantity(recipe.secondId);
-            int slots = Rs2Inventory.emptySlotCount();
-            int units = Math.min(available(recipe.firstId) / recipe.firstAmount,
-                    (slots + remaining + secondHeld) / (recipe.firstAmount + recipe.secondAmount));
-            if (recipe.secondId > 0)
-                units = Math.min(units, available(recipe.secondId) / recipe.secondAmount);
-            int firstMissing = units * recipe.firstAmount - remaining;
-            int secondMissing = units * recipe.secondAmount - secondHeld;
-            if (firstMissing < 0 || secondMissing < 0)
+            int units = ProductionBatchCalculator.units(recipe.recipe, this::available,
+                    Rs2Inventory::itemQuantity, Rs2Inventory.emptySlotCount(), 28, recipe.extraSlotsPerAttempt);
+            if (units == 0)
             {
+                int excessId = remaining > recipe.firstAmount ? recipe.firstId
+                        : secondHeld > recipe.secondAmount ? recipe.secondId : 0;
+                if (excessId == 0)
+                {
+                    status = "Not enough inventory space for " + recipe.outputName;
+                    nextActionAt = now + 5_000L;
+                    return;
+                }
                 status = "Rebalancing leftover recipe ingredients";
-                trackBankAction(firstMissing < 0 ? recipe.firstId : recipe.secondId);
+                trackBankAction(excessId);
                 if (recipe.toolId > 0) Rs2Bank.depositAllExcept(recipe.toolId);
                 else Rs2Bank.depositAll();
                 nextActionAt = now + ACTION_GAP_MS;
                 return;
             }
+            int firstMissing = units * recipe.firstAmount - remaining;
+            int secondMissing = units * recipe.secondAmount - secondHeld;
             if (firstMissing > 0)
             {
                 status = "Withdrawing input for " + recipe.outputName;
