@@ -287,7 +287,9 @@ final class KspF2pProcessingController
 
         // A bank trip ends each batch; prefer the selected recipe while stock
         // remains, and return to AUTO selection when its inputs are exhausted.
-        if (Rs2Bank.isOpen() || !hasInventoryInputs(recipe))
+        if (Rs2Bank.isOpen() || !hasInventoryInputs(recipe)
+                || (recipe.productionType == ProcessingProfitMethod.ProductionType.ANVIL_SMITHING
+                && AnvilProduction.hasMixedBars(recipe.firstId, Rs2Inventory::itemQuantity)))
         {
             // Bank travel and withdrawal are not processing stalls. Restart
             // the production watchdog only after the next actual click.

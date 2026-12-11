@@ -1,5 +1,6 @@
 package net.runelite.client.plugins.microbot.kspf2pgatheringprofit;
 
+import java.util.function.IntUnaryOperator;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
@@ -13,6 +14,20 @@ final class AnvilProduction
     private static final int MAKE_QUANTITY_VARBIT = 2224;
 
     private AnvilProduction() {}
+
+    /** A Smith click can open another tier if those bars are carried as well. */
+    static boolean hasMixedBars(int expectedBar, IntUnaryOperator quantity)
+    {
+        for (ProcessingProfitMethod method : ProcessingProfitMethod.values())
+        {
+            if (method.furnace && method.outputId != expectedBar
+                    && method != ProcessingProfitMethod.GOLD_BAR
+                    && method != ProcessingProfitMethod.SILVER_BAR
+                    && quantity.applyAsInt(method.outputId) > 0)
+                return true;
+        }
+        return false;
+    }
 
     static boolean isOpen()
     {

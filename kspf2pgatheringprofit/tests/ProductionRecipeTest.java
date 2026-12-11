@@ -21,7 +21,7 @@ public final class ProductionRecipeTest
             if (method.secondId > 0)
                 check(recipe.ingredients().get(1).quantity == method.secondAmount);
         }
-        check(ProcessingProfitMethod.values().length == 60);
+        check(ProcessingProfitMethod.values().length == 72);
         int jewelleryCount = 0;
         for (ProcessingProfitMethod method : ProcessingProfitMethod.values())
         {
@@ -44,6 +44,17 @@ public final class ProductionRecipeTest
         check(platebody.recipe.requirementsFor(5).equals(Map.of(2347, 1L, 2353, 25L)));
         check(platebody.recipe.xpPerSuccess() == 187.5 && platebody.outputId == 1119);
         check(ProductionBatchCalculator.units(platebody.recipe, id -> 100, id -> 0, 28, 28, 0) == 5);
+        ProductionRecipe runePlate = ProcessingProfitMethod.SMITH_RUNE_PLATEBODY.recipe;
+        check(runePlate.outputId() == 1127 && runePlate.level() == 99 && runePlate.xpPerSuccess() == 375);
+        check(runePlate.requirementsFor(5).equals(Map.of(2347, 1L, 2363, 25L)));
+        ProductionRecipe adamantHammer = ProcessingProfitMethod.SMITH_ADAMANT_WARHAMMER.recipe;
+        check(adamantHammer.level() == 79 && adamantHammer.xpPerSuccess() == 187.5);
+        check(adamantHammer.requirementsFor(9).equals(Map.of(2347, 1L, 2361, 27L)));
+        ProductionRecipe mithrilSword = ProcessingProfitMethod.SMITH_MITHRIL_SCIMITAR.recipe;
+        check(mithrilSword.level() == 55 && mithrilSword.xpPerSuccess() == 100);
+        check(mithrilSword.requirementsFor(1).equals(Map.of(2347, 1L, 2359, 2L)));
+        check(!AnvilProduction.hasMixedBars(2363, lookup(Map.of(2363, 25, 2357, 1))));
+        check(AnvilProduction.hasMixedBars(2363, lookup(Map.of(2363, 25, 2359, 1))));
         check(jewelleryCount == 15);
         ProductionRecipe goldRing = ProcessingProfitMethod.CRAFT_GOLD_RING.recipe;
         check(goldRing.outputId() == 1635 && goldRing.reusableTools().equals(List.of(1592)));
@@ -106,7 +117,7 @@ public final class ProductionRecipeTest
         {
             check(expected.getMessage().contains("duplicate"));
         }
-        System.out.println("Production recipe and batch tests passed (60 recipes, including 18 legacy definitions).");
+        System.out.println("Production recipe and batch tests passed (72 recipes, including 18 legacy definitions).");
     }
 
     private static ProductionRecipe create(List<Ingredient> inputs)
