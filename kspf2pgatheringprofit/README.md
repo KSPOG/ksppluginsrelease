@@ -521,7 +521,7 @@ stock. Tanning is outside this production path.
 
 ### F2P anvil smithing
 
-The Smithing processing targets include ten bronze, iron, and steel products
+The Smithing processing targets include 22 bronze, iron, steel, mithril, adamant, and rune products
 from the Varrock West anvil. The plugin budgets a hammer and the required
 number of bars per product. The 450 attempts/hour rate is a planning estimate.
 Bar smelting continues to use the furnace path.

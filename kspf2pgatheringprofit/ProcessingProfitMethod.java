@@ -72,7 +72,20 @@ public enum ProcessingProfitMethod
     SMITH_IRON_PLATEBODY(33, "Iron platebody", 1115, 2351, 5, 125.0, 22),
     SMITH_STEEL_SCIMITAR(35, "Steel scimitar", 1325, 2353, 2, 75.0, 11),
     SMITH_STEEL_WARHAMMER(39, "Steel warhammer", 1339, 2353, 3, 112.5, 16),
-    SMITH_STEEL_PLATEBODY(48, "Steel platebody", 1119, 2353, 5, 187.5, 22);
+    SMITH_STEEL_PLATEBODY(48, "Steel platebody", 1119, 2353, 5, 187.5, 22),
+
+    SMITH_MITHRIL_DAGGER(50, "Mithril dagger", 1209, 2359, 1, 50.0, 9),
+    SMITH_MITHRIL_SCIMITAR(55, "Mithril scimitar", 1329, 2359, 2, 100.0, 11),
+    SMITH_MITHRIL_WARHAMMER(59, "Mithril warhammer", 1343, 2359, 3, 150.0, 16),
+    SMITH_MITHRIL_PLATEBODY(68, "Mithril platebody", 1121, 2359, 5, 250.0, 22),
+    SMITH_ADAMANT_DAGGER(70, "Adamant dagger", 1211, 2361, 1, 62.5, 9),
+    SMITH_ADAMANT_SCIMITAR(75, "Adamant scimitar", 1331, 2361, 2, 125.0, 11),
+    SMITH_ADAMANT_WARHAMMER(79, "Adamant warhammer", 1345, 2361, 3, 187.5, 16),
+    SMITH_ADAMANT_PLATEBODY(88, "Adamant platebody", 1123, 2361, 5, 312.5, 22),
+    SMITH_RUNE_DAGGER(85, "Rune dagger", 1213, 2363, 1, 75.0, 9),
+    SMITH_RUNE_SCIMITAR(90, "Rune scimitar", 1333, 2363, 2, 150.0, 11),
+    SMITH_RUNE_WARHAMMER(94, "Rune warhammer", 1347, 2363, 3, 225.0, 16),
+    SMITH_RUNE_PLATEBODY(99, "Rune platebody", 1127, 2363, 5, 375.0, 22);
 
     public final Skill skill;
     public final int level;
