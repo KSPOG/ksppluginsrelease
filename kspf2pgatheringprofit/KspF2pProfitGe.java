@@ -72,6 +72,7 @@ final class KspF2pProfitGe
     private boolean collectionRefreshCoins;
     private long collectionCoinsBefore;
     private long collectionExpectedCoins;
+    private long collectionStartedAt;
     private long bankBalanceOpenAt;
     private long lastLoggedBudget = -1L;
     private long lastLoggedTotal = -1L;
@@ -116,7 +117,7 @@ final class KspF2pProfitGe
         collectionSlot = null;
         collectionWasBuy = false;
         collectionRefreshCoins = false;
-        collectionCoinsBefore = collectionExpectedCoins = 0L;
+        collectionCoinsBefore = collectionExpectedCoins = collectionStartedAt = 0L;
         bankBalanceOpenAt = 0L;
         lastLoggedBudget = lastLoggedTotal = -1L;
         collectionBankBefore = collectionQuantity = 0;
@@ -150,7 +151,7 @@ final class KspF2pProfitGe
         collectionSlot = null;
         collectionWasBuy = false;
         collectionRefreshCoins = false;
-        collectionCoinsBefore = collectionExpectedCoins = 0L;
+        collectionCoinsBefore = collectionExpectedCoins = collectionStartedAt = 0L;
         bankBalanceOpenAt = 0L;
         lastLoggedBudget = lastLoggedTotal = -1L;
         collectionBankBefore = collectionQuantity = 0;
@@ -501,7 +502,7 @@ final class KspF2pProfitGe
                     return true;
                 }
                 collectionRefreshCoins = false;
-                collectionCoinsBefore = collectionExpectedCoins = 0L;
+                collectionCoinsBefore = collectionExpectedCoins = collectionStartedAt = 0L;
                 blockedCapitalRetryAt = 0L;
             }
             if (recipeTrip && collectionWasBuy)
