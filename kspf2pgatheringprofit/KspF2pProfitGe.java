@@ -282,22 +282,17 @@ final class KspF2pProfitGe
         long inventory = Rs2Inventory.itemQuantity(COINS);
         long bank = bankCount(COINS);
         long total = inventory + bank;
-        long spendable = Math.max(0L, total - reserve(config, total));
-        long budget = config.geMaxSpendGp() == 0 ? spendable
-                : Math.min(spendable, config.geMaxSpendGp());
+        GeSpendingBudget limits = GeSpendingBudget.calculate(total, config.geCoinReserve(),
+                config.geCoinReservePercent(), config.geMaxSpendGp());
+        long budget = limits.spendable();
         if (Rs2Bank.isOpen() && (budget != lastLoggedBudget || total != lastLoggedTotal))
         {
             LOG.info("KSP F2P GE funds | inventory={} bank={} total={} reserve={} cap={} budget={}",
-                    inventory, bank, total, config.geCoinReserve(), config.geMaxSpendGp(), budget);
+                    inventory, bank, total, limits.reserve(), config.geMaxSpendGp(), budget);
             lastLoggedBudget = budget;
             lastLoggedTotal = total;
         }
         return budget;
-    }
-
-    private long reserve(KspF2pGatheringProfitConfig config, long total)
-    {
-        return Math.max(config.geCoinReserve(), total * Math.max(0, Math.min(100, config.geCoinReservePercent())) / 100L);
     }
 
     private long ownedQuantity(int id)
@@ -810,7 +805,7 @@ final class KspF2pProfitGe
                     + " GP; spending cap " + config.geMaxSpendGp() + " GP";
             return true;
         }
-        if (total + config.geCoinReserve() > availableCoins())
+        if (total > spendingBudget(config))
         {
             if (config.geAutoSell() && !sales.isEmpty())
             {
@@ -824,9 +819,8 @@ final class KspF2pProfitGe
                 blockedInputName = null;
                 blockedInputRetryAt = 0L;
                 blockedInputReason = null;
-                status = "GE buy blocked: " + name + " requires "
-                        + (total + config.geCoinReserve()) + " coins incl. reserve; "
-                        + availableCoins() + " available";
+                status = "GE buy blocked: " + name + " requires " + total
+                        + " GP; available after reserve " + spendingBudget(config) + " GP";
             }
             return true;
         }
@@ -894,7 +888,12 @@ final class KspF2pProfitGe
                     return true;
                 }
             }
-            else needed += config.geCoinReserve();
+            else if (needed > spendingBudget(config))
+            {
+                preparing = null;
+                status = "GE purchase exceeds the current spendable budget";
+                return false;
+            }
             if (Rs2Inventory.itemQuantity(COINS) < needed)
             {
                 if (recipeTrip && !Rs2Bank.isOpen())
