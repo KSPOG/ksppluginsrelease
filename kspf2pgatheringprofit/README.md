@@ -532,3 +532,12 @@ Select Ball of wool in Crafting processing to spin wool at Lumbridge Castle.
 The wheel is on the first floor above ground. The route banks one floor up.
 Each batch takes up to 28 wool and yields one ball of wool per input.
 The recipe uses an estimated rate of 950 attempts per hour.
+
+### No-burn fish cooking
+
+The Edgeville stove supports shrimps, anchovies, sardine, herring, trout, pike,
+salmon, tuna, lobster, and swordfish. A recipe becomes eligible at its documented
+no-burn level for a normal range, with the fire threshold used where the stove
+does not reduce burns. The recipe's underlying game unlock remains separate.
+Lower-level cooking with burns is outside these estimates. Banking uses
+Edgeville, and the 1,000 attempts/hour figure is a planning estimate.
