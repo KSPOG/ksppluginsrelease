@@ -40,7 +40,7 @@ public enum ProcessingProfitMethod
     public final boolean furnace;
 
     /** Read-only recipe metadata; legacy fields remain source compatible. */
-    public enum ProductionType { INVENTORY_COMBINATION, TOOL_BASED, FURNACE_SMELTING }
+    public enum ProductionType { INVENTORY_COMBINATION, TOOL_BASED, FURNACE_SMELTING, JEWELLERY, LEATHER_CRAFTING, SPINNING, COOKING, ANVIL_SMITHING, TANNING }
 
     public static final class Ingredient
     {
@@ -48,8 +48,9 @@ public enum ProcessingProfitMethod
         public final int quantity;
         public final boolean stackable;
 
-        private Ingredient(int itemId, int quantity, boolean stackable)
+        public Ingredient(int itemId, int quantity, boolean stackable)
         {
+            if (itemId <= 0 || quantity <= 0) throw new IllegalArgumentException("Invalid ingredient");
             this.itemId = itemId;
             this.quantity = quantity;
             this.stackable = stackable;
