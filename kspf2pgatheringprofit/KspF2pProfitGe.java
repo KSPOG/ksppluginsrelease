@@ -73,7 +73,6 @@ final class KspF2pProfitGe
     private long collectionCoinsBefore;
     private long collectionExpectedCoins;
     private long collectionBankCoinsBefore;
-    private long collectionInventoryCoinsAtIssue;
     private long bankBalanceOpenAt;
     private long lastLoggedBudget = -1L;
     private long lastLoggedTotal = -1L;
@@ -118,7 +117,7 @@ final class KspF2pProfitGe
         collectionSlot = null;
         collectionWasBuy = false;
         collectionRefreshCoins = false;
-        collectionCoinsBefore = collectionExpectedCoins = collectionBankCoinsBefore = collectionInventoryCoinsAtIssue = 0L;
+        collectionCoinsBefore = collectionExpectedCoins = collectionBankCoinsBefore = 0L;
         bankBalanceOpenAt = 0L;
         lastLoggedBudget = lastLoggedTotal = -1L;
         collectionBankBefore = collectionQuantity = 0;
@@ -152,7 +151,7 @@ final class KspF2pProfitGe
         collectionSlot = null;
         collectionWasBuy = false;
         collectionRefreshCoins = false;
-        collectionCoinsBefore = collectionExpectedCoins = collectionBankCoinsBefore = collectionInventoryCoinsAtIssue = 0L;
+        collectionCoinsBefore = collectionExpectedCoins = collectionBankCoinsBefore = 0L;
         bankBalanceOpenAt = 0L;
         lastLoggedBudget = lastLoggedTotal = -1L;
         collectionBankBefore = collectionQuantity = 0;
@@ -503,7 +502,7 @@ final class KspF2pProfitGe
                     return true;
                 }
                 collectionRefreshCoins = false;
-                collectionCoinsBefore = collectionExpectedCoins = collectionBankCoinsBefore = collectionInventoryCoinsAtIssue = 0L;
+                collectionCoinsBefore = collectionExpectedCoins = collectionBankCoinsBefore = 0L;
                 blockedCapitalRetryAt = 0L;
             }
             if (recipeTrip && collectionWasBuy)
@@ -1296,7 +1295,6 @@ final class KspF2pProfitGe
         {
             collectionCoinsBefore = inventoryCoinsBeforeCollect;
             collectionBankCoinsBefore = bankCoinsBeforeCollect;
-            collectionInventoryCoinsAtIssue = inventoryCoinsBeforeCollect;
             // Capture both balances before issuing collection. The API may
             // synchronously acknowledge an inventory or bank deposit.
             collectionExpectedCoins = Math.max(0L, (long) filled * offer.price);
