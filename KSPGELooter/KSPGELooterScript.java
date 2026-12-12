@@ -96,6 +96,12 @@ public class KSPGELooterScript extends KspBreakAwareScript
     private volatile boolean stopping;
     private boolean ownsPriorityPause;
     private boolean ownsBankPause;
+    private KSPGELooterPriorityPlugins priorityPlugins;
+
+    public void setPriorityPlugins(KSPGELooterPriorityPlugins coordinator)
+    {
+        this.priorityPlugins = coordinator;
+    }
 
     // Targets that repeatedly fail or are not collision-reachable are ignored
     // until that exact ground item disappears. This prevents a single bad
@@ -265,6 +271,7 @@ public class KSPGELooterScript extends KspBreakAwareScript
         rejectedLootTargets.clear();
         staffOfFireEquipped = insideArea = priorityTakeoverActive = priorityPauseOwned = ownsPriorityPause = false;
         ownsBankPause = false;
+        if (priorityPlugins != null) priorityPlugins.release();
     }
 
     private void logWait(String reason)
@@ -313,6 +320,7 @@ public class KSPGELooterScript extends KspBreakAwareScript
         {
             priorityPauseOwned = true;
             Microbot.pauseAllScripts.compareAndSet(false, true);
+            if (priorityPlugins != null) priorityPlugins.acquire();
             return;
         }
 
@@ -321,18 +329,21 @@ public class KSPGELooterScript extends KspBreakAwareScript
             // Promote the bank lease to the priority lease without dropping the pause.
             ownsBankPause = false;
             ownsPriorityPause = priorityPauseOwned = true;
+            if (priorityPlugins != null) priorityPlugins.acquire();
             return;
         }
 
         if (Microbot.pauseAllScripts.compareAndSet(false, true))
         {
             ownsPriorityPause = priorityPauseOwned = true;
+            if (priorityPlugins != null) priorityPlugins.acquire();
             Microbot.log("KSP GE Looter Priority Mode: paused other scripts; waiting for safe UI handoff");
         }
         else
         {
             // A pre-existing pause belongs to someone else: never clear it on release.
             priorityPauseOwned = false;
+            if (priorityPlugins != null) priorityPlugins.release();
         }
     }
 
@@ -341,6 +352,7 @@ public class KSPGELooterScript extends KspBreakAwareScript
         priorityTakeoverActive = false;
         priorityPauseOwned = false;
         priorityReleaseAt = priorityHandoffReadyAt = 0L;
+        if (priorityPlugins != null) priorityPlugins.release();
         if (!ownsPriorityPause) return;
 
         ownsPriorityPause = false;
