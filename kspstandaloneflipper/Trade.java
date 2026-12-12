@@ -95,6 +95,13 @@ final class Trade {
                 : cost / purchased * outstanding() + (cost % purchased) * outstanding() / purchased;
     }
 
+    void discardUnsentBuy() {
+        if (phase != Phase.BUY_INTENT || purchased != 0 || cost != 0)
+            throw new IllegalStateException("Cannot discard an observed order");
+        phase = Phase.ARCHIVED;
+        reason = "Buy cancelled before dispatch";
+    }
+
     void review(String why) {
         phase = Phase.REVIEW;
         reason = why;

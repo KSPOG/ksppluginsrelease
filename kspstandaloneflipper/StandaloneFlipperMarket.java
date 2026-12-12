@@ -25,10 +25,25 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                     });
     private volatile Map<Integer, Quote> quotes = Collections.emptyMap();
     private volatile long updated;
+    private volatile long volumeExpiry;
+    private JsonObject cachedHour;
+    private long cachedStamp;
+    private final Map<String, Long> nextWarning = new HashMap<>();
+    private String hourMode;
+    private static final int HOUR = 3600, FIVE_MINUTES = 300;
+
+    private boolean usable() {
+        long now = System.currentTimeMillis();
+        return updated > 0
+                && now >= updated
+                && now - updated <= 180000
+                && now / 1000 <= volumeExpiry;
+    }
+
     private volatile String marketStatus = "Waiting for first download";
 
     String status() {
-        return updated > 0 && ageSeconds() > 180 ? "Stale - " + marketStatus : marketStatus;
+        return updated > 0 && !usable() ? "Stale - " + marketStatus : marketStatus;
     }
 
     long ageSeconds() {
@@ -77,18 +92,16 @@ final class StandaloneFlipperMarket implements AutoCloseable {
         executor.scheduleWithFixedDelay(this::refresh, 0, 60, TimeUnit.SECONDS);
     }
 
-    Collection<Quote> quotes() {
-        return System.currentTimeMillis() - updated <= 180000
-                ? quotes.values()
-                : Collections.emptyList();
+    synchronized Collection<Quote> quotes() {
+        return usable() ? quotes.values() : Collections.emptyList();
     }
 
     boolean current(Quote quote) {
         return this.quote(quote.id) == quote;
     }
 
-    private Quote quote(int id) {
-        return System.currentTimeMillis() - updated <= 180000 ? quotes.get(id) : null;
+    private synchronized Quote quote(int id) {
+        return usable() ? quotes.get(id) : null;
     }
 
     interface Source {
@@ -148,13 +161,136 @@ final class StandaloneFlipperMarket implements AutoCloseable {
         return StandaloneFlipperStrategy.margin(low, high);
     }
 
+    static long completedStart(long now, int period) {
+        return Math.floorDiv(now, period) * period - period;
+    }
+
+    private static long timestamp(JsonObject root) {
+        JsonElement value = root.get("timestamp");
+        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber())
+            return -1;
+        try {
+            return value.getAsBigDecimal().longValueExact();
+        } catch (ArithmeticException | NumberFormatException bad) {
+            return -1;
+        }
+    }
+
     static JsonObject bucket(JsonObject root, long now, int period) {
-        long stamp = root.get("timestamp").getAsLong();
+        long stamp = timestamp(root);
         if (stamp <= 0 || stamp > now || now - stamp > 2L * period + 180)
-            throw new IllegalArgumentException("Invalid volume timestamp");
+            throw new IllegalArgumentException(
+                    "Invalid volume timestamp periodSeconds="
+                            + period
+                            + " received="
+                            + root.get("timestamp")
+                            + " expected="
+                            + completedStart(now, period)
+                            + " now="
+                            + now
+                            + " ageSeconds="
+                            + (stamp > 0 ? Long.toString(now - stamp) : "unknown")
+                            + " maxAgeSeconds="
+                            + (2L * period + 180));
         JsonObject data = root.getAsJsonObject("data");
         if (data == null) throw new IllegalArgumentException("Missing bucket data");
         return data;
+    }
+
+    private void warn(String endpoint, Exception ex) {
+        long now = System.currentTimeMillis();
+        if (now >= nextWarning.getOrDefault(endpoint, 0L)) {
+            LOG.warn(
+                    "Standalone Flipper | endpoint={} unavailable reason={}",
+                    endpoint,
+                    ex.toString());
+            nextWarning.put(endpoint, now + 300000);
+        }
+    }
+
+    private JsonObject volume(String path, int period, long expected) throws Exception {
+        JsonObject root = source.fetch(path).getAsJsonObject();
+        long now = System.currentTimeMillis() / 1000;
+        JsonObject data = bucket(root, now, period);
+        long stamp = timestamp(root);
+        if (expected > 0 && stamp != expected)
+            throw new IllegalArgumentException(
+                    "Wrong interval received="
+                            + stamp
+                            + " expected="
+                            + expected
+                            + " ageSeconds="
+                            + (now - stamp));
+        if (data.size() == 0) throw new IllegalArgumentException("Empty volume bucket");
+        if (period == HOUR) {
+            boolean valid = false;
+            for (Map.Entry<String, JsonElement> entry : data.entrySet()) {
+                if (!entry.getValue().isJsonObject()) continue;
+                JsonObject v = entry.getValue().getAsJsonObject();
+                if (num(v, "highPriceVolume") > 0 && num(v, "lowPriceVolume") > 0) {
+                    valid = true;
+                    break;
+                }
+            }
+            if (!valid) throw new IllegalArgumentException("No two-sided hourly volumes");
+            if (stamp < cachedStamp)
+                throw new IllegalArgumentException(
+                        "Regressed hourly timestamp received="
+                                + stamp
+                                + " previous="
+                                + cachedStamp);
+            cachedHour = data;
+            cachedStamp = stamp;
+        }
+        return data;
+    }
+
+    private JsonObject hourly() throws Exception {
+        // The CDN can lag behind the latest completed UTC interval. Never extend the age limit.
+        long now = System.currentTimeMillis() / 1000;
+        long expected = completedStart(now, HOUR);
+        if (cachedHour != null && cachedStamp == expected) {
+            hourMode = "cached 1h";
+            return cachedHour;
+        }
+        try {
+            hourMode = "1h";
+            return volume("1h", HOUR, 0);
+        } catch (InterruptedException stop) {
+            throw stop;
+        } catch (Exception failure) {
+            warn("1h", failure);
+        }
+        now = System.currentTimeMillis() / 1000;
+        expected = completedStart(now, HOUR);
+        try {
+            hourMode = "recovered 1h";
+            return volume("1h?timestamp=" + expected, HOUR, expected);
+        } catch (InterruptedException stop) {
+            throw stop;
+        } catch (Exception failure) {
+            warn("1h retry", failure);
+            long age = System.currentTimeMillis() / 1000 - cachedStamp;
+            if (cachedHour == null || age < 0 || age > 2L * HOUR + 180) throw failure;
+            hourMode = "cached 1h";
+            return cachedHour;
+        }
+    }
+
+    private JsonObject recent() throws InterruptedException {
+        try {
+            return volume("5m", FIVE_MINUTES, 0);
+        } catch (InterruptedException stop) {
+            throw stop;
+        } catch (Exception failure) {
+            warn("5m", failure);
+            return new JsonObject();
+        }
+    }
+
+    private static JsonObject row(JsonObject data, String id) {
+        JsonElement value = data.get(id);
+        return value != null && value.isJsonObject() ? value.getAsJsonObject() : null;
     }
 
     void refresh() {
@@ -166,16 +302,8 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                 mappingAt = now;
             }
             JsonObject latest = source.fetch("latest").getAsJsonObject().getAsJsonObject("data");
-            JsonObject hourly =
-                    bucket(
-                            source.fetch("1h").getAsJsonObject(),
-                            System.currentTimeMillis() / 1000,
-                            3600);
-            JsonObject recent =
-                    bucket(
-                            source.fetch("5m").getAsJsonObject(),
-                            System.currentTimeMillis() / 1000,
-                            300);
+            JsonObject hourly = hourly();
+            JsonObject recent = recent();
             Map<Integer, Quote> next = new HashMap<>();
             for (JsonElement e : mapping) {
                 JsonObject m = e.getAsJsonObject();
@@ -190,12 +318,13 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                         || limit <= 0
                         || !latest.has("" + id)
                         || !hourly.has("" + id)) continue;
-                JsonObject p = latest.getAsJsonObject("" + id), v = hourly.getAsJsonObject("" + id);
+                JsonObject p = row(latest, "" + id), v = row(hourly, "" + id);
+                if (p == null || v == null) continue;
                 int low = num(p, "low"),
                         high = num(p, "high"),
                         volume = Math.min(num(v, "highPriceVolume"), num(v, "lowPriceVolume"));
                 if (low <= 0 || high <= low || volume <= 0) continue;
-                JsonObject shortTerm = recent.getAsJsonObject(Integer.toString(id));
+                JsonObject shortTerm = row(recent, Integer.toString(id));
                 long fast = historicalMargin(shortTerm), hourlyMargin = historicalMargin(v);
                 int deviation = Integer.MAX_VALUE;
                 if (shortTerm != null) {
@@ -232,9 +361,22 @@ final class StandaloneFlipperMarket implements AutoCloseable {
             }
             if (next.isEmpty()) throw new IllegalStateException("Empty market snapshot");
             if (executor.isShutdown()) return;
-            quotes = Collections.unmodifiableMap(next);
-            updated = System.currentTimeMillis();
-            marketStatus = "Ready";
+            long expires = cachedStamp + 2L * HOUR + 180;
+            if (System.currentTimeMillis() / 1000 > expires)
+                throw new IllegalStateException("Hourly volume expired during refresh");
+            synchronized (this) {
+                if (executor.isShutdown()) return;
+                volumeExpiry = expires;
+                quotes = Collections.unmodifiableMap(next);
+                updated = System.currentTimeMillis();
+                marketStatus = recent.size() == 0 ? "Ready - 1h only" : "Ready";
+            }
+            LOG.info(
+                    "Standalone Flipper | volume={} stamp={} ageSeconds={} fiveMinuteRows={}",
+                    hourMode,
+                    cachedStamp,
+                    updated / 1000 - cachedStamp,
+                    recent.size());
             LOG.info(
                     "Standalone Flipper | market ready mapping={} latest={} hourly={}"
                             + " usableQuotes={} elapsedMs={}",
@@ -258,7 +400,7 @@ final class StandaloneFlipperMarket implements AutoCloseable {
     }
 
     @Override
-    public void close() {
+    public synchronized void close() {
         executor.shutdownNow();
         quotes = Collections.emptyMap();
         updated = 0;

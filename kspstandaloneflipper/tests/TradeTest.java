@@ -32,7 +32,16 @@ public final class TradeTest {
     }
 
     public static void main(String[] args) throws Exception {
+        Trade skipped = buy();
+        skipped.discardUnsentBuy();
+        assert Trade.read(skipped.snapshot()).finished();
+        assert new History.Stats(Collections.singleton(skipped), 0).count == 0;
         Trade t = sale();
+        try {
+            t.discardUnsentBuy();
+            throw new AssertionError("Discarded sale");
+        } catch (IllegalStateException expected) {
+        }
         Path dir = Files.createTempDirectory("trade");
         StandaloneFlipperJournal journal = new StandaloneFlipperJournal(dir, "test");
         journal.save(t.snapshot(), new Properties());

@@ -882,7 +882,10 @@ public final class StandaloneFlipperScript extends Script {
                 || !StandaloneFlipperStrategy.fresh(q.lowTime, dispatchTime, config.maxAge())
                 || !StandaloneFlipperStrategy.fresh(q.highTime, dispatchTime, config.maxAge())
                 || !unchanged(v, active, 0)) {
-            review("Buy interrupted before dispatch");
+            // This branch precedes processOffer. No order has been submitted.
+            active.discardUnsentBuy();
+            persist();
+            report("Quote or client changed - rescanning");
             return;
         }
         report("Buying " + q.name);
