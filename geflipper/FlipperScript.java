@@ -31,6 +31,8 @@ import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.Script;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
+import net.runelite.client.plugins.microbot.util.player.Rs2Player;
+import net.runelite.client.plugins.microbot.util.combat.Rs2Combat;
 import net.runelite.client.plugins.microbot.util.grandexchange.Rs2GrandExchange;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
@@ -79,6 +81,8 @@ public final class FlipperScript extends Script
     private String lastDecisionState = "";
     private volatile String overlayStatus = "Starting";
     private final FlipperWaiting waiting = new FlipperWaiting();
+    private long logoutRequestedAt;
+    private long lastTitleUpdate;
 
     String getOverlayStatus() { return overlayStatus; }
     private GeInputPrompt lastShortcutPrompt;
@@ -111,27 +115,48 @@ public final class FlipperScript extends Script
     {
         try
         {
+            long now = System.currentTimeMillis();
+            if (!config.smartWaiting())
+            {
+                if (waiting.isWaiting() || logoutRequestedAt != 0) waiting.reset();
+                logoutRequestedAt = 0;
+            }
+            if (logoutRequestedAt != 0)
+            {
+                if (!Microbot.isLoggedIn())
+                {
+                    waiting.begin(now, config.waitMinMinutes(), config.waitMaxMinutes());
+                    logoutRequestedAt = 0;
+                    LOG.info("GE Flipper waiting period started after logout");
+                }
+                else if (now - logoutRequestedAt < 10_000)
+                {
+                    return;
+                }
+                else
+                {
+                    logoutRequestedAt = 0;
+                    waiting.reset();
+                    LOG.warn("GE Flipper logout not confirmed; resuming offer monitoring");
+                }
+            }
             if (waiting.isWaiting())
             {
-                if (!config.smartWaiting() || Microbot.isLoggedIn())
+                if (Microbot.isLoggedIn())
                 {
                     waiting.reset();
+                    LOG.info("GE Flipper returned online; resuming offer monitoring");
                 }
                 else
                 {
                     overlayStatus = waiting.status();
-                    waiting.updateTitle();
+                    if (now - lastTitleUpdate >= 1000)
+                    {
+                        lastTitleUpdate = now;
+                        waiting.updateTitle();
+                    }
                     return;
                 }
-            }
-            if (config.smartWaiting() && !Microbot.isLoggedIn()
-                    && waiting.ready(System.currentTimeMillis(), config.waitOfferAgeMinutes())
-                    && "Offers pending - log out to wait".equals(overlayStatus))
-            {
-                waiting.begin(System.currentTimeMillis(), config.waitMinMinutes(), config.waitMaxMinutes());
-                overlayStatus = waiting.status();
-                waiting.updateTitle();
-                return;
             }
             if (!super.run() || !Microbot.isLoggedIn())
             {
@@ -211,9 +236,15 @@ public final class FlipperScript extends Script
                     && !isOfferSetupScreenOpen() && !isChatboxInputOpen()
                     && waiting.ready(System.currentTimeMillis(), config.waitOfferAgeMinutes()))
             {
-                // Let the player initiate logout, then retain the wait status
-                // while offline. No login credentials or external login control.
-                overlayStatus = "Offers pending - log out to wait";
+                if (Rs2Combat.inCombat() || Rs2Bank.isOpen()
+                        || Microbot.pauseAllScripts.get()
+                        || Rs2Widget.isWidgetVisible(InterfaceID.Trademain.ACCEPT)
+                        || Rs2Widget.isWidgetVisible(InterfaceID.Tradeconfirm.TRADE2ACCEPT))
+                    return;
+                overlayStatus = "Waiting for GE offers - logging out";
+                logoutRequestedAt = System.currentTimeMillis();
+                LOG.info("GE Flipper requesting logout for unchanged pending offers");
+                Rs2Player.logout();
                 return;
             }
             ensureGrandExchangeAvailable();
@@ -990,6 +1021,8 @@ public final class FlipperScript extends Script
     public void shutdown()
     {
         waiting.reset();
+        logoutRequestedAt = 0;
+        lastTitleUpdate = 0;
         inventoryPrepared = false;
         lastShortcutPrompt = null;
         nextActionAt = 0L;
