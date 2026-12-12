@@ -134,7 +134,12 @@ final class ProductionRecipe
 
     int estimatedXpPerHour()
     {
-        return (int) Math.round(xpPerSuccess * successProbability * attemptsPerHour);
+        return estimatedXpPerHour(successProbability);
+    }
+
+    int estimatedXpPerHour(double chance)
+    {
+        return (int) Math.round(xpPerSuccess * chance * attemptsPerHour);
     }
 
     boolean hasRequirements(IntUnaryOperator quantity)
@@ -187,7 +192,13 @@ final class ProductionRecipe
     /** Empty when an input or output quote is unavailable. Returns signed estimates. */
     java.util.OptionalInt estimatedProfitPerHour(IntUnaryOperator buyPrice, int outputPrice)
     {
-        if (outputPrice <= 0) return java.util.OptionalInt.empty();
+        return estimatedProfitPerHour(buyPrice, outputPrice, successProbability);
+    }
+
+    java.util.OptionalInt estimatedProfitPerHour(IntUnaryOperator buyPrice, int outputPrice, double chance)
+    {
+        if (outputPrice <= 0 || !Double.isFinite(chance) || chance <= 0 || chance > 1)
+            return java.util.OptionalInt.empty();
         double inputCost = feePerAttempt;
         for (List<Ingredient> inputs : List.of(ingredients, consumables))
         {
@@ -199,7 +210,7 @@ final class ProductionRecipe
             }
         }
         double netOutputPerAttempt = ((long) outputPrice - outputPrice / 50)
-                * outputQuantity * successProbability;
+                * outputQuantity * chance;
         double hourly = (netOutputPerAttempt - inputCost) * attemptsPerHour;
         return java.util.OptionalInt.of((int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, hourly)));
     }

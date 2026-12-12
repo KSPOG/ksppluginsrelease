@@ -31,7 +31,8 @@ public final class ConfigCompatibilityTest
         for (String name : "MAX_GP MAX_XP BALANCED GP_PRIORITY XP_PRIORITY COMBINED CUSTOM".split(" "))
             KspF2pGatheringProfitConfig.Objective.valueOf(name);
         KspF2pGatheringProfitConfig config = new KspF2pGatheringProfitConfig() {};
-        if (config.allowTrainingLoss() || config.saveGeHistory() || config.adaptivePace()
+        if (config.allowRangeBurns() || config.stockOnly() || config.protectCoinGoal()
+                || config.reinvestPercent() != 100 || config.preferGoals() || config.allowTrainingLoss() || config.saveGeHistory() || config.adaptivePace()
                 || config.marketScreen() || config.maxRestockUnits() != 0 || config.coinGoal() != 0)
             throw new AssertionError("Unexpected opt-in default");
         if (!"ksp-f2p-gathering-profit".equals(KspF2pGatheringProfitConfig.GROUP))

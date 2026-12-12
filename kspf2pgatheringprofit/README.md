@@ -612,7 +612,7 @@ With market screening enabled, production restocks also check Microbot's per-ite
 
 ## Range baking
 
-Bread, redberry pie, meat pie, apple pie, plain pizza and cake use the Edgeville stove. Selection requires the ordinary range threshold in the [Cooking burn table](https://oldschool.runescape.wiki/w/Cooking/Burn_level). An unexpected burnt bake pauses new production by default. Turning off that option banks burnt items on the next deposit.
+Bread, redberry pie, meat pie, apple pie, plain pizza and cake use the Edgeville stove. Default selection requires the ordinary range threshold in the [Cooking burn table](https://oldschool.runescape.wiki/w/Cooking/Burn_level). An unexpected burnt bake pauses new production by default. Turning off that option banks burnt items on the next deposit.
 
 Bring prepared uncooked pizza or uncooked cake. These two inputs are never ordered. Cost estimates use pizza base, tomato and cheese, or flour, milk and egg. The cake tin returns, so a fresh cake batch reserves 14 spaces for tins. The existing-stock sale scan skips the six new baked foods. The plugin can still queue newly produced and deposited food for sale.
 
@@ -628,3 +628,9 @@ With **Save GE history**, the local journal also stores completed batch results 
 - **Prioritize unfinished goals** ranks an eligible unfinished goal ahead of methods without a goal. The selected objective breaks ties within each group. The overlay estimates time remaining from skill-specific gains after one minute of session time.
 - **Owned processing inputs only** disables processing purchases and automatic capital recovery. It does not turn off sales of generated outputs or supply purchases for unrelated activities.
 - **Protect coin goal** adds the coin goal to the minimum balance calculation. **Reinvest per restock** limits each new plan to a percentage of the balance after reserves. The GP cap applies last. With 10,000 coins, a protected goal of 6,000, no larger reserve and 50% reinvestment, the limit is (10,000 − 6,000) × 50% = 2,000 GP before any lower cap.
+
+## Cooking before the no-burn level
+
+This option is disabled by default. It uses ordinary-range probabilities for shrimps, anchovies, sardine, herring, trout, pike, tuna, lobster, bread, meat pie, apple pie, plain pizza and cake. Salmon, swordfish and redberry pie still require their no-burn thresholds. Estimates use the real Cooking level, without boosts or special ranges. They reduce XP and saleable output while charging for every attempt. Expected burns are banked with zero projected sale value.
+
+The interpolation in `RangeChance` fits ordinary-range points in the OSRS Wiki item charts, including [bread](https://oldschool.runescape.wiki/w/Bread), [plain pizza](https://oldschool.runescape.wiki/w/Plain_pizza), [trout](https://oldschool.runescape.wiki/w/Trout) and [lobster](https://oldschool.runescape.wiki/w/Lobster). It is a projection. Confirm observed yields in the client before using a narrow estimated margin.

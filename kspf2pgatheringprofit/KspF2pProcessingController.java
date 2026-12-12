@@ -63,11 +63,26 @@ final class KspF2pProcessingController
     private volatile String status = "Waiting for processing recipe";
     private volatile long grossOutputValue, inputCost;
     private final MarketHistory marketHistory = new MarketHistory();
-    private boolean screen;
+    private boolean screen, allowBurns;
+    private int cookingLevel;
+
+    private double success(ProcessingProfitMethod recipe)
+    {
+        return recipe.productionType == ProcessingProfitMethod.ProductionType.COOKING
+                ? RangeChance.success(recipe, cookingLevel, allowBurns) : recipe.recipe.successProbability();
+    }
+
+    int projectedXpPerHour(ProcessingProfitMethod recipe)
+    {
+        return recipe.recipe.estimatedXpPerHour(success(recipe));
+    }
     private volatile MarketHistory.Summary currentMarket;
 
-    void pollHistory(boolean enabled)
+    void pollHistory(KspF2pGatheringProfitConfig config)
     {
+        boolean enabled = config.marketScreen();
+        allowBurns = config.allowRangeBurns();
+        cookingLevel = Rs2Player.getRealSkillLevel(Skill.COOKING);
         screen = enabled;
         marketHistory.poll(enabled);
         currentMarket = enabled && method != null ? marketHistory.lookup(method.outputId) : null;
@@ -148,7 +163,7 @@ final class KspF2pProcessingController
             if (history == null || history.hourlyVolume <= 0) return java.util.OptionalInt.empty();
             output = history.conservativePrice(output);
         }
-        return recipe.recipe.estimatedProfitPerHour(this::inputPrice, output);
+        return recipe.recipe.estimatedProfitPerHour(this::inputPrice, output, success(recipe));
     }
 
     private int unitPrice(int id) { return ge == null ? 0 : ge.quote(id, false); }
@@ -197,7 +212,7 @@ final class KspF2pProcessingController
     private boolean eligible(KspF2pGatheringProfitConfig config, ProcessingProfitMethod candidate, int gp)
     {
         int units = gp < 0 ? Math.min(28, candidate.recipe.ownedUnits(this::available)) : 0;
-        return policy.permits(config, gp, candidate.recipe.estimatedXpPerHour(),
+        return policy.permits(config, gp, projectedXpPerHour(candidate),
                 candidate.unitsHour, units, units > 0);
     }
 
@@ -208,7 +223,7 @@ final class KspF2pProcessingController
         if (!screen) return factor;
         MarketHistory.Summary history = marketHistory.lookup(candidate.outputId);
         return history == null ? 0 : Math.min(factor, history.capacity(
-                candidate.unitsHour * candidate.recipe.successProbability() * candidate.outputQuantity));
+                candidate.unitsHour * success(candidate) * candidate.outputQuantity));
     }
 
     double selectionScore(KspF2pGatheringProfitConfig config, ProcessingProfitMethod candidate,
@@ -242,8 +257,8 @@ final class KspF2pProcessingController
             if (!SkillGoals.allows(config, candidate.skill)) continue;
             if (config.processingTarget() != KspF2pGatheringProfitConfig.ProcessingTarget.AUTO
                     && !candidate.name().equals(config.processingTarget().name())) continue;
-            int level = Rs2Player.getRealSkillLevel(candidate.skill);
-            if (level < candidate.minimumSelectionLevel || SkillGoals.reached(config, candidate.skill, level)) continue;
+            int level = candidate.skill == Skill.COOKING ? cookingLevel : Rs2Player.getRealSkillLevel(candidate.skill);
+            if (RangeChance.success(candidate, level, allowBurns) <= 0 || SkillGoals.reached(config, candidate.skill, level)) continue;
             boolean manual = config.processingTarget() != KspF2pGatheringProfitConfig.ProcessingTarget.AUTO;
             if ((config.stockOnly() || BakedFood.stockOnly(candidate.firstId)) && !hasStock(candidate)) continue;
             boolean needsInputs = !manual && !hasStock(candidate);
@@ -255,7 +270,7 @@ final class KspF2pProcessingController
             java.util.OptionalInt projection = projectedMargin(candidate);
             if (projection.isEmpty()) continue;
             int value = projection.getAsInt();
-            int xp = candidate.recipe.estimatedXpPerHour();
+            int xp = projectedXpPerHour(candidate);
             if (!eligible(config, candidate, value)) continue;
             if (unfunded)
             {
@@ -328,9 +343,11 @@ final class KspF2pProcessingController
                 {
                     ProcessingProfitMethod requested = ProcessingProfitMethod.valueOf(target.name());
                     if (requested.productionType == ProcessingProfitMethod.ProductionType.COOKING
-                            && Rs2Player.getRealSkillLevel(requested.skill) < requested.minimumSelectionLevel)
+                            && success(requested) <= 0)
                     {
-                        status = "Requires Cooking " + requested.minimumSelectionLevel + " for no-burn production";
+                        int required = RangeChance.success(requested, requested.level, allowBurns) > 0
+                                ? requested.level : requested.minimumSelectionLevel;
+                        status = "Requires Cooking " + required + " for selected range settings";
                         return;
                     }
                 }
@@ -422,7 +439,7 @@ final class KspF2pProcessingController
         }
         lastOutputCount = produced;
         lastInputCount = remaining;
-        if (unexpectedBurn && config.pauseOnBurn())
+        if (unexpectedBurn && config.pauseOnBurn() && success(recipe) >= 1.0)
         {
             productionBlocked = true;
             status = "Unexpected burn: check Cooking level";
@@ -621,7 +638,7 @@ final class KspF2pProcessingController
             if (recipe.secondId > 0)
                 held = Math.min(held, Rs2Inventory.itemQuantity(recipe.secondId) / recipe.secondAmount);
             if (projection.isEmpty() || !policy.permits(config, projection.getAsInt(),
-                    recipe.recipe.estimatedXpPerHour(), recipe.unitsHour, held, held > 0))
+                    projectedXpPerHour(recipe), recipe.unitsHour, held, held > 0))
             {
                 choose(null);
                 status = "Production paused: margin or training limit";

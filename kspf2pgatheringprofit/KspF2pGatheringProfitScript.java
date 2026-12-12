@@ -201,7 +201,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
             }
             combatController.flushConfirmedDeposits();
             refreshQueuedSales();
-            processingController.pollHistory(config.marketScreen());
+            processingController.pollHistory(config);
             // GE owns the scheduler while placing/monitoring/collecting an
             // offer, preventing competing bank and production clicks.
             if (geController.tick(config, isProcessingMode() ? processingController.method() : null)) return;
@@ -429,7 +429,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         if (processing != null)
         {
             int processingGp = processingController.projectedProfitPerHour(processing);
-            int estimatedXp = processing.recipe.estimatedXpPerHour();
+            int estimatedXp = processingController.projectedXpPerHour(processing);
             double rating = processingController.selectionScore(config, processing, processingGp, estimatedXp);
             if (SkillGoals.better(SkillGoals.preferred(config, processing.skill), rating, priority, best))
             {

@@ -1,0 +1,41 @@
+package net.runelite.client.plugins.microbot.kspf2pgatheringprofit;
+
+import static net.runelite.client.plugins.microbot.kspf2pgatheringprofit.ProcessingProfitMethod.*;
+
+public final class RangeChanceTest
+{
+    public static void main(String[] args)
+    {
+        int supported = 0;
+        for (ProcessingProfitMethod method : values())
+        {
+            if (method.productionType != ProductionType.COOKING) continue;
+            double prior = 0;
+            for (int level = 1; level <= 99; level++)
+            {
+                double chance = RangeChance.success(method, level, true);
+                check(chance >= prior && chance <= 1);
+                check(level >= method.level || chance == 0);
+                check(RangeChance.success(method, level, false) == (level >= method.minimumSelectionLevel ? 1 : 0));
+                prior = chance;
+            }
+            if (RangeChance.success(method, method.level, true) > 0) supported++;
+        }
+        check(supported == 13);
+        check(RangeChance.success(BAKE_PLAIN_PIZZA, 35, true) == 154 / 256.0);
+        check(RangeChance.success(COOK_LOBSTER, 40, true) == 156 / 256.0);
+        check(RangeChance.success(BAKE_BREAD, 1, true) == 119 / 256.0);
+        check(RangeChance.success(COOK_SALMON, 57, true) == 0);
+        check(RangeChance.success(IRON_BAR, 15, true) == 0.5);
+        var recipe = BAKE_BREAD.recipe;
+        check(recipe.estimatedProfitPerHour(id -> 60, 100, 0.5).orElseThrow() == -11000);
+        check(recipe.estimatedXpPerHour(0.5) == 20000);
+        check(recipe.estimatedProfitPerHour(id -> 1, 100, Double.NaN).isEmpty());
+        System.out.println("Range level boundaries, burn-adjusted XP and signed margins passed.");
+    }
+
+    private static void check(boolean valid)
+    {
+        if (!valid) throw new AssertionError();
+    }
+}

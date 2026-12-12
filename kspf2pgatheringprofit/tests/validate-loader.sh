@@ -55,7 +55,7 @@ public final class Catalog
     public static void main(String[] args)
     {
         System.out.println("# Production recipes\n");
-        System.out.println("Generated from ProcessingProfitMethod. Levels show the skill requirement and the minimum level used by selection. The plugin waits for its no-burn threshold on fish and baked foods. Rates are baseline estimates. Ingredients, tools and outputs use item IDs.\n");
+        System.out.println("Generated from ProcessingProfitMethod. Levels show the skill requirement and the minimum level used by selection. The plugin waits for its no-burn threshold on fish and baked foods by default. Early cooking uses level-dependent projections. Rates are baseline estimates. Ingredients, tools and outputs use item IDs.\n");
         System.out.println("| Saved recipe | Skill | Level / selection | Station | Inputs | Tools | Output | XP per success | Attempts/h | Success |");
         System.out.println("|---|---|---|---|---|---|---|---|---|---|");
         for (ProcessingProfitMethod method : ProcessingProfitMethod.values())

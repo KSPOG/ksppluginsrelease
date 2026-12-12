@@ -392,4 +392,9 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
             description = "Keep the coin goal as an additional minimum balance during purchases.",
             section = capitalSection, position = 16)
     default boolean protectCoinGoal() { return false; }
+
+    @ConfigItem(keyName = "allowRangeBurns", name = "Cook before no-burn level",
+            description = "Use level-based chances for supported foods. Burnt products are banked with zero sale value.",
+            section = processingSection, position = 20)
+    default boolean allowRangeBurns() { return false; }
 }
