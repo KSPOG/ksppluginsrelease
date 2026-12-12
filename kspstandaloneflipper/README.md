@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 2.3.4
+# KSP Standalone GE Flipper 2.3.5
 
 Start near a GE clerk with inventory coins and two empty inventory spaces. Scan mode is the default.
 Enable **Execute offers** to use available GE slots (three F2P or eight members). Avoid changing offers, coins or stock while
@@ -164,16 +164,30 @@ Use a single account and start close to a banker and GE clerk. Timing settings a
   The limit uses confirmed proceeds plus projected remaining proceeds after estimated tax,
   less actual purchase cost. If no lower price fits, the trade stops for review.
   The limit applies at submission and cannot guarantee the realized result.
-* **Smart logout** waits five minutes online by default. It closes the GE and checks the
-  pending order again before logging out. A changed fill restarts the timer. Stale handling
+* **Smart logout** is opt-in. Automatic timing checks eligibility after three unchanged
+  minutes for Conservative, two for Balanced and one for Aggressive. Manual timing
+  retains the configured wait. The plugin closes the GE and verifies every managed
+  offer, the account and active profile again. A changed fill restarts the timer. Stale handling
   takes priority. The offline maximum defaults to five minutes. At 5% participation, estimated
   fill time in seconds is 72,000 × remaining units / side volume per hour. The plugin caps
   rest at the shortest estimate across all managed positions and 15 seconds before the stale check. It stays online for waits
-  under a minute, missing or old quotes, low liquidity and crash signals. Market checks
+  under a minute, missing or old quotes, low liquidity and crash signals. The one-minute
+  minimum only gates departure. An already scheduled countdown can finish normally.
+  The status identifies the limiting slot and reason when a market check blocks logout.
+  Market checks
   can shorten a rest while offline. A confirmed logout permits one
   return attempt through Microbot on the original profile and world. Profile changes, pause,
   shutdown or disabling execution while offline cancel the return. Restarting while offline
-  requires manual login. Handle authentication prompts manually.
+  requires manual login. Only the initial login screen or Jagex Play Now screen can
+  start the single return request. Input ownership, another login, profile restrictions,
+  authentication prompts and cooldowns prevent submission. Microbot handles the login.
+
+  Manual and unexpected logouts never start an automatic return. The log reports
+  possible inactivity when the last observed mouse and keyboard idle counters both
+  reached 90% of the client timeout. This is diagnostic evidence only. The plugin
+  leaves the timeout unchanged and never simulates input to prevent an idle logout.
+  Smart logout can remain ineligible, including when there are no managed offers.
+
   During a confirmed Smart Logout the window title shows the pending offer sides and
   remaining time, for example `KSP Flipper | Waiting for buy and sell offers | 04:32`.
   Each worker tick reads the current return deadline. The title switches to
@@ -304,9 +318,9 @@ done
 ```
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 23 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 24 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 2.3.4 is a development build
+profile return and hot unload require in-client validation. Version 2.3.5 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -314,7 +328,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 2.3.4 |
+| Area | Existing flipper | Standalone 2.3.5 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 27 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |
@@ -337,6 +351,12 @@ java -ea -cp "$out:$cp" net.runelite.client.plugins.microbot.kspstandaloneflippe
 ```
 
 ## Changelog and Discord release notes
+
+**KSP Standalone GE Flipper 2.3.5 • dev**
+
+- Check automatic Smart Logout earlier and identify which offer blocks a wait.
+- Keep scheduled return deadlines and report unexpected disconnects or possible inactivity.
+- Respect active login attempts, user input, authentication screens and profile restrictions.
 
 **KSP Standalone GE Flipper 2.3.4 • dev**
 

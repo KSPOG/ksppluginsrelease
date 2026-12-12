@@ -1,5 +1,8 @@
 package net.runelite.client.plugins.microbot.kspstandaloneflipper;
 
+import net.runelite.api.GameState;
+import net.runelite.client.plugins.microbot.util.security.LoginIndex;
+
 /** Decisions use observed state. A dispatched interaction is never a receipt. */
 final class SessionPolicy {
     enum Action {
@@ -184,6 +187,30 @@ final class SessionPolicy {
                 && o.value == (buy ? t.cost : t.saleValue - t.valueBefore);
     }
 
+    static final class Wait {
+        final long millis;
+        final String reason;
+
+        Wait(long millis, String reason) {
+            this.millis = millis;
+            this.reason = reason;
+        }
+
+        static Wait blocked(Trade t, String reason) {
+            return new Wait(0, "Slot " + (t.slot + 1) + " - " + reason);
+        }
+
+        static Wait shortest(SlotBook positions, java.util.function.Function<Trade, Wait> check) {
+            Wait best = null;
+            for (Trade t : positions.open) {
+                Wait candidate = check.apply(t);
+                if (candidate.millis == 0) return candidate;
+                if (best == null || candidate.millis < best.millis) best = candidate;
+            }
+            return best == null ? new Wait(0, "No managed offers") : best;
+        }
+    }
+
     /** Return before the stale check. Avoid logging out for a likely imminent fill. */
     static long restMillis(
             Trade t,
@@ -194,20 +221,50 @@ final class SessionPolicy {
             int crashPercent,
             int staleMinutes,
             int restMinutes) {
-        if (q == null
-                || q.id != t.item
-                || t.abortAt != 0
-                || !t.terminal.isEmpty()
-                || (t.phase != Trade.Phase.BUYING && t.phase != Trade.Phase.SELLING)
-                || !StandaloneFlipperStrategy.fresh(q.lowTime, now / 1000, ageSeconds)
-                || !StandaloneFlipperStrategy.fresh(q.highTime, now / 1000, ageSeconds)
-                || q.analysis.blocked(crashPercent)
-                || q.analysis.liquidity < Math.max(1, minVolume)) return 0;
+        return waitFor(t, q, now, ageSeconds, minVolume, crashPercent, staleMinutes, restMinutes, false)
+                .millis;
+    }
+
+    static Wait waitFor(Trade t, StandaloneFlipperMarket.Quote q, long now, int ageSeconds,
+            int minVolume, int crashPercent, int staleMinutes, int restMinutes, boolean offline) {
+        if (q == null || q.id != t.item) return Wait.blocked(t, "no current quote");
+        if (q.analysis.fiveMinuteOnly) return Wait.blocked(t, "hourly feed unavailable");
+        if (t.abortAt != 0 || !t.terminal.isEmpty()
+                || (t.phase != Trade.Phase.BUYING && t.phase != Trade.Phase.SELLING))
+            return Wait.blocked(t, "settlement or cancellation pending");
+        if (!StandaloneFlipperStrategy.fresh(q.lowTime, now / 1000, ageSeconds)
+                || !StandaloneFlipperStrategy.fresh(q.highTime, now / 1000, ageSeconds))
+            return Wait.blocked(t, "stale price");
+        if (q.analysis.blocked(crashPercent)) return Wait.blocked(t, "price drop");
+        if (q.analysis.liquidity < Math.max(1, minVolume)) return Wait.blocked(t, "low liquidity");
         int left = t.buying() ? t.requested - t.purchased : t.outstanding();
         long fill = q.analysis.fillMillis(t.buying(), left);
         long untilStale = minutes(staleMinutes) - (now - t.updated) - 15000;
-        long duration = Math.min(minutes(restMinutes), Math.min(fill, untilStale));
-        return duration >= 60000 ? duration : 0;
+        // The one-minute minimum applies when leaving, not to the tail of an existing rest.
+        if (untilStale <= 0 || (!offline && untilStale < 60000))
+            return Wait.blocked(t, "stale check due");
+        if (fill < 60000) return Wait.blocked(t, "estimated fill under one minute");
+        return new Wait(Math.min(minutes(restMinutes), Math.min(fill, untilStale)),
+                "Slot " + (t.slot + 1));
+    }
+
+    static boolean nearIdle(int mouse, int keyboard, int limit) {
+        return limit > 0 && Math.min(mouse, keyboard) * 10L >= limit * 9L;
+    }
+
+    static String unplanned(GameState state, boolean nearIdle) {
+        if (state == GameState.CONNECTION_LOST) return "Connection lost - waiting for client";
+        if (state == GameState.LOADING || state == GameState.LOGGING_IN)
+            return "Client transitioning - waiting for login";
+        if (state == GameState.LOGIN_SCREEN_AUTHENTICATOR)
+            return "Authentication required - manual login";
+        if (state == GameState.HOPPING) return "World hop - waiting for client";
+        return nearIdle ? "Possible idle logout - manual login required"
+                : "Unplanned logout - manual login required";
+    }
+
+    static boolean returnScreen(int index) {
+        return index == 0 || LoginIndex.of(index) == LoginIndex.JAGEX_PLAY_NOW;
     }
 
     static final class Rest {
@@ -230,9 +287,9 @@ final class SessionPolicy {
         }
 
         void start(Object profile, int world, long now, long returnBy) {
-            this.returnBy = returnBy;
-            if (profile == null || world <= 0 || phase != Phase.ONLINE)
+            if (profile == null || world <= 0 || phase != Phase.ONLINE || returnBy <= now)
                 throw new IllegalStateException();
+            this.returnBy = returnBy;
             this.profile = profile;
             this.world = world;
             deadline = now + 15000;
@@ -248,6 +305,13 @@ final class SessionPolicy {
             phase = Phase.OFFLINE;
         }
 
+        boolean shorten(long now, long remaining) {
+            if (phase != Phase.OFFLINE || remaining < 0 || remaining >= deadline - now)
+                return false;
+            deadline = now + remaining;
+            return true;
+        }
+
         boolean canReturn(Object current, long now) {
             return phase == Phase.OFFLINE
                     && profile != null
@@ -256,8 +320,16 @@ final class SessionPolicy {
                     && now < deadline + 60000;
         }
 
+        boolean beginReturn(Object current, long now, int index) {
+            if (!canReturn(current, now) || !returnScreen(index)) return false;
+            deadline = now + 60000;
+            phase = Phase.RETURNING;
+            return true;
+        }
+
         void clear() {
             phase = Phase.ONLINE;
+            returnBy = 0;
             profile = null;
             deadline = 0;
             world = 0;

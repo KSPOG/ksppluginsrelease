@@ -26,6 +26,8 @@ import net.runelite.client.plugins.microbot.util.grandexchange.GrandExchangeSlot
 import net.runelite.client.plugins.microbot.util.grandexchange.Rs2GrandExchange;
 import net.runelite.client.plugins.microbot.util.menu.NewMenuEntry;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
+import net.runelite.client.plugins.microbot.util.security.LoginIndex;
+import net.runelite.client.plugins.microbot.util.security.LoginLockout;
 import net.runelite.client.plugins.microbot.util.security.LoginManager;
 import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 
@@ -181,6 +183,8 @@ public final class StandaloneFlipperScript extends Script {
         ranking = new Ranking(Collections.emptyList());
         rest.clear();
         nextAction = onlineSince = bankDeadline = 0;
+        nearIdle = false;
+        offlineReason = "Waiting for login";
         transfer = null;
         orphan = null;
         funded = closingBank = showing = false;
@@ -286,6 +290,7 @@ public final class StandaloneFlipperScript extends Script {
 
     static final class View {
         int world;
+        boolean nearIdle;
         String name;
         int capacity, spaces, tradeable;
         long coins, bank = -1;
@@ -303,6 +308,8 @@ public final class StandaloneFlipperScript extends Script {
                             if (client.getLocalPlayer() == null) return null;
                             v.name = client.getLocalPlayer().getName();
                             v.world = client.getWorld();
+                            v.nearIdle = SessionPolicy.nearIdle(client.getMouseIdleTicks(),
+                                    client.getKeyboardIdleTicks(), client.getIdleTimeout());
                             ItemContainer inv = client.getItemContainer(InventoryID.INV);
                             GrandExchangeOffer[] offers = client.getGrandExchangeOffers();
                             v.capacity = client.getWorldType().contains(WorldType.MEMBERS) ? 8 : 3;
@@ -506,7 +513,8 @@ public final class StandaloneFlipperScript extends Script {
     private final SmartLogoutTitle logoutTitle = new SmartLogoutTitle();
     private final SessionPolicy.Rest rest = new SessionPolicy.Rest();
     private SessionPolicy.Withdrawal transfer;
-    private boolean funded, closingBank;
+    private boolean funded, closingBank, nearIdle;
+    private String offlineReason;
     private long onlineSince, bankDeadline;
     private int openingEpoch = -1;
     volatile int freeInventory, tradeableStacks;
@@ -753,18 +761,31 @@ public final class StandaloneFlipperScript extends Script {
         nextAction = now + 2000;
     }
 
-    private long marketWait(long now) {
-        return book.shortestWait(t -> offerWait(t, now));
+    private SessionPolicy.Wait marketWait(long now) {
+        AdaptivePolicy p = policy(book);
+        return SessionPolicy.Wait.shortest(book, t -> {
+            StandaloneFlipperMarket.Quote q = market.quote(t.item);
+            if (q == null) return SessionPolicy.Wait.blocked(t, "no current quote");
+            AdaptivePolicy.Rules r = p.rules(q);
+            if (r.deviation > 0 && p.observedDeviation(q) > r.deviation)
+                return SessionPolicy.Wait.blocked(t, "price deviation");
+            return SessionPolicy.waitFor(
+                    t, q, now, r.age, r.volume, r.crash, p.stale(t, q), p.restMinutes,
+                    rest.phase == SessionPolicy.Rest.Phase.OFFLINE);
+        });
     }
 
-    private long offerWait(Trade t, long now) {
-        StandaloneFlipperMarket.Quote q = market.quote(t.item);
-        if (q == null || q.analysis.fiveMinuteOnly) return 0;
-        AdaptivePolicy p = policy(book);
-        AdaptivePolicy.Rules r = p.rules(q);
-        if (p.marketAuto && p.observedDeviation(q) > r.deviation) return 0;
-        return SessionPolicy.restMillis(
-                t, q, now, r.age, r.volume, r.crash, p.stale(t, q), p.restMinutes);
+    private String loginBlocker() {
+        if (LoginManager.inputHeld()) return "User input or pause";
+        if (LoginManager.isLoginAttemptActive()) return "Login already active";
+        if (LoginManager.latchedForActiveProfile().isPresent()) return "Profile login restricted";
+        if (LoginLockout.getInstance().isActive()) return "Login cooldown";
+        return null;
+    }
+
+    private void stayOnline(String reason) {
+        sessionAction = "Monitor online";
+        report("Smart logout deferred - " + reason);
     }
 
     private void monitor(Trade t, long now) throws java.io.IOException {
@@ -793,18 +814,23 @@ public final class StandaloneFlipperScript extends Script {
                 report("Stale - inspect " + t.name);
                 return;
             case LOGOUT:
-                if (marketWait(now) == 0) {
-                    sessionAction = "Monitor online";
-                    report("Market or fill timing requires monitoring");
+                SessionPolicy.Wait wait = marketWait(now);
+                if (wait.millis == 0) {
+                    stayOnline(wait.reason);
                     return;
                 }
                 if (unsafeInterface() || Rs2Bank.isOpen()) {
-                    report("Waiting for safe logout");
+                    stayOnline("Combat, bank, menu or offer setup active");
                     return;
                 }
                 Long profile = profileId();
                 if (profile == null) {
                     report("Waiting online - no login profile");
+                    return;
+                }
+                String blocker = loginBlocker();
+                if (blocker != null) {
+                    stayOnline(blocker);
                     return;
                 }
                 if (Rs2GrandExchange.isOpen()) {
@@ -813,32 +839,37 @@ public final class StandaloneFlipperScript extends Script {
                     nextAction = now + 2000;
                     return;
                 }
-                int world =
-                        Microbot.getClientThread()
-                                .runOnClientThreadOptional(client::getWorld)
-                                .orElse(0);
-                if (world <= 0
-                        || !book.stable(snapshot())
+                View check = snapshot();
+                if (check == null || check.world <= 0 || !Objects.equals(account, check.name)
+                        || !book.stable(check) || !retryAfter.isEmpty()
                         || !sessionAllowed()
                         || !config.smartWaiting()
                         || !profile.equals(profileId())
                         || Rs2GrandExchange.isOpen()
                         || Rs2Bank.isOpen()
                         || unsafeInterface()
-                        || !Microbot.isLoggedIn()) return;
+                        || !Microbot.isLoggedIn()) {
+                    stayOnline("Account, offers or interface changed");
+                    return;
+                }
                 long decision = System.currentTimeMillis();
-                long duration = marketWait(decision);
-                if (duration == 0 || !sessionAllowed() || !config.smartWaiting()) return;
-                rest.start(profile, world, decision, decision + duration);
+                wait = marketWait(decision);
+                blocker = loginBlocker();
+                if (wait.millis == 0 || blocker != null) {
+                    stayOnline(blocker == null ? wait.reason : blocker);
+                    return;
+                }
+                if (!sessionAllowed() || !config.smartWaiting()) return;
+                rest.start(profile, check.world, decision, decision + wait.millis);
                 LOG.info(
-                        "Standalone Flipper | smart wait slot={} seconds={}",
-                        t.slot,
-                        duration / 1000);
+                        "Standalone Flipper | smart wait offers={} limiting={} seconds={}",
+                        book.open.size(), wait.reason, wait.millis / 1000);
                 report("Requesting logout");
                 Rs2Player.logout();
                 return;
             default:
-                report("Waiting for " + t.phase + " " + t.name);
+                report("Waiting for " + t.phase + " " + t.name
+                        + (config.smartWaiting() ? " - online wait " + policy(book).waitMinutes + " min" : ""));
         }
     }
 
@@ -847,71 +878,101 @@ public final class StandaloneFlipperScript extends Script {
         return profile == null ? null : profile.getId();
     }
 
-    private boolean atLoginScreen() {
+    private void manualLogin(String reason) {
+        rest.clear();
+        offlineReason = reason + " - manual login required";
+        report(offlineReason);
+    }
+
+    private int loginScreen() {
         return Microbot.getClientThread()
-                .runOnClientThreadOptional(() -> client.getGameState() == GameState.LOGIN_SCREEN)
-                .orElse(false);
+                .runOnClientThreadOptional(() -> client.getGameState() == GameState.LOGIN_SCREEN
+                        ? client.getLoginIndex() : -1)
+                .orElse(-1);
     }
 
     private void offline(long now) {
+        boolean transitioned = onlineSince != 0;
         onlineSince = 0;
-        if (!sessionAllowed() || !config.smartWaiting()) rest.clear();
+        GameState state = client.getGameState();
         if (rest.phase == SessionPolicy.Rest.Phase.ONLINE) {
-            report("Waiting for login");
+            if (transitioned) {
+                offlineReason = SessionPolicy.unplanned(state, nearIdle);
+                LOG.info("Standalone Flipper | unexpected offline state={} nearIdle={} lastStatus={}",
+                        state, nearIdle, status);
+            }
+            report(offlineReason);
+            return;
+        }
+        if (!sessionAllowed() || !config.smartWaiting()) {
+            manualLogin("Smart return cancelled");
             return;
         }
         if (!rest.profile.equals(profileId())) {
-            rest.clear();
-            report("Profile changed - return cancelled");
+            manualLogin("Profile changed");
             return;
         }
-        if (rest.phase == SessionPolicy.Rest.Phase.REQUESTED) {
-            if (!atLoginScreen() && now <= rest.deadline) return;
-            rest.offline(now, policy(book).restMinutes);
+        if (state == GameState.CONNECTION_LOST || state == GameState.HOPPING
+                || state == GameState.LOGIN_SCREEN_AUTHENTICATOR) {
+            manualLogin("Client state " + state);
+            return;
         }
-        if (rest.phase == SessionPolicy.Rest.Phase.OFFLINE) {
-            if (book.open.isEmpty()) {
-                rest.clear();
-                return;
-            }
-            // An adverse move or missing evidence can shorten a rest, never extend it.
-            rest.deadline = Math.min(rest.deadline, now + marketWait(now));
-            report("Smart wait - offline");
-            if (now < rest.deadline) return;
-            if (!rest.canReturn(profileId(), now)) {
-                rest.clear();
-                report("Manual login required");
-                return;
-            }
-            if (!atLoginScreen() || LoginManager.isLoginAttemptActive()) return;
-            int index =
-                    Microbot.getClientThread()
-                            .runOnClientThreadOptional(client::getLoginIndex)
-                            .orElse(-1);
-            if (index < 0 || index == 4 || index == 14 || index == 34) {
-                rest.clear();
-                return;
-            }
-            rest.phase = SessionPolicy.Rest.Phase.RETURNING;
-            rest.deadline = now + 60000;
-            refreshLogoutTitle();
-            report("Returning to original world");
-            ConfigProfile expected = LoginManager.getActiveProfile();
-            if (!sessionAllowed()
-                    || !config.smartWaiting()
-                    || expected == null
-                    || !rest.profile.equals(expected.getId())
-                    || !LoginManager.login(expected, rest.world)) {
-                rest.clear();
-                report("Return skipped - manual login required");
-            }
-        } else if (rest.phase == SessionPolicy.Rest.Phase.RETURNING) {
-            if (now > rest.deadline || !rest.profile.equals(profileId())) rest.clear();
-            else if (Rs2Widget.isWidgetVisible(InterfaceID.WelcomeScreen.PLAY)) {
+        if (rest.phase == SessionPolicy.Rest.Phase.RETURNING) {
+            if (now >= rest.deadline) manualLogin("Login timed out");
+            else if (state == GameState.LOGIN_SCREEN && !SessionPolicy.returnScreen(loginScreen()))
+                manualLogin("Login screen requires attention");
+            else if (Rs2Widget.isWidgetVisible(InterfaceID.WelcomeScreen.PLAY)
+                    && !LoginManager.inputHeld()) {
                 rest.clear();
                 Rs2Widget.clickWidget(InterfaceID.WelcomeScreen.PLAY);
             }
-        } else report("Waiting for login");
+            return;
+        }
+        if (rest.phase == SessionPolicy.Rest.Phase.REQUESTED) {
+            if (now > rest.deadline) {
+                manualLogin("Logout confirmation expired");
+                return;
+            }
+            if (state == GameState.LOGGING_IN || LoginManager.isLoginAttemptActive()) {
+                manualLogin("Another login started");
+                return;
+            }
+            if (state != GameState.LOGIN_SCREEN) return;
+            rest.offline(now, policy(book).restMinutes);
+        }
+        int index = loginScreen();
+        if (!SessionPolicy.returnScreen(index)) {
+            manualLogin("Unexpected login screen " + LoginIndex.of(index));
+            return;
+        }
+        String blocker = loginBlocker();
+        if (blocker != null || book.open.isEmpty()) {
+            manualLogin(blocker == null ? "No managed offers" : blocker);
+            return;
+        }
+        SessionPolicy.Wait wait = marketWait(now);
+        if (rest.shorten(now, wait.millis)) {
+            LOG.info("Standalone Flipper | smart wait shortened reason={} seconds={}",
+                    wait.reason, wait.millis / 1000);
+        }
+        report("Smart wait - offline");
+        if (now < rest.deadline) return;
+        ConfigProfile expected = LoginManager.getActiveProfile();
+        int screen = loginScreen();
+        if (expected == null || !sessionAllowed() || !config.smartWaiting()
+                || loginBlocker() != null
+                || !rest.beginReturn(expected.getId(), System.currentTimeMillis(), screen)) {
+            manualLogin("Return conditions changed");
+            return;
+        }
+        refreshLogoutTitle();
+        report("Returning to original world");
+        if (!sessionAllowed() || !config.smartWaiting() || !rest.profile.equals(profileId())) {
+            manualLogin("Smart return cancelled");
+            return;
+        }
+        if (!LoginManager.login(expected, rest.world))
+            manualLogin("Login refused " + LoginManager.lastRefusal());
     }
 
     // Serialize title requests with shutdown, including a tick unwinding after hot unload.
@@ -940,21 +1001,29 @@ public final class StandaloneFlipperScript extends Script {
             }
             logoutTitle.clear();
             long tickTime = System.currentTimeMillis();
-            if (onlineSince == 0) onlineSince = tickTime;
+            if (onlineSince == 0) {
+                onlineSince = tickTime;
+                nearIdle = false;
+            }
             if (rest.phase == SessionPolicy.Rest.Phase.RETURNING
+                    && tickTime < rest.deadline
                     && sessionAllowed()
                     && config.smartWaiting()
                     && rest.profile.equals(profileId())
+                    && !LoginManager.inputHeld()
                     && Rs2Widget.isWidgetVisible(InterfaceID.WelcomeScreen.PLAY)) {
                 rest.clear();
                 Rs2Widget.clickWidget(InterfaceID.WelcomeScreen.PLAY);
                 return;
             }
             if (rest.phase == SessionPolicy.Rest.Phase.REQUESTED
+                    && rest.profile.equals(profileId())
                     && tickTime < rest.deadline
                     && sessionAllowed()
                     && config.smartWaiting()) return;
             if (rest.phase != SessionPolicy.Rest.Phase.ONLINE) {
+                if (rest.phase == SessionPolicy.Rest.Phase.REQUESTED)
+                    report("Logout unconfirmed - restarting online wait");
                 rest.clear();
                 onlineSince = tickTime;
             }
@@ -981,6 +1050,10 @@ public final class StandaloneFlipperScript extends Script {
                 report("Account changed - restart required");
                 return;
             }
+            if (v.nearIdle && !nearIdle)
+                LOG.info("Standalone Flipper | nearing idle timeout smart={} offers={} status={}",
+                        config.smartWaiting(), book.open.size(), status);
+            nearIdle = v.nearIdle;
             if (journal == null && !blocked) load(v);
             if (showing != config.showHistory() && !blocked) publish();
             availableCoins = (int) Math.min(Integer.MAX_VALUE, v.coins);
@@ -1072,6 +1145,7 @@ public final class StandaloneFlipperScript extends Script {
             drive(v, now, invalid == null);
         } catch (Exception ex) {
             logoutTitle.clear();
+            rest.clear();
             blocked = true;
             recoveryStatus = "Client or ledger failure";
             if (showing) history.feedback(recoveryStatus);
