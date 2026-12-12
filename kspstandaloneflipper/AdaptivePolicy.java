@@ -51,7 +51,8 @@ final class AdaptivePolicy {
                                 Math.min(5000, budget / (risk == 0 ? 400 : risk == 1 ? 800 : 1600)))
                         : c.minTotal();
         baseStale = timingAuto ? 20 - 5 * risk : c.staleMinutes();
-        waitMinutes = timingAuto ? Math.max(2, baseStale / 3) : c.waitMinutes();
+        // Leave a usable offline window before the earliest adaptive stale check.
+        waitMinutes = timingAuto ? 3 - risk : c.waitMinutes();
         restMinutes = timingAuto ? Math.max(2, baseStale / 3) : c.restMinutes();
         manualQty = c.maxQuantity();
         manualMargin = c.minMargin();
