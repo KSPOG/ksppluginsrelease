@@ -62,10 +62,23 @@ final class Trade {
                         || "Repricing disabled or exhausted".equals(reason));
     }
 
+    boolean expectsCredit() {
+        Phase side = collecting() ? phase : receiptPhase;
+        return side == Phase.COLLECT_BUY ? (long) buy * requested > cost : sold > soldBefore;
+    }
+
     boolean awaitingReceipt() {
-        if (phase != Phase.REVIEW || receiptStarted <= 0 || receiptWorld <= 0) return false;
+        if (phase != Phase.REVIEW || receiptStarted <= 0 || receiptWorld <= 0 || !dispatched)
+            return false;
         boolean buy = receiptPhase == Phase.COLLECT_BUY;
         if (!buy && receiptPhase != Phase.COLLECT_SELL) return false;
+        if (coinsBefore < 0 || coinsBefore > Integer.MAX_VALUE
+                || cost > (long) this.buy * purchased || (purchased > 0) != (cost > 0)
+                || (buy && (sold != 0 || proceeds != 0 || saleValue != 0))
+                || (!buy && (purchased == 0 || soldBefore >= purchased || proceeds > valueBefore
+                        || (soldBefore == 0) != (proceeds == 0)))
+                || ("BOUGHT".equals(terminal) && purchased != requested)
+                || ("SOLD".equals(terminal) && sold != purchased)) return false;
         if (!(buy
                 ? "BOUGHT".equals(terminal) || "CANCELLED_BUY".equals(terminal)
                 : "SOLD".equals(terminal) || "CANCELLED_SELL".equals(terminal))) return false;
@@ -122,13 +135,13 @@ final class Trade {
     }
 
     boolean sameCollection(Offer o) {
-        if (!collecting()
+        if ((!collecting() && !awaitingReceipt())
                 || o == null
                 || o.item != item
                 || o.slot != slot
                 || terminal.isEmpty()
                 || !terminal.equals(o.state)) return false;
-        boolean b = phase == Phase.COLLECT_BUY;
+        boolean b = (collecting() ? phase : receiptPhase) == Phase.COLLECT_BUY;
         return o.price == (b ? buy : sell)
                 && o.quantity == (b ? requested : purchased - soldBefore)
                 && o.filled == (b ? purchased : sold - soldBefore)

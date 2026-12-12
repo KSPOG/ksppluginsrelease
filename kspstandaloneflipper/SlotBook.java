@@ -51,6 +51,18 @@ final class SlotBook {
                 Math.max(0, Math.min(inventory - Math.max(0, reserve), (long) budget - reserved));
     }
 
+    // Two missing GP-bearing receipts cannot independently claim the same inventory delta.
+    boolean ambiguousCredit(Trade receipt, StandaloneFlipperScript.View v) {
+        if (!receipt.expectsCredit()) return false;
+        for (Trade other : open) {
+            if (other.id.equals(receipt.id) || !other.awaitingReceipt() || !other.expectsCredit())
+                continue;
+            // An unrelated or replaced offer cannot rule out a competing receipt.
+            if (!other.sameCollection(v.offers.get(other.slot))) return true;
+        }
+        return false;
+    }
+
     boolean vacant(StandaloneFlipperScript.View v, int slot) {
         if (slot < 0 || slot >= v.capacity || v.offers.containsKey(slot)) return false;
         // A held position has released its old slot. An observed order must reconcile first.

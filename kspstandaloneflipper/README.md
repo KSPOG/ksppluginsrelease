@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 2.3.5
+# KSP Standalone GE Flipper 2.3.6
 
 Start near a GE clerk with inventory coins and two empty inventory spaces. Scan mode is the default.
 Enable **Execute offers** to use available GE slots (three F2P or eight members). Avoid changing offers, coins or stock while
@@ -235,11 +235,13 @@ still reconcile with a fresh session clock. No login profile or login request is
 Managed slots displays the review reason, recovery state, committed GP and counts of
 reviews and pending collections. A fully sold offer can collect into an existing coin
 stack even with no empty inventory slots if the gross proceeds fit.
-For a delayed receipt, the latest journal entry must still be the same collection
-review. For up to 60 seconds from collection start, two consistent readings on the
-same world must show an empty slot, no matching offer and valid GP and stock changes.
-The plugin never clicks collect again during this check. Conflicts stay in review.
-
+Each delayed collection stays eligible for verification across disconnects and restarts.
+On the original world, two fresh readings must agree on the exact inventory and GP
+receipt, with the original slot empty and no matching offer. The journal tracks
+verified debits, refunds and proceeds from other trades against each pending balance.
+Unexplained changes or competing claims on the same GP stay in review. Recovery never
+repeats collection or authorizes a replacement bid. Recovered purchases remain stock
+until a sale settles.
 
 The account-name journal lives under ~/.runelite/ksp/standalone-flipper. Each change writes a cumulative
 snapshot with a checksum, an atomic replacement and a previous-file backup. An observed order must
@@ -318,9 +320,9 @@ done
 ```
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 24 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 25 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 2.3.5 is a development build
+profile return and hot unload require in-client validation. Version 2.3.6 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -328,7 +330,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 2.3.5 |
+| Area | Existing flipper | Standalone 2.3.6 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 27 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |
@@ -351,6 +353,12 @@ java -ea -cp "$out:$cp" net.runelite.client.plugins.microbot.kspstandaloneflippe
 ```
 
 ## Changelog and Discord release notes
+
+**KSP Standalone GE Flipper 2.3.6 • dev**
+
+- Reconcile pending collections independently, including older reviews after disconnects.
+- Persist GP evidence across journal compaction and count pending reviews in Managed slots.
+- Require fresh stock and balance checks before resuming a recovered position.
 
 **KSP Standalone GE Flipper 2.3.5 • dev**
 

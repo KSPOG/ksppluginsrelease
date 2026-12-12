@@ -92,25 +92,28 @@ public final class IndependentRecoveryTest {
         assert !SlotBook.canCollect(sold, v);
         v.coins = 6470;
         var proof = new ReceiptRecovery();
-        assert proof.observe(t, row, v, NOW, 2) == null && proof.sampling();
+        proof.replay(null, t, row);
+        SlotBook pending = new SlotBook(List.of(t));
+        assert proof.observe(pending, v, NOW, 2) == null && proof.sampling();
         v.offers.put(0, sold);
-        assert proof.observe(t, row, v, NOW + 1000, 2) == null && !proof.sampling();
+        assert proof.observe(pending, v, NOW + 1000, 2) == null && !proof.sampling();
         v.offers.clear();
         v.coins = 6469;
-        assert proof.observe(t, row, v, NOW + 2000, 2) == null && !proof.sampling();
+        assert proof.observe(pending, v, NOW + 2000, 2) == null && !proof.sampling();
         v.coins = 6470;
-        assert proof.observe(t, buy(1, 5000).snapshot(), v, NOW + 3000, 2) == null
+        assert proof.observe(new SlotBook(List.of(buy(1, 5000))), v, NOW + 3000, 2) == null
                 && !proof.sampling();
         v.world = 302;
-        assert proof.observe(t, row, v, NOW + 4000, 2) == null && !proof.sampling();
+        assert proof.observe(pending, v, NOW + 4000, 2) == null && !proof.sampling();
         v.world = 301;
-        assert proof.observe(t, row, v, NOW + 5000, 2) == null;
-        Trade recovered = proof.observe(t, row, v, NOW + 6000, 2);
+        assert proof.observe(pending, v, NOW + 5000, 2) == null;
+        Trade recovered = proof.observe(pending, v, NOW + 6000, 2);
         assert recovered.phase == Trade.Phase.COMPLETE && recovered.net() == 470;
         assert t.phase == Trade.Phase.REVIEW && t.proceeds == 0;
-        assert proof.observe(t, recovered.snapshot(), v, NOW + 7000, 2) == null
+        assert proof.observe(new SlotBook(List.of(recovered)), v, NOW + 7000, 2) == null
                 && !proof.sampling();
-        assert proof.observe(t, row, v, NOW + 60000, 2) == null && !proof.sampling();
+        assert proof.observe(pending, v, NOW + 60000, 2) == null && proof.sampling();
+        assert proof.observe(pending, v, NOW + 61000, 2).net() == 470;
     }
 
     private static void isolate() {
