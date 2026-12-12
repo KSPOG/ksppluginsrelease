@@ -357,31 +357,60 @@ bid can stay open during a verified refund. A changing debit, competing receipt,
 ambiguous sum or GP mismatch keeps the reservation pending. Check Managed slots
 before intervening. Avoid moving GP during verification.
 
-## Use Research in 3.5.0
+## Use Research in 3.6.0
 
 Open **Dashboard → Research**. The first row controls the virtual experiment.
-The second row changes a **real trading safeguard** for the logged-in account.
+The second row changes **real trading safeguards** for the logged-in account.
 
 ![Research charts with simulated observations](images/research-v35.png)
 
 ### Compare strategies without placing orders
 
 1. Switch **Execute offers** off. Existing GE orders can still fill while the plugin is in scan mode.
-2. Enter an **Item ID** from Opportunities and your **Virtual GP**, for example 558 and 100000.
+2. Enter one to eight distinct **Item IDs** from Opportunities, separated by commas.
+   For example, enter `558,554,562` and **Virtual GP** of `120000`. Each risk profile
+   starts with 40,000 GP per item. Unused GP stays with that item.
 3. Click **Refresh report**. Scroll to **Market** for 24-hour, 7-day and 30-day observations.
    A new installation starts with no historical observations. Leave the feed running to collect samples.
-4. Look under **Hourly backtest** for three independent virtual wallets. Compare net GP,
+4. Look under **Hourly portfolio backtest** for three independent virtual wallets. Compare net GP,
    fees, maximum decline and units still held. Each run starts again with your entered GP.
+   Each selected item needs at least three hourly samples. The first ID also drives the
+   detailed collection-time and matched forecast summaries.
 5. For a forward test, click **Start paper** once. Refresh the report later to see the
    running wallets at the top. They need new prices on both sides. Changing the fields
    alone does not reset them. Starting again replaces the previous experiment.
-6. Click **Stop paper** to freeze results. Export them before restarting the plugin.
-   Logging out or enabling execution also stops the experiment.
+6. Click **Stop paper** to freeze results. Logging out or enabling execution also stops it.
+7. After restarting, click **Refresh report** to inspect the saved portfolio. With execution
+   off, click **Resume paper** to continue the saved experiment with its original IDs,
+   allocations and open orders. Both price timestamps must advance before another step.
+   Use **Export report** before replacing the experiment if you want to keep a copy.
 
 Simulated fills depend on subsequent observed prices and a limited fraction of observed volume.
 A wallet can have unsold units. Its net GP covers sold units only. Queue position, exact intra-hour
 price paths and execution delays are unknown. Use these results to compare assumptions.
 Only verified live settlements contribute to the dashboard's realized GP.
+
+### Limit how much a new bid can commit
+
+Enter whole percentages from 0 to 100 in **Item %** and **Category %**, then select
+**Apply caps** and confirm. Use 0 for each cap you want disabled. Check **Decisions →
+Concentration** after applying. These limits persist for the account and affect real orders.
+
+For example, with 100,000 GP of managed trading budget, a 20% item cap and a 40% category
+cap allow up to 20,000 GP per item and 40,000 GP across runes. If rune offers already reserve
+35,000 GP, another rune bid can use at most 5,000 GP. REVIEW reservations count too.
+The existing risk rules may lower the quantity further. Categories are estimates from
+item names, so all unclassified items share **Other**. Existing offers stay in place.
+
+### Interpret fill estimates
+
+Under **Market**, check how many reconciled bids contributed to each rate. Any fill includes
+partial purchases. Full fill means the entire request was purchased. The interval widens
+with less evidence. Small samples show counts only. First-fill timing measures when the
+plugin observed the fill and can include time offline. Open and unresolved bids are excluded.
+
+The latest 1,440 managed-capital and utilization observations persist per account. They
+are usually one minute apart, with additional samples for verified bank changes.
 
 ### Set a daily loss limit
 

@@ -67,6 +67,20 @@ public final class BankIntegrityTest {
         after.occupied.add(558);
         assert checks.observe(book, after, state.receipts, 5000, 0) == null && !checks.sampling();
         after.occupied.clear();
+        // A manual offer reused the old slot during a disconnect. A matching item
+        // elsewhere still blocks verification. Research state must never count as a receipt.
+        after.offers.put(0, new Trade.Offer(999, 0, 1, 0, 20, 0, "BUYING"));
+        after.occupied.add(999);
+        after.offers.put(2, new Trade.Offer(558, 2, 1, 0, 20, 0, "BUYING"));
+        assert checks.observe(book, after, state.receipts, 5500, 0) == null && !checks.sampling();
+        after.offers.remove(2);
+        var research = new Research();
+        research.restore(journal);
+        research.startPaper(new int[]{558, 999}, 10000);
+        research.sample(5600, after.coins, after.bank, book.managedExposure);
+        state = journal.startup(new BuyLimits(), 5700);
+        book = new SlotBook(state.trades.values());
+        assert book.reserved > 0 && state.last.equals(t.snapshot());
         assert checks.observe(book, after, state.receipts, 6000, 0) == null;
         after.bankEpoch++;
         assert checks.observe(book, after, state.receipts, 7000, 0) == null;

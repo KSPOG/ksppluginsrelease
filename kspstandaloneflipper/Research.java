@@ -1,6 +1,9 @@
 package net.runelite.client.plugins.microbot.kspstandaloneflipper;
 
 import java.time.*;
+import com.google.gson.Gson;
+import java.io.IOException;
+import static net.runelite.client.plugins.microbot.kspstandaloneflipper.StandaloneFlipperJournal.Extra;
 import java.util.*;
 import net.runelite.client.plugins.microbot.kspstandaloneflipper.StandaloneFlipperConfig.Pricing;
 
@@ -11,10 +14,68 @@ final class Research {
     long dailyNet;
     int lossLimit;
     private final Deque<long[]> balances = new ArrayDeque<>();
-    private PaperStrategy[] wallets;
-    private int paperItem;
-    private long paperTime;
-    private String paperStatus = "Stopped";
+    private static final Gson JSON = new Gson();
+    private PaperPortfolio paper;
+    private StandaloneFlipperJournal storage;
+    private String paperStatus = "Stopped", capitalStatus = "";
+    private boolean capitalDamaged;
+    Concentration caps = Concentration.OFF;
+
+    void restore(StandaloneFlipperJournal journal) {
+        storage = journal;
+        try {
+            String raw = journal.extra(Extra.CAPS);
+            if (raw != null) {
+                int[] settings = JSON.fromJson(raw, int[].class);
+                if (settings.length != 2) throw new IOException("Invalid caps");
+                caps = new Concentration(settings[0], settings[1]);
+            }
+        } catch (IOException | RuntimeException e) {
+            caps = null;
+        }
+        try {
+            String raw = journal.extra(Extra.PAPER);
+            if (raw != null) {
+                PaperPortfolio saved = JSON.fromJson(raw, PaperPortfolio.class);
+                saved.check();
+                saved.running = false;
+                paper = saved;
+                paperStatus = "Saved • use Resume paper in scan mode";
+            }
+        } catch (IOException | RuntimeException e) {
+            paperStatus = "Invalid paper snapshot • start a new experiment to replace it";
+        }
+        try {
+            String raw = journal.extra(Extra.CAPITAL);
+            if (raw == null) return;
+            long[][] rows = JSON.fromJson(raw, long[][].class);
+            if (rows.length > 1440) throw new IOException("Oversized history");
+            long prev = 0;
+            for (long[] row : rows) {
+                if (row.length != 4 || row[0] <= prev || row[1] < 0 || row[2] < -1
+                        || row[3] < 0 || row[3] > row[1]) throw new IOException("Invalid history");
+                prev = row[0];
+            }
+            balances.addAll(Arrays.asList(rows));
+            nextSample = prev + 60000;
+        } catch (IOException | RuntimeException e) {
+            capitalDamaged = true;
+            capitalStatus = "Invalid capital history • file preserved, memory only";
+        }
+    }
+
+    void apply(Concentration value) {
+        try {
+            storage.extra(Extra.CAPS, JSON.toJson(new int[]{value.item, value.group}));
+            caps = value;
+        } catch (IOException | RuntimeException e) {
+            caps = null;
+        }
+    }
+
+    String capStatus() {
+        return caps == null ? "Concentration settings unavailable. New buys and funding paused." : caps.toString();
+    }
 
     void refresh(Collection<Trade> trades, long now, boolean changed) {
         if (!changed && day == now / DAY) return;
@@ -24,20 +85,30 @@ final class Research {
     }
 
     boolean paused() {
-        return lossLimit < 0 || lossLimit > 0 && dailyNet <= -(long) lossLimit;
+        return caps == null || lossLimit < 0 || lossLimit > 0 && dailyNet <= -(long) lossLimit;
     }
 
     String limitStatus() {
+        if (caps == null) return capStatus();
         if (lossLimit < 0) return "Unreadable loss limit. New bids and funding paused.";
         return "UTC net " + dailyNet + " GP / daily loss limit " + (lossLimit == 0 ? "off" : lossLimit)
                 + (paused() ? " • new bids and funding paused" : "");
     }
 
     void sample(long now, long coins, long bank, long exposure) {
+        if (!balances.isEmpty() && now <= balances.getLast()[0]) return;
         if (now < nextSample && (bank < 0 || balances.isEmpty() || balances.getLast()[2] == bank)) return;
         nextSample = now + 60000;
         balances.add(new long[]{now, coins + exposure, bank, exposure});
         if (balances.size() > 1440) balances.removeFirst();
+        if (storage != null && !capitalDamaged) {
+            try {
+                storage.extra(Extra.CAPITAL, JSON.toJson(balances));
+                capitalStatus = "";
+            } catch (IOException | RuntimeException e) {
+                capitalStatus = "Capital save failed • retry on next sample";
+            }
+        }
     }
 
     static PaperStrategy[] strategies(int capital) {
@@ -45,42 +116,62 @@ final class Research {
                 .toArray(PaperStrategy[]::new);
     }
 
-    void startPaper(int item, int capital) {
-        paperItem = item;
-        wallets = strategies(capital);
-        paperTime = 0;
-        paperStatus = "Waiting for a fresh observation";
+    void startPaper(int item, int capital) { startPaper(new int[]{item}, capital); }
+
+    void startPaper(int[] items, int capital) {
+        paper = new PaperPortfolio(items, capital);
+        paperStatus = "Waiting for fresh two-sided observations";
+        savePaper();
+    }
+
+    void resumePaper() {
+        if (paper == null) return;
+        paper.running = true;
+        paperStatus = "Resumed • waiting for new observations";
+    }
+
+    private void savePaper() {
+        if (storage == null) return;
+        try {
+            paper.check();
+            storage.extra(Extra.PAPER, JSON.toJson(paper));
+        } catch (IOException | RuntimeException e) {
+            paper.running = false;
+            paperStatus = "Paper save failed • paused";
+        }
     }
 
     void stopPaper() {
-        paperItem = 0;
+        if (paper == null || !paper.running) return;
+        paper.running = false;
         paperStatus = "Stopped";
+        savePaper();
     }
 
     void tickPaper(StandaloneFlipperMarket feed, boolean execute, boolean members, long now) {
-        if (paperItem == 0) return;
+        if (paper == null || !paper.running) return;
         if (execute) { stopPaper(); return; }
-        var q = feed.quote(paperItem);
-        var point = MarketTape.Point.fresh(q, now);
-        if (point == null || q.members && !members) {
-            paperStatus = "Waiting for eligible two-sided data";
-            return;
-        }
-        long stamp = Math.min(q.lowTime, q.highTime);
-        if (stamp <= paperTime) return;
-        paperTime = stamp;
-        for (PaperStrategy wallet : wallets) wallet.step(point);
+        boolean changed = false;
+        for (int i = 0; i < paper.ids.length; i++)
+            changed |= paper.observe(i, feed.quote(paper.ids[i]), members, now);
+        if (!changed) return;
+        paper.mark();
         paperStatus = "Last observation " + Instant.ofEpochMilli(now);
+        savePaper();
     }
 
+    String paperStatus() { return paper == null ? "No saved experiment" : paperStatus; }
+
     String paper() {
-        return "Paper " + (paperItem > 0 ? paperItem + " " : "") + paperStatus
-                + (wallets == null ? "" : "\n" + String.join("\n",
-                    Arrays.stream(wallets).map(Object::toString).toArray(String[]::new)));
+        return "Paper " + paperStatus + (paper == null ? "" : "\n" + paper.summary());
     }
 
     static String category(Trade t) {
-        String n = t.name.toLowerCase(Locale.ROOT);
+        return category(t.name);
+    }
+
+    static String category(String name) {
+        String n = name.toLowerCase(Locale.ROOT);
         if (n.endsWith(" rune") || n.endsWith(" runes")) return "Runes";
         if (n.endsWith(" ore") || n.endsWith(" bar") || n.equals("coal")) return "Metals";
         if (n.endsWith(" logs") || n.endsWith(" plank")) return "Wood";
@@ -91,6 +182,24 @@ final class Research {
 
     static final class Report {
         final StringBuilder text = new StringBuilder();
+        private final Map<List<Long>, Series> series = new IdentityHashMap<>();
+
+        static final class Series {
+            final long[] points;
+            final int[] indices;
+            final long min, max;
+
+            Series(List<Long> data) {
+                points = data.stream().mapToLong(Long::longValue).toArray();
+                indices = ProfitDashboard.chartIndices(points, 768);
+                min = Arrays.stream(points).min().orElse(0);
+                max = Arrays.stream(points).max().orElse(0);
+            }
+        }
+
+        Series chart(List<Long> data) {
+            return series.computeIfAbsent(data, Series::new);
+        }
         final long[][] heat = new long[7][24];
         final int[][] observations = new int[7][24];
         final List<Long> drops = new ArrayList<>(), errors = new ArrayList<>(), utilization = new ArrayList<>();
@@ -164,7 +273,7 @@ final class Research {
             this.now = now;
             this.trades = List.copyOf(trades);
             this.balances = List.copyOf(r.balances);
-            this.diagnostics = diagnostics + "\n" + feed.metrics() + "\n" + r.limitStatus() + "\n" + r.paper();
+            this.diagnostics = diagnostics + "\n" + feed.metrics() + "\n" + r.limitStatus() + "\n" + r.capStatus() + "\n" + r.capitalStatus + "\n" + r.paper();
             this.journal = journal;
             tape = feed.tape;
             ids = book.items;
@@ -201,29 +310,47 @@ final class Research {
         }
 
         Report build(int id, int capital) throws InterruptedException {
+            return build(new int[]{id}, capital);
+        }
+
+        Report build(int[] items, int capital) throws InterruptedException {
+            PaperPortfolio backtest = new PaperPortfolio(items, capital);
+            int id = items[0];
             Report result = new Report();
             result.line("Snapshot " + Instant.ofEpochMilli(now) + "   " + diagnostics);
             result.line(journal.inspectCopies(now));
             result.line("\nPORTFOLIO   " + portfolio);
             Set<Integer> wanted = new TreeSet<>(ids);
-            wanted.add(id);
+            for (int item : items) wanted.add(item);
             MarketTape.Window window = tape.read(wanted, now);
             for (int a : ids) for (int b : ids) if (a < b) {
                 Double corr = MarketTape.correlation(window.get(a), window.get(b));
                 result.line(a + " / " + b + "   return correlation " + (corr == null ? "insufficient history"
                         : String.format(Locale.ROOT, "%.2f%s", corr, corr >= .8 ? "   concentrated risk" : "")));
             }
-            result.line("\nMARKET   item #" + id + "   unreadable hours " + window.damaged);
-            for (int h : new int[]{24, 168, 720}) result.line(MarketTape.summary(window.get(id), h, now));
-            result.line("\nHOURLY BACKTEST   virtual starting GP " + capital + "   estimates only");
-            if (window.get(id).size() < 3) result.line("Insufficient observations");
-            else for (PaperStrategy p : strategies(capital)) {
-                for (var point : window.get(id)) p.step(point);
-                result.line(p.toString());
+            Map<Integer, FillEvidence> evidence = new LinkedHashMap<>();
+            for (int item : items) evidence.put(item, new FillEvidence());
+            for (Trade trade : trades) {
+                FillEvidence sample = evidence.get(trade.item);
+                if (sample != null) sample.add(trade);
+            }
+            boolean sufficient = true;
+            for (int item : items) {
+                result.line("\nMARKET   item #" + item + "   unreadable hours " + window.damaged);
+                result.line(evidence.get(item).describe());
+                for (int h : new int[]{24, 168, 720})
+                    result.line(MarketTape.summary(window.get(item), h, now));
+                if (window.get(item).size() < 3) sufficient = false;
+            }
+            result.line("\nHOURLY PORTFOLIO BACKTEST   equal starting allocations • estimates only");
+            if (!sufficient) result.line("Insufficient observations • need three per item");
+            else {
+                backtest.replay(window);
+                result.line(backtest.summary());
             }
             result.line("");
             result.settlements(trades, id);
-            result.line("\nSESSION BALANCES   UTC / managed GP / verified bank GP / exposure GP");
+            result.line("\nACCOUNT BALANCES   UTC / managed GP / verified bank GP / exposure GP");
             for (long[] row : balances) {
                 result.managed.add(row[1]);
                 if (row[2] >= 0) result.bank.add(row[2]);
@@ -231,6 +358,9 @@ final class Research {
                 result.line(Instant.ofEpochMilli(row[0]) + "   " + row[1] + "   "
                         + (row[2] < 0 ? "—" : row[2]) + "   " + row[3]);
             }
+            // Prepare line geometry off the EDT, once per immutable snapshot.
+            for (var data : List.of(result.drops, result.errors, result.utilization, result.managed, result.bank))
+                result.chart(data);
             return result;
         }
     }

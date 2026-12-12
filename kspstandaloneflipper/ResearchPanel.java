@@ -9,19 +9,22 @@ import javax.swing.*;
 /** UI requests are consumed only on the owning script thread. */
 final class ResearchPanel extends JPanel {
     private static final long serialVersionUID = 1L;
-    enum Action { UPDATE, START, STOP, LIMIT }
+    enum Action { UPDATE, START, RESUME, STOP, LIMIT, CAPS }
     static final class Request {
         final Action action;
-        final int item, cash, limit;
-        Request(Action action, int item, int cash, int limit) {
+        final int[] items;
+        final int cash, limit;
+        final Concentration caps;
+        Request(Action action, int[] items, int cash, int limit, Concentration caps) {
+            this.caps = caps;
             this.action = action;
-            this.item = item;
+            this.items = items;
             this.cash = cash;
             this.limit = limit;
         }
     }
     final AtomicReference<Request> pending = new AtomicReference<>();
-    private final JTextArea text = new JTextArea("Enter an item ID and refresh to inspect the account and compare virtual strategies.");
+    private final JTextArea text = new JTextArea("Enter up to eight comma-separated item IDs and refresh to inspect the account and compare virtual strategies.");
     final Charts charts = new Charts();
     final JLabel state = new JLabel("Waiting for account");
     private final JButton refresh = new JButton("Refresh report");
@@ -29,25 +32,39 @@ final class ResearchPanel extends JPanel {
     private SwingWorker<Research.Report, Void> worker;
     private boolean closed;
 
+    static int[] parse(String value, int gp) {
+        int[] ids = java.util.Arrays.stream(value.split(",", -1)).map(String::trim)
+                .mapToInt(Integer::parseInt).toArray();
+        PaperPortfolio.validate(ids, gp);
+        return ids;
+    }
+
     ResearchPanel() {
         super(new BorderLayout());
         JPanel controls = new JPanel(new GridLayout(0, 1));
         JPanel top = new JPanel(), risk = new JPanel();
-        JTextField item = new JTextField("558", 6), cash = new JTextField("100000", 9);
+        JTextField item = new JTextField("558", 15), cash = new JTextField("100000", 9);
         JTextField limit = new JTextField(9);
         JButton start = new JButton("Start paper"), stop = new JButton("Stop paper");
+        JButton resume = new JButton("Resume paper"), caps = new JButton("Apply caps");
+        JTextField perItem = new JTextField(3), perGroup = new JTextField(3);
         JButton apply = new JButton("Apply daily limit");
-        top.add(new JLabel("Item ID"));
+        top.add(new JLabel("Item IDs"));
         top.add(item);
         top.add(new JLabel("Virtual GP"));
         top.add(cash);
-        for (JButton b : List.of(refresh, start, stop, export)) top.add(b);
+        for (JButton b : List.of(refresh, start, resume, stop, export)) top.add(b);
         risk.add(new JLabel("Realized UTC loss limit GP (0 disables)"));
         risk.add(limit);
         risk.add(apply);
-        risk.add(state);
+        risk.add(new JLabel("Item %"));
+        risk.add(perItem);
+        risk.add(new JLabel("Category %"));
+        risk.add(perGroup);
+        risk.add(caps);
         controls.add(top);
         controls.add(risk);
+        controls.add(state);
         add(controls, BorderLayout.NORTH);
         JTabbedPane views = new JTabbedPane();
         text.setEditable(false);
@@ -56,24 +73,32 @@ final class ResearchPanel extends JPanel {
         charts.setPreferredSize(new Dimension(900, 600));
         views.addTab("Charts", new JScrollPane(charts));
         add(views);
-        for (JButton button : List.of(refresh, start, stop, apply)) button.addActionListener(e -> {
+        for (JButton button : List.of(refresh, start, resume, stop, apply, caps)) button.addActionListener(e -> {
             try {
                 Action a = button == refresh ? Action.UPDATE : button == start ? Action.START
+                        : button == resume ? Action.RESUME : button == caps ? Action.CAPS
                         : button == stop ? Action.STOP : Action.LIMIT;
                 boolean useItem = a == Action.START || a == Action.UPDATE;
-                int id = useItem ? Integer.parseInt(item.getText().trim()) : 1;
                 int gp = useItem ? Integer.parseInt(cash.getText().trim()) : 1;
                 int cap = a == Action.LIMIT ? Integer.parseInt(limit.getText().trim()) : 0;
-                if (id <= 0 || gp <= 0 || cap < 0) throw new NumberFormatException();
+                int[] ids = useItem ? parse(item.getText(), gp) : new int[0];
+                Concentration settings = null;
+                if (cap < 0) throw new NumberFormatException();
+                if (a == Action.CAPS) {
+                    settings = new Concentration(Integer.parseInt(perItem.getText().trim()),
+                            Integer.parseInt(perGroup.getText().trim()));
+                    if (JOptionPane.showConfirmDialog(this, "Apply to real new bids? " + settings,
+                            "Concentration", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return;
+                }
                 if (a == Action.LIMIT && JOptionPane.showConfirmDialog(this,
                         cap == 0 ? "Disable the account loss limit?" : "Pause new bids and funding at a daily loss of " + cap + " GP?",
                         "Account risk", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return;
-                if (!closed && pending.compareAndSet(null, new Request(a, id, gp, cap))) {
+                if (!closed && pending.compareAndSet(null, new Request(a, ids, gp, cap, settings))) {
                     state.setText("Waiting for next client sample");
                     if (a == Action.UPDATE) refresh.setEnabled(false);
-                }
-            } catch (NumberFormatException bad) {
-                state.setText("Check the numeric inputs");
+                } else if (!closed) state.setText("Previous action pending. Retry after the next sample.");
+            } catch (IllegalArgumentException bad) {
+                state.setText(bad instanceof NumberFormatException ? "Check numeric inputs" : bad.getMessage());
             }
         });
         export.setEnabled(false);
@@ -101,7 +126,7 @@ final class ResearchPanel extends JPanel {
             state.setText("Reading hourly observations");
             worker = new SwingWorker<Research.Report, Void>() {
                 protected Research.Report doInBackground() throws Exception {
-                    return input.build(request.item, request.cash);
+                    return input.build(request.items, request.cash);
                 }
                 protected void done() {
                     if (closed || isCancelled()) return;
@@ -165,14 +190,15 @@ final class ResearchPanel extends JPanel {
         private void line(Graphics g, String title, List<Long> values, int y) {
             g.setColor(getForeground());
             if (values.isEmpty()) { g.drawString(title + "   No observations", 12, y); return; }
-            long min = java.util.Collections.min(values), max = java.util.Collections.max(values);
+            var series = report.chart(values);
+            long min = series.min, max = series.max;
             g.drawString(title + "    min " + min + "    max " + max + "    latest "
                     + values.get(values.size()-1) + "    (" + values.size() + " observations)", 12, y);
             g.setColor(new Color(59,196,171));
             int x = 0, prev = 0;
-            for (int i = 0; i < values.size(); i++) {
+            for (int i : series.indices) {
                 int next = 14 + (int) ((long) i * (getWidth()-28) / Math.max(1, values.size()-1));
-                int height = y + 56 - (int) (44.0 * (values.get(i) - min) / Math.max(1, max - min));
+                int height = y + 56 - (int) (44.0 * (series.points[i] - min) / Math.max(1, max - min));
                 if (i > 0) g.drawLine(x, prev, next, height);
                 else g.fillOval(next-2, height-2, 4, 4);
                 x = next;

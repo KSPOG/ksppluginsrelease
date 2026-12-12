@@ -130,6 +130,32 @@ final class StandaloneFlipperJournal {
         file = directory.resolve(key + ".properties");
     }
 
+    enum Extra { PAPER, CAPITAL, CAPS }
+
+    // Account-local research data has no write path to the live transaction ledger.
+    String extra(Extra kind) throws IOException {
+        Path path = side("." + kind.name().toLowerCase(Locale.ROOT));
+        if (Files.notExists(path)) return null;
+        if (Files.size(path) > 512000) throw new IOException("Oversized research file");
+        Properties p = read(path);
+        if (!file.getFileName().toString().equals(p.getProperty("account"))
+                || !kind.name().equals(p.getProperty("kind"))
+                || !"1".equals(p.getProperty("version")) || !p.containsKey("data")
+                || !digest(p).equals(p.getProperty("checksum")))
+            throw new IOException("Invalid research file");
+        return p.getProperty("data");
+    }
+
+    void extra(Extra kind, String data) throws IOException {
+        Properties p = new Properties();
+        p.setProperty("account", file.getFileName().toString());
+        p.setProperty("kind", kind.name());
+        p.setProperty("version", "1");
+        p.setProperty("data", data);
+        p.setProperty("checksum", digest(p));
+        atomicWrite(side("." + kind.name().toLowerCase(Locale.ROOT)), p);
+    }
+
     int dailyLimit() {
         Path path = side(".risk");
         if (Files.notExists(path)) return 0;

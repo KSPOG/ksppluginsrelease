@@ -539,6 +539,7 @@ public final class StandaloneFlipperScript extends Script {
         account = name;
         journal = new StandaloneFlipperJournal(name);
         research.lossLimit = journal.dailyLimit();
+        research.restore(journal);
         StandaloneFlipperJournal.Snapshot restored =
                 journal.startup(limits, System.currentTimeMillis());
         journalStatus = journal.integrity();
@@ -1347,16 +1348,30 @@ public final class StandaloneFlipperScript extends Script {
                         panel.status("Save failed. New bids paused until restart.");
                     }
                     break;
+                case CAPS:
+                    research.apply(request.caps);
+                    panel.status(research.capStatus());
+                    nextDecisions = nextTable = 0;
+                    scan = MarketScan.EMPTY;
+                    history.clearOpportunities(research.capStatus());
+                    break;
+                case RESUME:
+                    if (config.execute()) panel.status("Disable Execute offers to resume");
+                    else {
+                        research.resumePaper();
+                        panel.status(research.paperStatus());
+                    }
+                    break;
                 case START:
                     if (config.execute()) panel.status("Disable Execute offers to start paper trading");
                     else {
-                        research.startPaper(request.item, request.cash);
-                        panel.status("Paper started. Refresh for results.");
+                        research.startPaper(request.items, request.cash);
+                        panel.status(research.paperStatus());
                     }
                     break;
                 case STOP:
                     research.stopPaper();
-                    panel.status("Paper stopped");
+                    panel.status(research.paperStatus());
                     break;
                 case UPDATE:
                     Runtime rt = Runtime.getRuntime();
@@ -1525,6 +1540,7 @@ public final class StandaloneFlipperScript extends Script {
             if (showing && !history.dismissed() && invalid == null && now >= nextDecisions) {
                 AdaptivePolicy p = policy(book);
                 java.util.List<Object[]> rows = p.decisions(scan, book.reserved);
+                rows.add(new Object[] {"Concentration", research.capStatus(), "Percentage of managed trading budget • new bids only"});
                 rows.add(new Object[] {"Portfolio protection", research.limitStatus(), "Research tab • active across restarts"});
                 rows.add(new Object[] {"Journal integrity", journalStatus,
                         "Account and checksum verified at startup and commit. Previous backup is inspection only."});
@@ -2476,6 +2492,9 @@ public final class StandaloneFlipperScript extends Script {
         Set<Integer> excluded = excludedItems();
         cooldown.entrySet().removeIf(e -> e.getValue() <= now);
         MarketScan.Top top = new MarketScan.Top();
+        Concentration.Remaining caps = new Concentration.Remaining(research.caps,
+                Math.min(p.budget, p.total), positions);
+        int concentration = 0;
         int lowFlow = 0, volatilePrice = 0;
         int crashes = 0, limited = 0, underperforming = 0;
 
@@ -2546,6 +2565,11 @@ public final class StandaloneFlipperScript extends Script {
                             Math.max(1, r.quantity),
                             q.analysis.liquidity);
             if (rebid) qty = Math.min(qty, refunded.requested);
+            int ceiling = caps.cash(q.name) / prices.buy;
+            if (qty > ceiling) {
+                concentration++;
+                qty = ceiling;
+            }
             long profit = margin * qty;
             if (qty <= 0 || profit < p.minTotal || margin * 10000L < (long) r.roi * prices.buy) {
                 unaffordable++;
@@ -2573,6 +2597,7 @@ public final class StandaloneFlipperScript extends Script {
                         + stale
                         + " | margin "
                         + marginRejected
+                        + " | concentration capped " + concentration
                         + " | capital/ROI "
                         + unaffordable;
         MarketScan result =
