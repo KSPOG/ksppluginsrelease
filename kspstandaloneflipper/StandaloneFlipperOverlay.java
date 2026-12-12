@@ -1,20 +1,83 @@
 package net.runelite.client.plugins.microbot.kspstandaloneflipper;
+
 import com.google.inject.Inject;
+import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
+import java.util.Locale;
 import net.runelite.client.ui.overlay.OverlayPanel;
 import net.runelite.client.ui.overlay.OverlayPosition;
 import net.runelite.client.ui.overlay.components.TitleComponent;
 import net.runelite.client.ui.overlay.components.LineComponent;
-final class StandaloneFlipperOverlay extends OverlayPanel {
+
+public final class StandaloneFlipperOverlay extends OverlayPanel
+{
+    private static final Color ACCENT = new Color(184, 247, 4);
     private final StandaloneFlipperScript script;
-    @Inject StandaloneFlipperOverlay(StandaloneFlipperPlugin plugin,StandaloneFlipperScript script){super(plugin);this.script=script;setPosition(OverlayPosition.TOP_LEFT);}
-    @Override public Dimension render(Graphics2D graphics){
+
+    @Inject
+    StandaloneFlipperOverlay(StandaloneFlipperPlugin plugin, StandaloneFlipperScript script)
+    {
+        super(plugin);
+        this.script = script;
+        setPosition(OverlayPosition.TOP_LEFT);
+    }
+
+    @Override
+    public Dimension render(Graphics2D graphics)
+    {
         panelComponent.getChildren().clear();
-        panelComponent.getChildren().add(TitleComponent.builder().text("KSP Standalone GE Flipper").build());
-        panelComponent.getChildren().add(LineComponent.builder().left("Status").right(script.status()).build());
-        panelComponent.getChildren().add(LineComponent.builder().left("Candidate").right(script.recommendation()).build());
-        panelComponent.getChildren().add(LineComponent.builder().left("Estimated net GP").right(Long.toString(script.expectedProfit())).build());
+        panelComponent.setPreferredSize(new Dimension(275, 0));
+        title("KSP Standalone GE Flipper", ACCENT);
+        title("v" + StandaloneFlipperPlugin.VERSION, Color.LIGHT_GRAY);
+        long seconds = script.runtimeSeconds();
+        line("Time running", String.format(Locale.ROOT, "%02d:%02d:%02d",
+                seconds / 3600, seconds / 60 % 60, seconds % 60), Color.WHITE);
+        line("Mode", script.executionEnabled() ? "Automatic" : "Scan only",
+                script.executionEnabled() ? ACCENT : Color.ORANGE);
+        title("ACTIVITY", Color.LIGHT_GRAY);
+        wrapped(script.status(), Color.WHITE);
+        line("Active GE offers", script.executionEnabled() ? script.occupiedSlots() + " / 1" : "-", Color.WHITE);
+        line("Inventory coins", gp(script.availableCoins()), Color.WHITE);
+        title("MARKET", Color.LIGHT_GRAY);
+        wrapped(script.marketStatus(), Color.WHITE);
+        long age = script.marketAgeSeconds();
+        line("Quote snapshot age", age < 0 ? "-" : age + "s", age > 180 ? Color.ORANGE : Color.WHITE);
+        line("Candidates scanned", number(script.scanCount()), Color.WHITE);
+        line("Eligible candidates", number(script.eligibleCount()), ACCENT);
+        title("RECOMMENDED FLIP", Color.LIGHT_GRAY);
+        wrapped(script.recommendation(), ACCENT);
+        line("Buy / unit", gp(script.candidateBuy()), Color.WHITE);
+        line("Sell / unit", gp(script.candidateSell()), Color.WHITE);
+        line("Quantity", number(script.candidateQuantity()), Color.WHITE);
+        line("Estimated net profit", gp(script.expectedProfit()), script.expectedProfit() > 0 ? ACCENT : Color.WHITE);
         return super.render(graphics);
     }
+
+    private void wrapped(String value, Color color)
+    {
+        if (value == null || value.isEmpty()) { title("-", color); return; }
+        String remaining = value;
+        while (remaining.length() > 32)
+        {
+            int split = remaining.lastIndexOf(' ', 32);
+            if (split <= 0) split = 32;
+            title(remaining.substring(0, split), color);
+            remaining = remaining.substring(split).trim();
+        }
+        if (!remaining.isEmpty()) title(remaining, color);
+    }
+
+    private void title(String value, Color color)
+    {
+        panelComponent.getChildren().add(TitleComponent.builder().text(value).color(color).build());
+    }
+
+    private void line(String label, String value, Color color)
+    {
+        panelComponent.getChildren().add(LineComponent.builder().left(label).right(value).rightColor(color).build());
+    }
+
+    private static String number(long value) { return String.format(Locale.US, "%,d", value); }
+    private static String gp(long value) { return number(value) + " GP"; }
 }
