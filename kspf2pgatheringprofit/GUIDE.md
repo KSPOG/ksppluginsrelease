@@ -1,8 +1,8 @@
-# KSP F2P Gathering Profit 0.0.42
+# KSP F2P Gathering Profit 0.0.43
 
 ## First run
 
-Load the dev source through KSP Source Loader 2.3.3 on Microbot 2.6.74. Verify that the overlay shows 0.0.42. Start on an F2P world near a bank. For a first production test, select a single skill and a [recipe](RECIPES.md) for which you own the tools and ingredients. Turn off GE automation if you want to test without trades. Watch the bank and inventory counts after the first batch.
+Load the dev source through KSP Source Loader 2.3.3 on Microbot 2.6.74. Verify that the overlay shows 0.0.43. Start on an F2P world near a bank. For a first production test, select a single skill and a [recipe](RECIPES.md) for which you own the tools and ingredients. Turn off GE automation if you want to test without trades. Watch the bank and inventory counts after the first batch.
 
 ## Configuration and objectives
 
@@ -35,8 +35,12 @@ A projected margin is a price-based estimate. A recorded receipt is observed coi
 
 ## Developer checks and limits
 
-Run [the loader regression command](README.md#development-and-validation) after changing sources. Keep the 89 saved recipe names aligned with the catalog and configuration enum. Selection caches last one comparison only. GE recovery records an outstanding slot before dispatch and does not claim ownership across restarts. Session summaries use an independent bounded file.
+Run [the loader regression command](README.md#development-and-validation) after changing sources. Keep the 91 saved recipe names aligned with the catalog and configuration enum. Selection caches last one comparison only. GE recovery records an outstanding slot before dispatch and does not claim ownership across restarts. Session summaries use an independent bounded file.
 
-Live checks remain for delayed GE updates, partial fills, interrupted orders, noted withdrawals, interrupted batches and station widgets. Inspect the first bank snapshot and subsequent deltas. Salmon, swordfish and redberry pie use conservative selection thresholds without an early burn model. An interrupted trade cannot be reconstructed from a slot number. The local buy-limit window cannot see purchases by other clients.
+Live checks remain for delayed GE updates, partial fills, interrupted orders, noted withdrawals, interrupted batches and station widgets. Inspect the first bank snapshot and subsequent deltas. Early salmon and redberry pie require a fixed recipe, owned inputs only and early cooking enabled. Their projections use estimates. An interrupted trade cannot be reconstructed from a slot number. The local buy-limit window cannot see purchases by other clients.
 
 See the [dev changelog](CHANGELOG.md) for release notes.
+
+## Testing tanning
+
+Choose Crafting and explicitly select TAN_LEATHER or TAN_HARD_LEATHER. Start at Al Kharid bank with cowhides and spendable coins. With 27 hides, expect 27 GP spent for leather or 81 GP for hard leather. Confirm the Trade and Tan All actions, the 27 matching outputs and the next bank deposit. A fee mismatch pauses the controller. Check whether coins or inventory changed independently before restarting.

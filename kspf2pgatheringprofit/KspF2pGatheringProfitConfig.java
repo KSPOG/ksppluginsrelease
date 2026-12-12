@@ -84,7 +84,8 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
         COOK_SHRIMPS, COOK_ANCHOVIES, COOK_SARDINE, COOK_HERRING,
         COOK_TROUT, COOK_PIKE, COOK_SALMON, COOK_TUNA,
         COOK_LOBSTER, COOK_SWORDFISH,
-        BAKE_BREAD, BAKE_REDBERRY_PIE, BAKE_MEAT_PIE, BAKE_APPLE_PIE, BAKE_PLAIN_PIZZA, BAKE_CAKE
+        BAKE_BREAD, BAKE_REDBERRY_PIE, BAKE_MEAT_PIE, BAKE_APPLE_PIE, BAKE_PLAIN_PIZZA, BAKE_CAKE,
+        TAN_LEATHER, TAN_HARD_LEATHER
     }
     enum CombatTarget {
         AUTO, CHICKENS, COWS, MONKEYS, BEARS, IMPS, WIZARDS,
@@ -399,7 +400,7 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
     default boolean protectCoinGoal() { return false; }
 
     @ConfigItem(keyName = "allowRangeBurns", name = "Cook before no-burn level",
-            description = "Use level-based chances for supported foods. Burnt products are banked with zero sale value.",
+            description = "Early salmon and redberry pie use estimates and require a fixed recipe with stock-only mode. Burns are banked.",
             section = processingSection, position = 20)
     default boolean allowRangeBurns() { return false; }
 }

@@ -31,7 +31,7 @@ final class ProductionRecipe
     private final int feePerAttempt;
 
     enum Station { NONE, FURNACE, SPINNING_WHEEL, RANGE, ANVIL, TANNER }
-    enum Interface { SINGLE_ACTION, MAKE_QUANTITY, FURNACE_SMELTING, GOLD_JEWELLERY, ANVIL_SMITHING }
+    enum Interface { SINGLE_ACTION, MAKE_QUANTITY, FURNACE_SMELTING, GOLD_JEWELLERY, ANVIL_SMITHING, TAN_ALL }
 
     ProductionRecipe(Skill skill, int level, ProductionType type, int outputId,
                         int outputQuantity, List<Ingredient> ingredients,

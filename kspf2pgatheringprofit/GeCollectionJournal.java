@@ -20,6 +20,30 @@ final class GeCollectionJournal
     enum Side { BUY, SALE_RECEIPT }
 
     private final Path path;
+    private final java.util.List<RecordedBuy> recentBuys = new java.util.ArrayList<>();
+
+    private static final class RecordedBuy
+    {
+        final long time;
+        final int item, filled;
+
+        RecordedBuy(long time, int item, int filled)
+        {
+            this.time = time;
+            this.item = item;
+            this.filled = filled;
+        }
+    }
+
+    // Only replay confirmed pre-start rows. In-session fills already enter the
+    // limiter directly, including those collected while logging was disabled.
+    synchronized void restoreLimits(GeInputLimits limits, long sessionStart)
+    {
+        recentBuys.sort(java.util.Comparator.comparingLong(buy -> buy.time));
+        for (RecordedBuy buy : recentBuys)
+            if (buy.time < sessionStart) limits.purchase(buy.item, buy.filled, buy.time);
+        recentBuys.clear();
+    }
     private final Set<UUID> seen = new HashSet<>();
     private long size;
     final PerformanceHistory performance = new PerformanceHistory();
@@ -116,6 +140,8 @@ final class GeCollectionJournal
                 long coins = Long.parseLong(fields[6]);
                 validate(time, item, filled, Integer.parseInt(fields[5]), coins);
                 add(side, coins, Integer.parseInt(fields[5]));
+                if (side == Side.BUY && time > openedAt - GeInputLimits.WINDOW && time <= openedAt)
+                    recentBuys.add(new RecordedBuy(time, item, filled));
                 if (!legacy) applyTrade(time, side, item, filled, coins,
                         Integer.parseInt(fields[7]), Long.parseLong(fields[8]));
             }

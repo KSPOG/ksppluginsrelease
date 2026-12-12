@@ -63,7 +63,16 @@ final class KspF2pProcessingController
     private volatile long grossOutputValue, inputCost;
     private final MarketHistory marketHistory = new MarketHistory();
     private boolean screen, allowBurns;
-    private int cookingLevel;
+    private int tanningCoins;
+    private boolean feePending;
+    private long feeMismatchAt;
+    private volatile int cookingLevel;
+
+    boolean estimatedBurns()
+    {
+        ProcessingProfitMethod active = method;
+        return active != null && RangeChance.estimated(active, cookingLevel);
+    }
 
     private double success(ProcessingProfitMethod recipe)
     {
@@ -148,7 +157,8 @@ final class KspF2pProcessingController
         unsoldProduced = 0;
         productionClickAt = lastConfirmedProductionAt = 0L;
         productionStarted = awaitingProductionWidget = jewelleryMakeAll = awaitingAnvilQuantity = false;
-        productionBlocked = bankActionBlocked = false;
+        productionBlocked = bankActionBlocked = feePending = false;
+        feeMismatchAt = 0;
         bankActionAt = 0L;
         bankActionItemId = bankActionQuantityBefore = bankActionFailures = 0;
         pendingOutputBeforeDeposit = pendingOutputDepositId = 0;
@@ -313,8 +323,11 @@ final class KspF2pProcessingController
         {
             if (filter != null && candidate.skill != filter) continue;
             if (!SkillGoals.allows(config, candidate.skill)) continue;
+            // New fee-bearing activities require explicit selection.
+            if (!manual && candidate.recipe.station() == ProductionRecipe.Station.TANNER) continue;
             if (manual && !candidate.name().equals(target.name())) continue;
             int level = levels.computeIfAbsent(candidate.skill, skill -> Rs2Player.getRealSkillLevel(skill));
+            if (!RangeChance.eligible(candidate, level, manual, stockOnly)) continue;
             if (RangeChance.success(candidate, level, allowBurns) <= 0 || SkillGoals.reached(config, candidate.skill, level)) continue;
             boolean requiresStock = stockOnly || BakedFood.stockOnly(candidate.firstId);
             boolean needsInputs = (requiresStock || !manual) && !candidate.recipe.hasRequirements(stock);
@@ -369,7 +382,8 @@ final class KspF2pProcessingController
         unsoldProduced = 0;
         productionClickAt = lastConfirmedProductionAt = 0L;
         productionStarted = awaitingProductionWidget = jewelleryMakeAll = awaitingAnvilQuantity = false;
-        productionBlocked = bankActionBlocked = false;
+        productionBlocked = bankActionBlocked = feePending = false;
+        feeMismatchAt = 0;
         if (next == null)
         {
             status = "No affordable processing recipe";
@@ -400,6 +414,11 @@ final class KspF2pProcessingController
                 if (target != KspF2pGatheringProfitConfig.ProcessingTarget.AUTO)
                 {
                     ProcessingProfitMethod requested = ProcessingProfitMethod.valueOf(target.name());
+                    if (!RangeChance.eligible(requested, cookingLevel, true, config.stockOnly()) && allowBurns)
+                    {
+                        status = "Estimated burns need stock-only mode";
+                        return;
+                    }
                     if (requested.productionType == ProcessingProfitMethod.ProductionType.COOKING
                             && success(requested) <= 0)
                     {
@@ -430,7 +449,9 @@ final class KspF2pProcessingController
         long now = System.currentTimeMillis();
         boolean spinning = recipe.recipe.station() == ProductionRecipe.Station.SPINNING_WHEEL;
         boolean rangeCooking = recipe.recipe.station() == ProductionRecipe.Station.RANGE;
-        var preferredBank = spinning ? WoolSpinningProduction.BANK : rangeCooking ? FishRangeProduction.BANK : null;
+        boolean tanning = recipe.recipe.station() == ProductionRecipe.Station.TANNER;
+        int fee = recipe.recipe.feePerAttempt();
+        var preferredBank = tanning ? TanningProduction.BANK : spinning ? WoolSpinningProduction.BANK : rangeCooking ? FishRangeProduction.BANK : null;
         confirmDepositedOutputs();
         long observationAt = System.currentTimeMillis();
         if (bankActionAt > 0L)
@@ -464,6 +485,24 @@ final class KspF2pProcessingController
         lastBurnt = burnt;
         int produced = Rs2Inventory.itemQuantity(recipe.outputId);
         int remaining = Rs2Inventory.itemQuantity(recipe.firstId);
+        if (tanning && feePending)
+        {
+            int spent = tanningCoins - Rs2Inventory.itemQuantity(TanningProduction.COINS);
+            int consumed = lastInputCount - remaining;
+            int gained = produced - lastOutputCount;
+            if (spent != 0 || consumed != 0 || gained != 0)
+            {
+                if (!TanningProduction.confirmed(consumed, gained, spent, fee))
+                {
+                    if (feeMismatchAt == 0) feeMismatchAt = now;
+                    productionBlocked = now - feeMismatchAt >= 5000;
+                    status = productionBlocked ? "Tanning fee mismatch: review" : "Verifying tanning fee and output";
+                    return;
+                }
+                feePending = false;
+                feeMismatchAt = 0;
+            }
+        }
         for (ProcessingProfitMethod.Ingredient consumable : recipe.recipe.consumables())
         {
             int id = consumable.itemId;
@@ -515,7 +554,22 @@ final class KspF2pProcessingController
 
         // A bank trip ends each batch; prefer the selected recipe while stock
         // remains, and return to AUTO selection when its inputs are exhausted.
+        if (tanning && !inventoryApproved && !config.processingTarget().name().equals(recipe.name()))
+        {
+            choose(null);
+            status = "Tanning needs a fixed recipe";
+            return;
+        }
+        if (!inventoryApproved && !RangeChance.eligible(recipe, cookingLevel,
+                config.processingTarget().name().equals(recipe.name()), config.stockOnly()))
+        {
+            choose(null);
+            status = "Early estimate needs fixed stock-only recipe";
+            return;
+        }
         if (Rs2Bank.isOpen() || !hasInventoryInputs(recipe)
+                || (tanning && !inventoryApproved && departedAt == 0)
+                || (tanning && Rs2Inventory.itemQuantity(TanningProduction.COINS) < remaining * fee)
                 || (recipe == ProcessingProfitMethod.BAKE_CAKE && remaining > Rs2Inventory.emptySlotCount())
                 || (recipe.productionType == ProcessingProfitMethod.ProductionType.ANVIL_SMITHING
                 && AnvilProduction.hasMixedBars(recipe.firstId, Rs2Inventory::itemQuantity)))
@@ -555,7 +609,8 @@ final class KspF2pProcessingController
             }
             bankAttemptAt = 0L;
 
-            var keep = recipe.recipe.requirementsFor(1).keySet();
+            var keep = new java.util.HashSet<>(recipe.recipe.requirementsFor(1).keySet());
+            if (tanning) keep.add(TanningProduction.COINS);
             int unwantedId = -1;
             for (Rs2ItemModel item : Rs2Inventory.all())
             {
@@ -639,6 +694,37 @@ final class KspF2pProcessingController
             int secondHeld = recipe.secondId == 0 ? 0 : Rs2Inventory.itemQuantity(recipe.secondId);
             int units = ProductionBatchCalculator.units(recipe.recipe, this::available,
                     Rs2Inventory::itemQuantity, Rs2Inventory.emptySlotCount(), 28, recipe.extraSlotsPerAttempt);
+            if (tanning)
+            {
+                if (Rs2Bank.getBankLiveEpoch() <= 0 || ge == null)
+                {
+                    status = "Waiting for live tanning funds";
+                    return;
+                }
+                int coins = Rs2Inventory.itemQuantity(TanningProduction.COINS);
+                units = TanningProduction.units(units, ge.spendingBudget(config), fee);
+                if (units == 0)
+                {
+                    status = "Tanning paused: check fee reserve";
+                    return;
+                }
+                if (remaining > units)
+                {
+                    status = "Adjusting cowhides for tanning fees";
+                    trackBankAction(recipe.firstId);
+                    Rs2Bank.depositAllExcept(TanningProduction.COINS);
+                    nextActionAt = now + ACTION_GAP_MS;
+                    return;
+                }
+                if (coins < units * fee)
+                {
+                    status = "Withdrawing tanning fees";
+                    trackBankAction(TanningProduction.COINS);
+                    Rs2Bank.withdrawX(TanningProduction.COINS, units * fee - coins);
+                    nextActionAt = now + ACTION_GAP_MS;
+                    return;
+                }
+            }
             plannedBatch = units;
             if (units == 0)
             {
@@ -719,7 +805,7 @@ final class KspF2pProcessingController
         boolean jewellery = recipe.recipe.interaction() == ProductionRecipe.Interface.GOLD_JEWELLERY;
         boolean anvil = recipe.recipe.station() == ProductionRecipe.Station.ANVIL;
         boolean stationRequired = recipe.recipe.station() != ProductionRecipe.Station.NONE;
-        boolean stationWidgetOpen = stationRequired && (anvil ? AnvilProduction.isOpen()
+        boolean stationWidgetOpen = stationRequired && (tanning ? TanningProduction.open(recipe.outputId) : anvil ? AnvilProduction.isOpen()
                 : jewellery ? GoldJewelleryProduction.isOpen()
                 : spinning ? WoolSpinningProduction.isOpen(Rs2Player.getWorldLocation())
                 : rangeCooking ? FishRangeProduction.isOpen(Rs2Player.getWorldLocation())
@@ -761,7 +847,29 @@ final class KspF2pProcessingController
                     recipe, failures, remaining, produced);
         }
 
-        if (!stationRequired)
+        if (tanning)
+        {
+            if (stationWidgetOpen)
+            {
+                tanningCoins = Rs2Inventory.itemQuantity(TanningProduction.COINS);
+                feePending = TanningProduction.tanAll(recipe.outputId);
+                status = feePending ? "Tanning " + recipe.outputName
+                        : "Tan All unavailable for " + recipe.outputName;
+            }
+            else if (!TanningProduction.ellisLoaded())
+            {
+                status = "Walking to Ellis in Al Kharid";
+                if (Rs2Player.isMoving() || Rs2Walker.getCurrentTarget() != null) return;
+                Rs2Walker.walkTo(F2P_FURNACE, 2);
+            }
+            else
+            {
+                status = "Trading with Ellis";
+                awaitingProductionWidget = TanningProduction.trade();
+            }
+            productionClickAt = now;
+        }
+        else if (!stationRequired)
         {
             InventoryProduction.Action action = InventoryProduction.action(recipe, inventoryWidget);
             boolean dispatched = InventoryProduction.dispatch(recipe, action);

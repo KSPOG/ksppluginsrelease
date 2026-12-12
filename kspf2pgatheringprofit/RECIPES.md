@@ -93,3 +93,5 @@ Generated from ProcessingProfitMethod. Levels show the skill requirement and the
 | BAKE_APPLE_PIE | COOKING | 30 / 63 | RANGE | 1 × 2317 | — | Apple pie (2323) | 130.0 | 1000 | 100% |
 | BAKE_PLAIN_PIZZA | COOKING | 35 / 68 | RANGE | 1 × 2287 | — | Plain pizza (2289) | 143.0 | 1000 | 100% |
 | BAKE_CAKE | COOKING | 40 / 74 | RANGE | 1 × 1889 | — | Cake (1891) | 180.0 | 1000 | 100% |
+| TAN_LEATHER | CRAFTING | 1 / 1 | TANNER | 1 × 1739, 1 GP fee | — | Leather (1741) | 0.0 | 1500 | 100% |
+| TAN_HARD_LEATHER | CRAFTING | 1 / 1 | TANNER | 1 × 1739, 3 GP fee | — | Hard leather (1743) | 0.0 | 1500 | 100% |

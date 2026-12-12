@@ -50,7 +50,18 @@ final class GeInputLimits
 
     void purchase(int id, int quantity, long now)
     {
-        if (quantity > 0) items.computeIfAbsent(id, ignored -> new Item()).fills.addLast(new Fill(now, quantity));
+        if (quantity <= 0) return;
+        Deque<Fill> fills = items.computeIfAbsent(id, ignored -> new Item()).fills;
+        // A journal enabled mid-session may restore older purchases after live fills.
+        if (!fills.isEmpty() && fills.peekLast().time > now)
+        {
+            var ordered = new java.util.ArrayList<>(fills);
+            ordered.add(new Fill(now, quantity));
+            ordered.sort(java.util.Comparator.comparingLong(fill -> fill.time));
+            fills.clear();
+            fills.addAll(ordered);
+        }
+        else fills.addLast(new Fill(now, quantity));
     }
 
     int remaining(int id, long now)

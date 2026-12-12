@@ -106,7 +106,12 @@ public enum ProcessingProfitMethod
     BAKE_MEAT_PIE(20, 54, "Meat pie", 2327, 2319, 110),
     BAKE_APPLE_PIE(30, 63, "Apple pie", 2323, 2317, 130),
     BAKE_PLAIN_PIZZA(35, 68, "Plain pizza", 2289, 2287, 143),
-    BAKE_CAKE(40, 74, "Cake", 1891, 1889, 180);
+    BAKE_CAKE(40, 74, "Cake", 1891, 1889, 180),
+
+    TAN_LEATHER(Skill.CRAFTING, 1, "Leather", 1741, 1739, 1, 0, 0, null, 0,
+            1500, ProductionType.TANNING, 0, 1.0, 0),
+    TAN_HARD_LEATHER(Skill.CRAFTING, 1, "Hard leather", 1743, 1739, 1, 0, 0, null, 0,
+            1500, ProductionType.TANNING, 0, 1.0, 0);
 
     public final Skill skill;
     public final int level;
@@ -237,6 +242,7 @@ public enum ProcessingProfitMethod
         boolean jewellery = productionType == ProductionType.JEWELLERY;
         boolean anvil = productionType == ProductionType.ANVIL_SMITHING;
         boolean spinning = productionType == ProductionType.SPINNING;
+        boolean tanning = productionType == ProductionType.TANNING;
         boolean cooking = productionType == ProductionType.COOKING;
         List<Ingredient> inputs = new ArrayList<>();
         if (firstId > 0 && firstAmount > 0) inputs.add(new Ingredient(firstId, firstAmount, false));
@@ -249,13 +255,14 @@ public enum ProcessingProfitMethod
                 productionType == ProductionType.LEATHER_CRAFTING
                         ? List.of(new Ingredient(1734, 1, true, 5)) : List.of(),
                 xp, unitsHour, successProbability,
-                anvil ? ProductionRecipe.Station.ANVIL
+                tanning ? ProductionRecipe.Station.TANNER : anvil ? ProductionRecipe.Station.ANVIL
                         : spinning ? ProductionRecipe.Station.SPINNING_WHEEL
                         : cooking ? ProductionRecipe.Station.RANGE
                         : furnace || jewellery ? ProductionRecipe.Station.FURNACE : ProductionRecipe.Station.NONE,
-                anvil ? ProductionRecipe.Interface.ANVIL_SMITHING
+                tanning ? ProductionRecipe.Interface.TAN_ALL : anvil ? ProductionRecipe.Interface.ANVIL_SMITHING
                         : jewellery ? ProductionRecipe.Interface.GOLD_JEWELLERY
-                        : furnace ? ProductionRecipe.Interface.FURNACE_SMELTING : ProductionRecipe.Interface.MAKE_QUANTITY, 0);
+                        : furnace ? ProductionRecipe.Interface.FURNACE_SMELTING : ProductionRecipe.Interface.MAKE_QUANTITY,
+                tanning ? TanningProduction.fee(outputId) : 0);
         this.ingredients = recipe.ingredients();
         this.outputQuantity = recipe.outputQuantity();
         this.reusableTools = recipe.reusableTools();

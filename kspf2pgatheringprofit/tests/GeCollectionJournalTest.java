@@ -25,6 +25,17 @@ public final class GeCollectionJournalTest
             check(restored.purchases() == 800 && restored.receipts() == 600);
             check(new GeCollectionJournal(root, 43).purchases() == 0);
             reject(() -> restored.append(UUID.randomUUID(), 13, Side.BUY, 440, 0, 1, 200));
+            long start = System.currentTimeMillis() - 1000;
+            restored.append(UUID.randomUUID(), start - 5000, Side.BUY, 440, 3, 5, 600);
+            restored.append(UUID.randomUUID(), start + 500, Side.BUY, 440, 1, 0, 200);
+            GeInputLimits limits = new GeInputLimits(id -> 10);
+            limits.purchase(440, 1, start + 500);
+            GeCollectionJournal replay = new GeCollectionJournal(root, 42);
+            replay.restoreLimits(limits, start);
+            replay.restoreLimits(limits, start);
+            check(limits.remaining(440, start + 1000) == 6);
+            check(limits.remaining(440, start + GeInputLimits.WINDOW) == 9);
+            check(limits.remaining(440, start + GeInputLimits.WINDOW + 500) == 10);
             String rows = Files.readString(file);
             check(rows.contains(",BUY,440,2,5,800,"));
             Files.writeString(file, rows + rows);

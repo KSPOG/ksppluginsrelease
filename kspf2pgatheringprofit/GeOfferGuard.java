@@ -14,7 +14,7 @@ final class GeOfferGuard implements AutoCloseable
     private FileChannel file;
     private long account;
     private int interrupted = -1;
-    private long emptySince = -1;
+    private long emptySince = -1, lastObservation = -1;
     private boolean armed;
 
     synchronized void open(Path root, long current) throws IOException
@@ -52,7 +52,9 @@ final class GeOfferGuard implements AutoCloseable
     synchronized boolean confirmedEmpty(boolean empty, long now)
     {
         if (!empty) emptySince = -1;
-        else if (emptySince < 0) emptySince = now;
+        else if (emptySince < 0 || now < lastObservation || now - lastObservation > 2500)
+            emptySince = now;
+        lastObservation = now;
         return empty && now - emptySince >= 5000;
     }
 
