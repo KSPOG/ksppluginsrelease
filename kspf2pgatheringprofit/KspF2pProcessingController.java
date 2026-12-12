@@ -46,6 +46,13 @@ final class KspF2pProcessingController
     private volatile ProcessingProfitMethod method;
     private volatile String status = "Waiting for processing recipe";
     private volatile long grossOutputValue, inputCost;
+    private ProductionPolicy policy = new ProductionPolicy();
+    private final Map<ProcessingProfitMethod, ProductionPace> pace = new java.util.EnumMap<>(ProcessingProfitMethod.class);
+    private long departedAt;
+    private boolean inventoryApproved;
+    private volatile int observedRate;
+    int observedRate() { return observedRate; }
+
     private volatile int made, plannedBatch, batchAttempts;
     int plannedBatch() { return plannedBatch; }
     int batchAttempts() { return batchAttempts; }
@@ -55,6 +62,8 @@ final class KspF2pProcessingController
     void start(KspF2pProfitGe ge)
     {
         this.ge = ge;
+        policy = new ProductionPolicy();
+        pace.clear();
         unsoldProduced = 0;
         productionClickAt = lastConfirmedProductionAt = 0L;
         productionStarted = awaitingProductionWidget = jewelleryMakeAll = awaitingAnvilQuantity = false;
@@ -64,7 +73,9 @@ final class KspF2pProcessingController
         pendingOutputBeforeDeposit = pendingOutputDepositId = 0;
         pendingOutputDepositName = null;
         method = null;
-        plannedBatch = batchAttempts = 0;
+        plannedBatch = batchAttempts = observedRate = 0;
+        inventoryApproved = false;
+        departedAt = 0L;
         lastConsumableCounts.clear();
         nextActionAt = lastProgressAt = lastPickAt = 0L;
         bankAttemptAt = nextBankDiagnosticAt = 0L;
@@ -139,6 +150,20 @@ final class KspF2pProcessingController
         return Math.max(0, inInventory) + Math.max(0, inBank);
     }
 
+    private boolean eligible(KspF2pGatheringProfitConfig config, ProcessingProfitMethod candidate, int gp)
+    {
+        int units = gp < 0 ? Math.min(28, candidate.recipe.ownedUnits(this::available)) : 0;
+        return policy.permits(config, gp, candidate.recipe.estimatedXpPerHour(),
+                candidate.unitsHour, units, units > 0);
+    }
+
+    private double paceFactor(KspF2pGatheringProfitConfig config, ProcessingProfitMethod candidate)
+    {
+        ProductionPace measured = pace.get(candidate);
+        return !config.adaptivePace() || measured == null ? 1
+                : measured.factor(candidate.unitsHour, System.currentTimeMillis());
+    }
+
     double selectionScore(KspF2pGatheringProfitConfig config, ProcessingProfitMethod candidate,
                           int gp, int xp)
     {
@@ -152,16 +177,17 @@ final class KspF2pProcessingController
                     id -> candidate.recipe.reusableTools().contains(id) ? available(id) : 0, this::inputPrice);
         }
         return TrainingObjectiveScore.productionScore(config.objective(), gp, xp,
-                config.gpWeight(), config.xpWeight(), cost);
+                config.gpWeight(), config.xpWeight(), cost) * paceFactor(config, candidate);
     }
+
+    private boolean needsFunding;
+    boolean needsFunding() { return needsFunding; }
 
     ProcessingProfitMethod selectBest(KspF2pGatheringProfitConfig config, Skill filter)
     {
+        needsFunding = false;
         ProcessingProfitMethod best = null;
         double bestScore = Double.NEGATIVE_INFINITY;
-        KspF2pGatheringProfitConfig.Objective objective = config.objective();
-        boolean experienceFocused = TrainingObjectiveScore.prioritizesExperience(
-                objective, config.gpWeight(), config.xpWeight());
         for (ProcessingProfitMethod candidate : ProcessingProfitMethod.values())
         {
             if (filter != null && candidate.skill != filter) continue;
@@ -170,14 +196,21 @@ final class KspF2pProcessingController
             int level = Rs2Player.getRealSkillLevel(candidate.skill);
             if (level < candidate.minimumSelectionLevel || SkillGoals.reached(config, candidate.skill, level)) continue;
             boolean manual = config.processingTarget() != KspF2pGatheringProfitConfig.ProcessingTarget.AUTO;
-            if (!manual && !hasStock(candidate) && (ge == null || !ge.canFund(candidate, config))) continue;
-            if (manual) return candidate;
+            boolean unfunded = !manual && !hasStock(candidate) && (ge == null || !ge.canFund(candidate, config));
+            if (unfunded && (!config.geAutoTrade() || !config.geAutoBuy() || !config.geAutoSell()
+                    || !Rs2Bank.isOpen() || needsFunding)) continue;
+
             java.util.OptionalInt projection = projectedMargin(candidate);
             if (projection.isEmpty()) continue;
             int value = projection.getAsInt();
             int xp = candidate.recipe.estimatedXpPerHour();
-            if (experienceFocused ? value < 0 || xp <= 0 : value < Math.max(1, config.geMinProfitGpHour()))
+            if (!eligible(config, candidate, value)) continue;
+            if (unfunded)
+            {
+                needsFunding = true;
                 continue;
+            }
+            if (manual) return candidate;
             double score = selectionScore(config, candidate, value, xp);
             if (score > bestScore)
             {
@@ -195,7 +228,9 @@ final class KspF2pProcessingController
         if (method != null && unsoldProduced > 0 && ge != null)
             LOG.info("KSP processing method change | previous={} unbankedOutputs={}", method, unsoldProduced);
         method = next;
-        plannedBatch = batchAttempts = 0;
+        plannedBatch = batchAttempts = observedRate = 0;
+        inventoryApproved = false;
+        departedAt = 0L;
         lastConsumableCounts.clear();
         nextActionAt = lastProgressAt = bankAttemptAt = 0L;
         lastOutputCount = next == null ? 0 : Rs2Inventory.itemQuantity(next.outputId);
@@ -248,7 +283,7 @@ final class KspF2pProcessingController
                     status = filter + " goal reached";
                     return;
                 }
-                if (next == null && ge != null && ge.recoverCapital(null, config))
+                if (next == null && needsFunding && ge != null && ge.recoverCapital(null, config))
                 {
                     status = ge.status();
                     return;
@@ -338,6 +373,7 @@ final class KspF2pProcessingController
             // Bank travel and withdrawal are not processing stalls. Restart
             // the production watchdog only after the next actual click.
             lastProgressAt = 0L;
+            inventoryApproved = false;
             failures = 0;
             if (!Rs2Bank.isOpen())
             {
@@ -402,7 +438,14 @@ final class KspF2pProcessingController
                 return;
             }
 
-            if (ge != null && ge.ensureRecipe(recipe, config))
+            java.util.OptionalInt projection = projectedMargin(recipe);
+            if (projection.isEmpty() || !eligible(config, recipe, projection.getAsInt()))
+            {
+                choose(null);
+                status = "Restock paused: margin or training limit";
+                return;
+            }
+            if (projection.getAsInt() >= 0 && ge != null && ge.ensureRecipe(recipe, config))
             {
                 status = ge.status();
                 if (status.startsWith("Insufficient capital")
@@ -437,7 +480,6 @@ final class KspF2pProcessingController
             int units = ProductionBatchCalculator.units(recipe.recipe, this::available,
                     Rs2Inventory::itemQuantity, Rs2Inventory.emptySlotCount(), 28, recipe.extraSlotsPerAttempt);
             plannedBatch = units;
-            batchAttempts = 0;
             if (units == 0)
             {
                 int excessId = remaining > recipe.firstAmount ? recipe.firstId
@@ -466,6 +508,14 @@ final class KspF2pProcessingController
                 nextActionAt = now + ACTION_GAP_MS;
                 return;
             }
+            if (departedAt > 0)
+            {
+                ProductionPace measured = pace.computeIfAbsent(recipe, ignored -> new ProductionPace());
+                measured.observe(batchAttempts, now - departedAt, now);
+                observedRate = measured.observed();
+            }
+            batchAttempts = 0;
+            departedAt = now;
             Rs2Bank.closeBank();
             nextActionAt = now + ACTION_GAP_MS;
             return;
@@ -479,6 +529,24 @@ final class KspF2pProcessingController
             return;
         }
         bankAttemptAt = 0L;
+
+        if (!inventoryApproved)
+        {
+            java.util.OptionalInt projection = projectedMargin(recipe);
+            int held = remaining / recipe.firstAmount;
+            if (recipe.secondId > 0)
+                held = Math.min(held, Rs2Inventory.itemQuantity(recipe.secondId) / recipe.secondAmount);
+            if (projection.isEmpty() || !policy.permits(config, projection.getAsInt(),
+                    recipe.recipe.estimatedXpPerHour(), recipe.unitsHour, held, held > 0))
+            {
+                choose(null);
+                status = "Production paused: margin or training limit";
+                return;
+            }
+            policy.commit(projection.getAsInt(), recipe.unitsHour, held);
+            inventoryApproved = true;
+            lastProjectedGpHour = Math.round(projection.getAsInt() * paceFactor(config, recipe));
+        }
 
         // A furnace/combine click only opens the production widget. Acknowledge
         // that transition once, then select Make-All a single time.
@@ -639,10 +707,9 @@ final class KspF2pProcessingController
             else
             {
                 status = "Opening " + stationName;
-                if (station != null && station.isReachable() && station.getLocalLocation() != null
-                        && Rs2Camera.isTileOnScreen(station.getLocalLocation()))
+                if (station != null && station.isReachable() && station.getLocalLocation() != null)
                 {
-                    if ((spinning || rangeCooking) && !Rs2Camera.isTileOnScreen(station.getLocalLocation()))
+                    if (!Rs2Camera.isTileOnScreen(station.getLocalLocation()))
                     {
                         Rs2Camera.turnTo(station);
                         nextActionAt = now + ACTION_GAP_MS;

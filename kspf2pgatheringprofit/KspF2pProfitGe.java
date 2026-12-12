@@ -337,7 +337,7 @@ final class KspF2pProfitGe
             if (recipeCost(recipe, mid) <= budget) low = mid;
             else high = mid - 1;
         }
-        return low;
+        return ProductionPolicy.restockLimit(low, config.maxRestockUnits());
     }
 
     static Set<Integer> protectedInputIds(ProcessingProfitMethod recipe)
@@ -366,9 +366,14 @@ final class KspF2pProfitGe
                 ? active : ProcessingProfitMethod.valueOf(target.name());
     }
 
+    private boolean restockDisabled(KspF2pGatheringProfitConfig config)
+    {
+        return config.maxRestockUnits() > 0 && config.maxRestockUnits() < minimumPurchaseUnits(config);
+    }
+
     boolean recoverCapital(ProcessingProfitMethod active, KspF2pGatheringProfitConfig config)
     {
-        if (!config.geAutoTrade() || !config.geAutoSell() || isBusy()) return false;
+        if (!config.geAutoTrade() || !config.geAutoSell() || isBusy() || restockDisabled(config)) return false;
         if (!ensureFundingSnapshot()) return true;
         ProcessingProfitMethod protectedMethod = protectedRecipe(config, active);
         reconcileProcessingOutputs(protectedMethod, config);
@@ -616,6 +621,12 @@ final class KspF2pProfitGe
         if (!config.geAutoTrade() || !config.geAutoBuy() || recipe == null) return false;
         if (isBusy()) return true;
         if (!ensureFundingSnapshot()) return true;
+        if (restockDisabled(config))
+        {
+            if (ownedUnits(recipe) > 0) return false;
+            status = "Maximum restock below minimum batch";
+            return true;
+        }
         if (config.geAutoSell()) reconcileProcessingOutputs(recipe, config);
         if (restockRecipe != recipe)
         {

@@ -221,6 +221,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
                 if (Rs2Bank.isOpen() && config.autoIncludeProcessing()
                         && processingController.method() == null
                         && processingController.selectBest(config, null) == null
+                        && processingController.needsFunding()
                         && geController.recoverCapital(null, config)) return;
                 long now = System.currentTimeMillis();
                 long decisionInterval = Math.max(1, config.reevaluateMinutes()) * 60_000L;
@@ -1430,6 +1431,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     private volatile long sampledCoins;
     private long coinsSampleAt;
     long observedCoins() { return sampledCoins; }
+    int observedRate() { return processingController.observedRate(); }
     int batchAttempts() { return processingController.batchAttempts(); }
     int plannedBatch() { return processingController.plannedBatch(); }
     long estimatedInputs() { return processingController.estimatedInputs(); }
