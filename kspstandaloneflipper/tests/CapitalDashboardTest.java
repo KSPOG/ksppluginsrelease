@@ -1,0 +1,92 @@
+package net.runelite.client.plugins.microbot.kspstandaloneflipper;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import javax.swing.*;
+import javax.swing.table.DefaultTableModel;
+
+public final class CapitalDashboardTest {
+    private static Trade trade(int item, Trade.Phase phase, int quantity, int price, int slot) {
+        Trade t = new Trade(item, "Test", quantity, price, price + 10, slot);
+        t.phase = phase;
+        if (!t.buying()) {
+            t.purchased = quantity;
+            t.cost = (long) quantity * price;
+        }
+        return t;
+    }
+
+    private static String value(ProfitDashboard view, int index) {
+        JPanel cell = (JPanel) view.balances.getComponent(index);
+        return ((JLabel) cell.getComponent(1)).getText();
+    }
+
+    public static void main(String[] args) throws Exception {
+        List<Trade> trades = new ArrayList<>();
+        // Two settlements with very different cost weights.
+        Trade small = trade(1, Trade.Phase.COMPLETE, 1, 100, 0);
+        small.sold = 1;
+        small.proceeds = 110;
+        Trade large = trade(2, Trade.Phase.COMPLETE, 10, 90, 1);
+        large.sold = 10;
+        large.proceeds = 855;
+        trades.addAll(List.of(small, large, trade(3, Trade.Phase.CANCELLED, 0, 100, 0)));
+        ProfitDashboard.Snapshot before = new ProfitDashboard.Snapshot(trades);
+        trades.add(trade(4, Trade.Phase.ARCHIVED, 1160, 99, 0));
+        trades.add(trade(5, Trade.Phase.ARCHIVED, 3683, 5, 1));
+        trades.add(trade(6, Trade.Phase.BUYING, 195, 526, 0));
+        trades.add(trade(7, Trade.Phase.BUYING, 7342, 4, 1));
+        Trade sale = trade(8, Trade.Phase.SELLING, 1119, 140, 2);
+        sale.sold = 1;
+        sale.saleValue = 145;
+        trades.add(sale);
+        SlotBook book = new SlotBook(trades);
+        AdaptivePolicy policy = new AdaptivePolicy(
+                new StandaloneFlipperConfig() {}, book, 103246, new Ranking(List.of()));
+        assert book.reserved == 288598 && book.unresolved == 0;
+        assert policy.total == 391844 && policy.cash == 64061;
+        History.Stats stats = new History.Stats(trades, 0);
+        assert stats.count == 2 && stats.cost == 1000 && stats.proceeds == 965;
+        assert stats.net == -35 && stats.roi == 2.5 && stats.weightedRoi() == -3.5;
+        assert new History.Stats(List.of(), 0).weightedRoi() == null;
+        ProfitDashboard.Snapshot data = new ProfitDashboard.Snapshot(trades, before);
+        assert data.profit == before.profit && data.profit[2] == -35;
+        assert data.archived == 133255 && data.offers == 3;
+
+        Trade review = trade(9, Trade.Phase.REVIEW, 12, 100, 3);
+        review.dispatched = true;
+        review.reason = OrphanRecovery.MISSING;
+        Trade intent = trade(10, Trade.Phase.BUY_INTENT, 2, 500, 4);
+        SlotBook pending = new SlotBook(List.of(review, intent), Map.of(review.id, "Missing"));
+        assert pending.reserved == 2200 && pending.unresolved == 1200;
+        assert pending.managedExposure == 0;
+        assert new SlotBook(List.of(review, intent)).managedExposure == 1200;
+
+        SwingUtilities.invokeAndWait(() -> {
+            ProfitDashboard view = new ProfitDashboard();
+            view.render(data, stats, 3600);
+            view.balances(book, 103246, policy.cash);
+            assert value(view, 0).equals("103,246");
+            assert value(view, 1).equals("288,598");
+            assert value(view, 2).equals("64,061");
+            assert value(view, 3).equals("391,844");
+            assert value(view, 4).equals("0") && value(view, 5).equals("133,255");
+            view.balances(pending, -1, 0);
+            assert value(view, 0).equals("—") && value(view, 3).equals("—");
+            assert value(view, 4).equals("1,200");
+            view.balances(book, Integer.MAX_VALUE, 0);
+            assert value(view, 3).equals("2,147,772,245");
+            DefaultTableModel model = History.readOnly("Purchases GP", "Weighted ROI %");
+            JTable table = new JTable(model);
+            ProfitDashboard.format(table, 1);
+            model.addRow(new Object[] {0L, null});
+            model.addRow(new Object[] {10L, 10.0});
+            model.addRow(new Object[] {2L, 2.0});
+            table.getRowSorter().toggleSortOrder(1);
+            assert table.getValueAt(1, 1).equals(2.0);
+            assert model.getColumnClass(0) == Long.class;
+        });
+        System.out.println("Capital, turnover, archived spend, pending reviews and weighted ROI passed");
+    }
+}

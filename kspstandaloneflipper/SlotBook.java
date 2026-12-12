@@ -8,7 +8,7 @@ final class SlotBook {
     static final SlotBook EMPTY = new SlotBook(List.of());
     final List<Trade> open;
     final Set<Integer> items;
-    final long reserved;
+    final long reserved, managedExposure, unresolved;
 
     final Map<String, String> isolated;
 
@@ -20,7 +20,7 @@ final class SlotBook {
         Map<String, String> checked = new HashMap<>();
         List<Trade> positions = new ArrayList<>();
         Set<Integer> ids = new HashSet<>(), slots = new HashSet<>();
-        long gp = 0;
+        long gp = 0, managed = 0, review = 0;
         int collecting = 0;
         for (Trade t : latest) {
             if (t.finished()) continue;
@@ -36,12 +36,19 @@ final class SlotBook {
             if (AutomaticReview.eligible(t) && reviews.containsKey(t.id))
                 checked.put(t.id, reviews.get(t.id));
             positions.add(t);
-            gp = Math.addExact(gp, exposure(t));
+            long amount = exposure(t);
+            gp = Math.addExact(gp, amount);
+            if (t.phase == Trade.Phase.REVIEW) review = Math.addExact(review, amount);
+            // Pending bids may still be in inventory. Isolated stock is unverified.
+            if (t.phase != Trade.Phase.BUY_INTENT && !checked.containsKey(t.id))
+                managed = Math.addExact(managed, amount);
         }
         isolated = Map.copyOf(checked);
         open = List.copyOf(positions);
         items = Set.copyOf(ids);
         reserved = gp;
+        managedExposure = managed;
+        unresolved = review;
     }
 
     static long exposure(Trade t) {

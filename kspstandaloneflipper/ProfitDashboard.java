@@ -34,7 +34,7 @@ final class ProfitDashboard {
 
     static final class Snapshot {
         final long[] profit, capital;
-        final long estimated;
+        final long estimated, archived;
         final int offers;
 
         Snapshot(Collection<Trade> trades) {
@@ -45,18 +45,20 @@ final class ProfitDashboard {
         // across fills and clock refreshes until another transaction settles.
         Snapshot(Collection<Trade> trades, Snapshot previous) {
             int completed = 0, count = 0;
-            long sum = 0;
+            long sum = 0, archivedCost = 0;
             for (Trade t : trades) {
                 if (t.phase == Trade.Phase.COMPLETE) {
                     completed++;
                     continue;
                 }
+                if (t.phase == Trade.Phase.ARCHIVED) archivedCost += t.cost;
                 Long gp = estimate(t);
                 if (gp != null) {
                     sum += gp;
                     count++;
                 }
             }
+            archived = archivedCost;
             estimated = sum;
             offers = count;
             if (previous != null && previous.profit.length == completed + 1) {
@@ -159,11 +161,47 @@ final class ProfitDashboard {
     private final JLabel[] values = new JLabel[5];
     private final Chart profit = new Chart("Cumulative realized profit", "No settled flips yet");
     private final Chart capital =
-            new Chart("Trading capital growth", "Awaiting a recorded opening balance");
+            new Chart("Realized capital growth", "Awaiting a recorded opening balance");
     final JPanel header = new JPanel(new GridLayout(1, 5, 8, 0));
     final JPanel charts = new JPanel(new GridLayout(1, 2, 12, 0));
 
+    final JPanel balances = new JPanel(new GridLayout(2, 3, 16, 5));
+    private final JLabel inventory = balance("Inventory GP", "Coins in inventory at the latest refresh");
+    private final JLabel committed = balance("Committed GP", "All open reservations, including reviews");
+    private final JLabel available = balance("Available trading GP", "Remaining budget limited by inventory after reserve");
+    private final JLabel managed = balance("Total managed GP", "Inventory plus exposure excluding pending bids and isolated reviews");
+    private final JLabel unresolved = balance("Unresolved GP", "Review exposure already included in committed GP");
+    private final JLabel archived = balance("Archived spend GP", "Lifetime archived purchases, excluded from commitments and realized profit");
+
+    private JLabel balance(String name, String description) {
+        JPanel cell = new JPanel(new BorderLayout(6, 0));
+        JLabel value = new JLabel("—", SwingConstants.RIGHT);
+        value.setFont(value.getFont().deriveFont(Font.BOLD));
+        cell.add(new JLabel(name), BorderLayout.WEST);
+        cell.add(value);
+        cell.setToolTipText(description);
+        balances.add(cell);
+        return value;
+    }
+
+    private static void display(JLabel label, long gp) {
+        String text = gp < 0 ? "—" : number(gp, false);
+        if (!text.equals(label.getText())) {
+            label.setText(text);
+            label.setToolTipText(text);
+        }
+    }
+
+    void balances(SlotBook book, int coins, int cash) {
+        display(inventory, coins);
+        display(committed, book.reserved);
+        display(available, coins < 0 ? -1 : cash);
+        display(managed, coins < 0 ? -1 : coins + book.managedExposure);
+        display(unresolved, book.unresolved);
+    }
+
     ProfitDashboard() {
+        balances.setBorder(BorderFactory.createEmptyBorder(9, 14, 9, 14));
         String[] labels = {
             "Session profit",
             "Realized GP/hour",
@@ -211,6 +249,7 @@ final class ProfitDashboard {
     }
 
     void render(Snapshot data, History.Stats session, long seconds) {
+        display(archived, data.archived);
         amount(0, session.net, " GP");
         rate(session, seconds);
         amount(2, data.profit[data.profit.length - 1], " GP");
