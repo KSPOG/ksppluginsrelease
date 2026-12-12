@@ -464,7 +464,6 @@ final class KspF2pProfitGe
      */
     boolean tick(KspF2pGatheringProfitConfig config, ProcessingProfitMethod activeRecipe)
     {
-        history.configure(config.saveGeHistory());
         GeCollectionJournal journal = history.journal();
         if (journal != null && config.showBasis() && config.showFinance())
             journal.revalue(market, System.currentTimeMillis());

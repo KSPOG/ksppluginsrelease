@@ -99,6 +99,31 @@ public class KspF2pGatheringProfitOverlay extends OverlayPanel
         return String.format("%,d GP", value);
     }
 
+    private void trends(GeHistory history, GeCollectionJournal journal)
+    {
+        line("Buys / sales", journal.buys() + " / " + journal.sales());
+        line("Partial fills", Long.toString(journal.partials()));
+        line("Gross less received", gp(journal.receiptDifference()));
+        line("Yesterday UTC", gp(journal.basis.day(System.currentTimeMillis() - 86400000L)));
+        SessionStats stats = history.stats();
+        if (history.statsFailed()) line("Session trends", "Paused, check file");
+        if (stats == null) return;
+        if (stats.previous != null)
+        {
+            line("Prior matched", gp(stats.previous.margin));
+            line("Prior overall XP/h", Long.toString(stats.previous.xpHour()));
+        }
+        SessionStats.Sample current = stats.current;
+        if (current == null) return;
+        line("Overall XP/h", Long.toString(current.xpHour()));
+        line("Projected GP", gp(current.projected));
+        line("Sample matched", gp(current.margin));
+        line("Banking", elapsed(current.banking));
+        line("Travel", elapsed(current.travel));
+        line("GE buying", elapsed(current.buying));
+        line("GE selling", elapsed(current.selling));
+    }
+
     @Override
     public Dimension render(Graphics2D graphics)
     {
@@ -182,6 +207,7 @@ public class KspF2pGatheringProfitOverlay extends OverlayPanel
             {
                 line("Recorded buys", gp(journal.purchases()));
                 line("Recorded receipts", gp(journal.receipts()));
+                if (config.sessionTrends()) trends(script.history(), journal);
                 if (config.showBasis())
                 {
                     CostBasis costs = journal.basis;

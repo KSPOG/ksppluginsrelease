@@ -658,3 +658,11 @@ Live validation is still required for station widgets, bank transfers, partial G
 GE automation uses an exclusive account file under `ksp-f2p-history/<unsigned account hash>.offer` even with optional history off. It stores just the outstanding slot and a check byte. Use the same RuneLite directory when restarting. This cannot detect offers placed by older builds or on another computer.
 
 After an interruption, open the GE, inspect the indicated slot and resolve the offer yourself. Leave the GE open with that slot empty for five seconds. The plugin then checks live bank balances before trading again. It never adopts the old order or books an inferred receipt. Interrupted transactions can leave gaps in costs and buy limits. If the file is corrupt, stop the plugin, verify all offers and balances, and move the damaged file aside. Close duplicate clients before restarting.
+
+## Session comparisons
+
+Enable **Save GE history**, **Record and show session trends** and **Show finance**. The first two options enable recording. The last controls display. Each minute of sampled activity updates the current session in a separate account file ending in `.sessions.v1`. Up to 30 sessions are kept. A session starts when recording opens. The last incomplete minute is omitted. A damaged summary file pauses comparisons independently of financial history.
+
+Overall XP/h uses the change in client-wide experience divided by sampled time. It includes XP earned outside the selected skill. Gaps over 2.5 seconds are excluded from time. GE operations take precedence over banking and travel. Projected GP integrates the selected hourly estimate over sampled time. Matched GP includes only verifiable sales during the interval, which can include earlier stock. These figures measure different things.
+
+Buy, sale and partial counts cover recorded collections across sessions. Gross less received sums differences between reported sale value and observed receipts within the supported 0–2% range for v2 rows. It cannot isolate tax from simultaneous coin changes.

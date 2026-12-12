@@ -170,6 +170,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
                 previousActivity = null;
                 return;
             }
+            geController.history.configure(config.saveGeHistory());
             sampleActivity();
             long sampleTime = System.currentTimeMillis();
             if (sampleTime - coinsSampleAt >= 1_000L)
@@ -1462,6 +1463,8 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
                 : Rs2Bank.isOpen() ? "Banking"
                 : Rs2Player.isMoving() || Rs2Walker.getCurrentTarget() != null ? "Travel"
                 : effectiveMode == null ? "Selecting" : effectiveMode.name();
+        geController.history.sample(config.sessionTrends(), previousActivity,
+                now - activitySampleAt, getGpHour());
         if (previousActivity != null && activitySampleAt > 0L)
         {
             // Do not attribute long scheduler gaps to continuous activity.

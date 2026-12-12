@@ -35,7 +35,7 @@ public final class ConfigCompatibilityTest
         for (String name : "MAX_GP MAX_XP BALANCED GP_PRIORITY XP_PRIORITY COMBINED CUSTOM CAPITAL_GROWTH".split(" "))
             KspF2pGatheringProfitConfig.Objective.valueOf(name);
         KspF2pGatheringProfitConfig config = new KspF2pGatheringProfitConfig() {};
-        if (config.allowRangeBurns() || config.stockOnly() || config.protectCoinGoal()
+        if (config.sessionTrends() || config.allowRangeBurns() || config.stockOnly() || config.protectCoinGoal()
                 || config.reinvestPercent() != 100 || config.preferGoals() || config.allowTrainingLoss() || config.saveGeHistory() || config.adaptivePace()
                 || config.marketScreen() || config.maxRestockUnits() != 0 || config.coinGoal() != 0)
             throw new AssertionError("Unexpected opt-in default");
