@@ -154,6 +154,8 @@ public final class StandaloneFlipperScript extends Script {
         return true;
     }
 
+    private Ranking ranking = new Ranking(Collections.emptyList());
+    volatile String explanation = "";
     private final History history = new History();
     private Map<String, Trade> trades = new LinkedHashMap<>();
     private StandaloneFlipperJournal journal;
@@ -202,6 +204,7 @@ public final class StandaloneFlipperScript extends Script {
         String name;
         int capacity, spaces;
         long coins, bank = -1;
+        Map<Integer, Long> bankItems = new HashMap<>();
         Map<Integer, Integer> inventory = new HashMap<>();
         Map<Integer, Trade.Offer> offers = new HashMap<>();
         Set<Integer> occupied = new HashSet<>();
@@ -236,8 +239,11 @@ public final class StandaloneFlipperScript extends Script {
                             if (bank != null && Rs2Bank.isOpen()) {
                                 v.bank = 0;
                                 for (Item i : bank.getItems())
-                                    if (i != null && i.getId() == ItemID.COINS)
-                                        v.bank += i.getQuantity();
+                                    if (i != null && i.getId() > 0) {
+                                        v.bankItems.merge(
+                                                i.getId(), (long) i.getQuantity(), Long::sum);
+                                        if (i.getId() == ItemID.COINS) v.bank += i.getQuantity();
+                                    }
                             }
                             for (int i = 0; i < offers.length; i++) {
                                 GrandExchangeOffer o = offers[i];
@@ -265,6 +271,7 @@ public final class StandaloneFlipperScript extends Script {
         for (Trade t : trades.values()) {
             if (t.boughtAt > 0) cooldown.merge(t.item, t.boughtAt + 14400000L, Math::max);
         }
+        ranking = new Ranking(trades.values());
         lifetime = new History.Stats(trades.values(), 0);
         session = new History.Stats(trades.values(), sessionStart);
         showing = config.showHistory();
@@ -371,6 +378,25 @@ public final class StandaloneFlipperScript extends Script {
                 return;
             }
             long now = System.currentTimeMillis();
+            String archiveId = history.takeRequest();
+            if (archiveId != null) {
+                if (!blocked
+                        && active != null
+                        && v.bank >= 0
+                        && active.archive(
+                                archiveId,
+                                config.execute(),
+                                v.occupied.contains(active.item),
+                                v.inventory.getOrDefault(active.item, 0),
+                                v.bankItems.getOrDefault(active.item, 0L))) {
+                    persist();
+                    report("Archived without profit");
+                } else {
+                    recoveryStatus = "Archive refused - check mode, bank, stock and offers";
+                    report(recoveryStatus);
+                }
+                return;
+            }
             if (!config.execute()) {
                 choose(now);
                 report("Scan only - offers disabled");
@@ -433,7 +459,11 @@ public final class StandaloneFlipperScript extends Script {
             return;
         active = new Trade(q.id, q.name, candidateQuantity, q.low, q.high, slot.ordinal());
         persist();
-        if (!unchanged(v, active, 0)) {
+        long dispatchTime = System.currentTimeMillis() / 1000;
+        if (!market.current(q)
+                || !StandaloneFlipperStrategy.fresh(q.lowTime, dispatchTime, config.maxAge())
+                || !StandaloneFlipperStrategy.fresh(q.highTime, dispatchTime, config.maxAge())
+                || !unchanged(v, active, 0)) {
             review("Buy interrupted before dispatch");
             return;
         }
@@ -552,7 +582,11 @@ public final class StandaloneFlipperScript extends Script {
         }
         ownedSlots = 1;
         if (t.terminal.isEmpty()) {
-            report("Waiting for " + t.phase + " " + t.name);
+            report(
+                    (now - t.updated > 900000 ? "Stale - inspect " : "Waiting for ")
+                            + t.phase
+                            + " "
+                            + t.name);
             return;
         }
         if (v.spaces < 2) {
@@ -611,6 +645,7 @@ public final class StandaloneFlipperScript extends Script {
         cooldown.entrySet().removeIf(e -> e.getValue() <= now);
         StandaloneFlipperMarket.Quote best = null;
         long score = 0;
+        double bestRank = 0;
         int scanned = 0,
                 eligible = 0,
                 filtered = 0,
@@ -656,12 +691,25 @@ public final class StandaloneFlipperScript extends Script {
                 continue;
             }
             eligible++;
-            if (profit > score) {
+            double rank = ranking.score(q, margin, qty);
+            if (rank > bestRank || (rank == bestRank && best != null && q.id < best.id)) {
+                bestRank = rank;
                 best = q;
                 score = profit;
                 bestQuantity = qty;
             }
         }
+        explanation =
+                best == null
+                        ? "Filtered "
+                                + filtered
+                                + " | stale "
+                                + stale
+                                + " | margin "
+                                + marginRejected
+                                + " | capital/ROI "
+                                + unaffordable
+                        : ranking.explain(best);
         expectedProfit = score;
         recommendation = best == null ? "-" : best.name;
         scanCount = scanned;

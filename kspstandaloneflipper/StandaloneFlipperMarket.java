@@ -42,7 +42,7 @@ final class StandaloneFlipperMarket implements AutoCloseable {
         final int id, low, high, limit, volume, deviation;
         final String name;
         final boolean members;
-        final long lowTime, highTime;
+        final long lowTime, highTime, fastMargin, hourMargin;
 
         Quote(
                 int id,
@@ -54,7 +54,11 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                 int volume,
                 long lowTime,
                 long highTime,
-                int deviation) {
+                int deviation,
+                long fastMargin,
+                long hourMargin) {
+            this.fastMargin = fastMargin;
+            this.hourMargin = hourMargin;
             this.deviation = deviation;
             this.id = id;
             this.name = name;
@@ -79,7 +83,11 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                 : Collections.emptyList();
     }
 
-    Quote quote(int id) {
+    boolean current(Quote quote) {
+        return this.quote(quote.id) == quote;
+    }
+
+    private Quote quote(int id) {
         return System.currentTimeMillis() - updated <= 180000 ? quotes.get(id) : null;
     }
 
@@ -107,14 +115,30 @@ final class StandaloneFlipperMarket implements AutoCloseable {
     }
 
     private static int num(JsonObject o, String key) {
-        return o.has(key) && !o.get(key).isJsonNull() ? o.get(key).getAsInt() : 0;
+        JsonElement value = o.get(key);
+        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber())
+            return 0;
+        try {
+            return value.getAsBigDecimal().intValueExact();
+        } catch (ArithmeticException | NumberFormatException badNumber) {
+            return 0;
+        }
+    }
+
+    static long historicalMargin(JsonObject bucket) {
+        if (bucket == null) return Long.MIN_VALUE;
+        int low = num(bucket, "avgLowPrice"), high = num(bucket, "avgHighPrice");
+        if (low <= 0 || high <= 0) return Long.MIN_VALUE;
+        return StandaloneFlipperStrategy.margin(low, high);
     }
 
     static JsonObject bucket(JsonObject root, long now, int period) {
         long stamp = root.get("timestamp").getAsLong();
         if (stamp <= 0 || stamp > now || now - stamp > 2L * period + 180)
             throw new IllegalArgumentException("Invalid volume timestamp");
-        return root.getAsJsonObject("data");
+        JsonObject data = root.getAsJsonObject("data");
+        if (data == null) throw new IllegalArgumentException("Missing bucket data");
+        return data;
     }
 
     private void refresh() {
@@ -133,13 +157,23 @@ final class StandaloneFlipperMarket implements AutoCloseable {
             for (JsonElement e : mapping) {
                 JsonObject m = e.getAsJsonObject();
                 int id = num(m, "id"), limit = num(m, "limit");
-                if (id <= 0 || limit <= 0 || !latest.has("" + id) || !hourly.has("" + id)) continue;
+                if (!m.has("name")
+                        || !m.get("name").isJsonPrimitive()
+                        || m.get("name").getAsString().isBlank()
+                        || !m.has("members")
+                        || !m.get("members").isJsonPrimitive()
+                        || !m.getAsJsonPrimitive("members").isBoolean()
+                        || id <= 0
+                        || limit <= 0
+                        || !latest.has("" + id)
+                        || !hourly.has("" + id)) continue;
                 JsonObject p = latest.getAsJsonObject("" + id), v = hourly.getAsJsonObject("" + id);
                 int low = num(p, "low"),
                         high = num(p, "high"),
                         volume = Math.min(num(v, "highPriceVolume"), num(v, "lowPriceVolume"));
                 if (low <= 0 || high <= low || volume <= 0) continue;
                 JsonObject shortTerm = recent.getAsJsonObject(Integer.toString(id));
+                long fast = historicalMargin(shortTerm), hourlyMargin = historicalMargin(v);
                 int deviation = Integer.MAX_VALUE;
                 if (shortTerm != null) {
                     int high5 = num(shortTerm, "avgHighPrice"),
@@ -169,7 +203,9 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                                 volume,
                                 num(p, "lowTime"),
                                 num(p, "highTime"),
-                                deviation));
+                                deviation,
+                                fast,
+                                hourlyMargin));
             }
             if (next.isEmpty()) throw new IllegalStateException("Empty market snapshot");
             quotes = Collections.unmodifiableMap(next);
@@ -177,7 +213,7 @@ final class StandaloneFlipperMarket implements AutoCloseable {
             marketStatus = "Ready";
             LOG.info(
                     "Standalone Flipper | market ready mapping={} latest={} hourly={}"
-                        + " usableQuotes={} elapsedMs={}",
+                            + " usableQuotes={} elapsedMs={}",
                     mapping.size(),
                     latest.size(),
                     hourly.size(),
@@ -189,7 +225,7 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                 marketStatus = "Download failed";
                 LOG.warn(
                         "Standalone Flipper | market refresh failed; retainedQuotes={}"
-                            + " ageSeconds={}",
+                                + " ageSeconds={}",
                         quotes.size(),
                         ageSeconds(),
                         ex);
