@@ -579,3 +579,27 @@ If history pauses, stop the plugin, check the account and file permissions, and 
 **Require market history** is off by default. When enabled it also applies to fixed recipes. The plugin queues one hourly output history lookup at a time through Microbot, at least five seconds apart. A failed request waits five minutes before retrying. Valid history refreshes after 30 minutes. AUTO may gather while prices load.
 
 At least three unique hourly observations in the last day are required, with the newest no older than two hours. The projected output price uses the lower of the current quote and the average historical low price minus one standard deviation. A nonpositive result or zero low-price volume blocks selection. Missing interior hours count as zero volume. The estimated production score is constrained by observed low-price volume per hour. This is a market-wide upper bound, not a promise of sales or individual position in the GE queue. Price trend compares the earliest and latest usable samples.
+
+## Development and validation
+
+The [recipe catalog](RECIPES.md) lists the saved enum, required level, selection level, inputs, reusable tools, output, station, XP, modeled throughput and success probability for each supported recipe.
+
+Run the following command from the repository root with Bash, a JDK 21 installation and local copies of both JARs.
+
+```bash
+bash kspf2pgatheringprofit/tests/validate-loader.sh /path/KSP_Source_Loader-v2.3.3.jar /path/microbot-2.6.74.jar
+```
+
+The check invokes the loader's own compiler in a temporary directory, verifies Java 11 class files, runs each standalone regression test, and compares the recipe catalog. Append `--update-catalog` after intentional recipe changes. The compiler settings are `-source 11 -target 11 -proc:none -encoding UTF-8`. A successful default Java 21 compilation alone can miss incompatible language syntax. Avoid newer Java collection APIs too.
+
+The test does not start a client or place trades. Live verification still needs a logged-in F2P client. Check the first bank snapshot, a partial buy and sale, cancellation, delayed collection, item withdrawal after a noted sale, interruption during a batch, and station interactions with the camera facing away. Verify inventory and bank deltas before counting units. Restarting during an outstanding GE offer needs manual reconciliation.
+
+## Dev build changes since PR 483
+
+- Restored Source Loader 2.3.3 compilation and retained all 83 recipe names.
+- Added skill goals, capital growth ranking, production and finance display controls.
+- Added opt-in local GE history, estimated training loss limits and market history screening.
+- Fixed camera handling for off-screen wheels and stoves and included failed iron attempts in estimated input cost.
+- Added optional cycle-based estimates and repeatable loader checks.
+
+The plugin descriptor remains at 0.0.35 pending release validation.
