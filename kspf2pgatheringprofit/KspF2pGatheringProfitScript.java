@@ -1508,7 +1508,6 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     long saleSeconds() { return processingController.saleSeconds(); }
     MarketHistory.Summary currentMarket() { return processingController.currentMarket(); }
     ProcessingProfitMethod currentProduction() { return processingController.method(); }
-    int observedRate() { return processingController.observedRate(); }
     int batchAttempts() { return processingController.batchAttempts(); }
     int plannedBatch() { return processingController.plannedBatch(); }
     long estimatedInputs() { return processingController.estimatedInputs(); }

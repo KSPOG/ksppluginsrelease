@@ -21,6 +21,9 @@ public final class ObjectiveIntegrationTest
     public static void main(String[] args)
     {
         Settings config = new Settings();
+        check(KspF2pProcessingController.combinedStock(28, Integer.MAX_VALUE) == Integer.MAX_VALUE);
+        check(KspF2pProcessingController.combinedStock(-1, 24) == 24);
+        check(KspF2pProcessingController.combinedStock(3, 5) == 8);
         KspF2pGatheringProfitConfig multiple = new KspF2pGatheringProfitConfig()
         {
             public int cookingGoal() { return 50; }

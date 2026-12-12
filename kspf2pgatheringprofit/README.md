@@ -1,5 +1,7 @@
 # KSP F2P Gathering Profit
 
+[Quick start and troubleshooting](GUIDE.md) • [Recipes](RECIPES.md) • [Dev changelog](CHANGELOG.md)
+
 Profit-oriented F2P gathering, combat, Cooking, Crafting and Smithing for `KSPOG/ksppluginsrelease`.
 
 ## Modes

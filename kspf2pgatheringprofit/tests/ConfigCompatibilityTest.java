@@ -6,7 +6,7 @@ import net.runelite.client.config.ConfigItem;
 
 public final class ConfigCompatibilityTest
 {
-    // Saved keys in the dev build at PR 490.
+    // Saved keys in the dev build at PR 496.
     private static final String ORIGINAL =
             "skillMode objective gpWeight xpWeight reevaluateMinutes " +
             "miningTarget woodcuttingTarget fishingTarget bankWhenFull stopIfMembersWorld " +
@@ -20,10 +20,14 @@ public final class ConfigCompatibilityTest
             "miningGoal woodcuttingGoal fishingGoal cookingGoal craftingGoal " +
             "smithingGoal coinGoal showFinance showSkills showProduction " +
             "showDetails saveGeHistory allowTrainingLoss maxLossHour maxLossSession " +
-            "maxRestockUnits adaptivePace marketScreen";
+            "maxRestockUnits adaptivePace marketScreen pauseOnBurn showBasis " +
+            "autoScope preferGoals stockOnly reinvestPercent protectCoinGoal allowRangeBurns";
 
     public static void main(String[] args)
     {
+        var descriptor = KspF2pGatheringProfitPlugin.class.getAnnotation(net.runelite.client.plugins.PluginDescriptor.class);
+        if (descriptor == null || !descriptor.version().equals(KspF2pGatheringProfitPlugin.VERSION))
+            throw new AssertionError("Unexpected plugin descriptor version");
         Set<String> keys = new HashSet<>();
         for (var method : KspF2pGatheringProfitConfig.class.getDeclaredMethods())
         {
@@ -39,6 +43,8 @@ public final class ConfigCompatibilityTest
                 || config.reinvestPercent() != 100 || config.preferGoals() || config.allowTrainingLoss() || config.saveGeHistory() || config.adaptivePace()
                 || config.marketScreen() || config.maxRestockUnits() != 0 || config.coinGoal() != 0)
             throw new AssertionError("Unexpected opt-in default");
+        for (ProcessingProfitMethod method : ProcessingProfitMethod.values())
+            KspF2pGatheringProfitConfig.ProcessingTarget.valueOf(method.name());
         if (!"ksp-f2p-gathering-profit".equals(KspF2pGatheringProfitConfig.GROUP))
             throw new AssertionError("Changed configuration group");
         System.out.println("Saved key, objective and opt-in compatibility checks passed.");

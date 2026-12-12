@@ -1,0 +1,42 @@
+# KSP F2P Gathering Profit 0.0.42
+
+## First run
+
+Load the dev source through KSP Source Loader 2.3.3 on Microbot 2.6.74. Verify that the overlay shows 0.0.42. Start on an F2P world near a bank. For a first production test, select a single skill and a [recipe](RECIPES.md) for which you own the tools and ingredients. Turn off GE automation if you want to test without trades. Watch the bank and inventory counts after the first batch.
+
+## Configuration and objectives
+
+Existing profiles retain their group, keys, enum names and defaults. No reset or file conversion is needed. The only new key since PR 496 is `sessionTrends`, off by default.
+
+| Goal | Settings |
+|---|---|
+| Earn GP | Profit only ranks by projected GP/h. Capital growth discounts production with expensive inventory requirements. |
+| Train with profitable methods | Experience only ranks by XP/h. Leave projected losses off. |
+| Balance XP and GP | Combined gives equal weight after scaling 100,000 GP/h and 50,000 XP/h to one point each. The two priority modes use 75/25 weighting. Balanced and Custom use saved weights. |
+| Reach specific levels | Set real level targets and select AUTO with Skill goals only. Set a target to zero to disable it. |
+| Keep a cash buffer | Set fixed and percentage reserves. The larger one applies. Enable coin goal protection to include the target in that floor. Reinvestment and maximum spending further limit purchases. |
+| Avoid purchases | Enable stock-only processing and disable automatic buying. Check automatic selling separately. |
+| Compare performance | Enable Save GE history and Record and show session trends. Show finance displays comparisons. Show details expands pace and cost information. |
+
+## Financial records
+
+A projected margin is a price-based estimate. A recorded receipt is observed coin growth after collection. Matched profit subtracts the tracked cost of sold items. Unknown starting stock can leave a sale unmatched. Interrupted activity, simultaneous deposits or external trades can leave gaps. The difference between reported consideration and observed receipts cannot independently prove an exact tax amount. Read the [accounting and recovery notes](README.md#local-ge-collection-history) before relying on the totals.
+
+## Troubleshooting
+
+| Symptom | Action |
+|---|---|
+| Resolve GE slot | Open the GE and manually inspect the numbered slot. Resolve the trade and keep the empty slot visible for five seconds. The controller then checks the bank. |
+| Receipt mismatch | Stop trading. Check actual coins, pending collections and concurrent activity before restarting. |
+| No eligible goal | Check real levels, selected skill, stock, reserves, price availability and minimum restock size. |
+| No market history | Allow time for the request queue. Missing or stale history prevents screened projections. |
+| Production stalled | Check location, tools, unnoted inputs, inventory space and the production interface. Record the recipe and visible widget before retrying. |
+| History paused | Stop duplicate clients and back up the account files before investigating permissions or damaged rows. |
+
+## Developer checks and limits
+
+Run [the loader regression command](README.md#development-and-validation) after changing sources. Keep the 89 saved recipe names aligned with the catalog and configuration enum. Selection caches last one comparison only. GE recovery records an outstanding slot before dispatch and does not claim ownership across restarts. Session summaries use an independent bounded file.
+
+Live checks remain for delayed GE updates, partial fills, interrupted orders, noted withdrawals, interrupted batches and station widgets. Inspect the first bank snapshot and subsequent deltas. Salmon, swordfish and redberry pie use conservative selection thresholds without an early burn model. An interrupted trade cannot be reconstructed from a slot number. The local buy-limit window cannot see purchases by other clients.
+
+See the [dev changelog](CHANGELOG.md) for release notes.
