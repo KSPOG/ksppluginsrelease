@@ -670,3 +670,5 @@ Buy, sale and partial counts cover recorded collections across sessions. Gross l
 When market screening is enabled, projected ingredient costs use the higher of the current quote and the historical high-price average plus one standard deviation. Missing input history or zero buy volume blocks that projection. This does not change order prices. A history lookup times out after 30 seconds.
 
 Before collection, the controller checks completed quantities and buy consideration against the limit. Sale confirmation waits for at least 98% of reported consideration, rounded up. An increase above consideration pauses the controller. Check balances and the outstanding slot before restarting.
+
+Show details expands the production rate comparison and the tracked cost breakdown. A holding combining purchased and produced stock is counted under purchased or mixed. Historical attempts per hour uses all valid sampled cycles. Recent speed and weight reflect the current sampling window.
