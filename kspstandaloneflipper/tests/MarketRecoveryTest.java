@@ -43,6 +43,19 @@ public final class MarketRecoveryTest {
         mode[0] = 0;
         market.refresh();
         assert !market.current(first) && market.status().equals("Ready");
+        var v = new StandaloneFlipperScript.View();
+        v.inventory.put(42, 10);
+        Trade held = new Trade(42, "Example", 10, 90, 150, 0);
+        held.phase = Trade.Phase.HELD;
+        held.purchased = 10;
+        held.cost = 900;
+        var positions = new SlotBook(java.util.List.of(held));
+        var input = new Research.Input(new Research(), now * 1000, positions.open, positions,
+                v, market, null, "fixture");
+        assert input.portfolio.contains("net mark 980   unrealized 80");
+        v.inventory.put(42, 9);
+        assert new Research.Input(new Research(), now * 1000, positions.open, positions,
+                v, market, null, "fixture").portfolio.contains("mark unavailable");
         market.close();
         market.refresh();
         assert market.quotes().isEmpty();

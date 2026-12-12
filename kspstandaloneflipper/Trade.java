@@ -52,7 +52,7 @@ final class Trade {
     long submissionCoins;
     long estimatedNet, estimatedMinutes, legStarted;
     int buyReprices;
-    String priorBuyId;
+    String priorBuyId, entryProfile;
     boolean orphanRecovered;
     Phase receiptPhase, reviewSide;
     int offerWorld;

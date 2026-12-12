@@ -12,7 +12,7 @@ final class MarketScan {
         final MarketAnalysis.Prices prices;
         final int quantity, remaining;
         final long profit;
-        final double hourly;
+        final double hourly, cycleFactor;
 
         Entry(
                 StandaloneFlipperMarket.Quote quote,
@@ -21,6 +21,12 @@ final class MarketScan {
                 int remaining,
                 long profit,
                 double hourly) {
+            this(quote, prices, quantity, remaining, profit, hourly, 1);
+        }
+
+        Entry(StandaloneFlipperMarket.Quote quote, MarketAnalysis.Prices prices,
+                int quantity, int remaining, long profit, double hourly, double cycleFactor) {
+            this.cycleFactor = cycleFactor;
             this.quote = quote;
             this.prices = prices;
             this.quantity = quantity;
@@ -30,7 +36,7 @@ final class MarketScan {
         }
 
         long minutes() {
-            return Math.max(1L, (long) Math.ceil(quote.analysis.cycleHours(quantity) * 60));
+            return Math.max(1L, (long) Math.ceil(quote.analysis.cycleHours(quantity) * 60 * cycleFactor));
         }
 
         Object[] row() {

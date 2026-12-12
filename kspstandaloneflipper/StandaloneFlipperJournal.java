@@ -130,6 +130,67 @@ final class StandaloneFlipperJournal {
         file = directory.resolve(key + ".properties");
     }
 
+    int dailyLimit() {
+        Path path = side(".risk");
+        if (Files.notExists(path)) return 0;
+        try {
+            Properties p = read(path);
+            if (!file.getFileName().toString().equals(p.getProperty("account"))
+                    || !digest(p).equals(p.getProperty("checksum"))) return -1;
+            return Math.max(-1, Integer.parseInt(p.getProperty("limit")));
+        } catch (IOException | RuntimeException e) {
+            return -1;
+        }
+    }
+
+    void dailyLimit(int gp) throws IOException {
+        if (gp < 0) throw new IllegalArgumentException("Negative loss limit");
+        Properties p = new Properties();
+        p.setProperty("account", file.getFileName().toString());
+        p.setProperty("limit", Integer.toString(gp));
+        p.setProperty("checksum", digest(p));
+        atomicWrite(side(".risk"), p);
+    }
+
+    // Read-only inspection runs in the report worker. Do not repair files or
+    // change live buy limits, even when a valid replacement is available.
+    String inspectCopies(long now) {
+        // Never contend with the trading writer's non-blocking file lock.
+        try {
+            if (Files.notExists(side(".head"))) {
+                Properties data = ledger();
+                if (Files.exists(side(".mirror"))) return "Missing commit receipt";
+                replay(data, new BuyLimits(), now);
+                return "New or legacy journal, no committed mirror";
+            }
+            Properties generation = read(side(".head"));
+            boolean primary = validCopy(file, now), mirror = validCopy(side(".mirror"), now);
+            if (!generation.equals(read(side(".head")))) return "Journal changed, refresh again";
+            return "Journal primary " + primary + "   mirror " + mirror + "   previous backup present "
+                    + Files.exists(backup()) + "   startup preview: "
+                    + (primary ? mirror ? "verified" : "repair mirror"
+                            : mirror ? "recover primary from mirror" : "blocked");
+        } catch (IOException | RuntimeException e) {
+            return "Journal unavailable or busy: " + e.getClass().getSimpleName();
+        }
+    }
+
+    private boolean validCopy(Path path, long now) {
+        try {
+            Properties data = read(path);
+            verifyHead(data);
+            Snapshot state = replay(data, new BuyLimits(), now);
+            SlotBook positions = new SlotBook(state.trades.values());
+            if ("BANK_PENDING".equals(state.last.getProperty("state"))) {
+                if (!positions.open.isEmpty()) return false;
+                SessionPolicy.Withdrawal.restore(state.last);
+            }
+            return true;
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
     private Path backup() {
         return file.resolveSibling(file.getFileName() + ".bak");
     }
@@ -425,6 +486,15 @@ final class StandaloneFlipperJournal {
         }
     }
 
+    enum WriteStep { MIRROR, RECEIPT, PRIMARY }
+    interface WriteProbe { void after(WriteStep step) throws IOException; }
+    private WriteProbe probe = step -> {};
+
+    StandaloneFlipperJournal(Path directory, String account, WriteProbe probe) {
+        this(directory, account);
+        this.probe = java.util.Objects.requireNonNull(probe);
+    }
+
     private void write(Properties observation, Properties expected) throws IOException {
         if (observation.getProperty("state") == null)
             throw new IOException("Observation requires state");
@@ -454,8 +524,11 @@ final class StandaloneFlipperJournal {
         // The small receipt is the commit point. Before it changes, the old primary
         // is authoritative. Afterwards, only the matching generation may be restored.
         atomicWrite(side(".mirror"), p);
+        probe.after(WriteStep.MIRROR);
         atomicWrite(side(".head"), head(p));
+        probe.after(WriteStep.RECEIPT);
         atomicWrite(file, p);
+        probe.after(WriteStep.PRIMARY);
         describe(p);
     }
 

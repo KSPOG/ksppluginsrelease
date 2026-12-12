@@ -168,16 +168,34 @@ public final class StandaloneFlipperScript extends Script {
                 if (ticket != currentTicket) return;
                 if (!running) initialize();
             }
+            long cpu = cpuTime();
+            long start = System.nanoTime();
             safeTick();
+            long elapsed = System.nanoTime() - start;
+            if (cpu >= 0) cpuNanos += Math.max(0, cpuTime() - cpu);
+            ticks++;
+            tickNanos += elapsed;
+            worstTick = Math.max(worstTick, elapsed);
         } finally {
             workers.leave();
         }
     }
 
-    private long currentTicket;
+    private static long cpuTime() {
+        try {
+            var threads = java.lang.management.ManagementFactory.getThreadMXBean();
+            return threads.isCurrentThreadCpuTimeSupported() ? threads.getCurrentThreadCpuTime() : -1;
+        } catch (RuntimeException | LinkageError unavailable) {
+            return -1;
+        }
+    }
+
+    private long currentTicket, cpuNanos;
 
     private void initialize() {
         running = true;
+        research = new Research();
+        ticks = tickNanos = worstTick = cpuNanos = 0;
         scan = MarketScan.EMPTY;
         recoveredSeconds = nextDashboard = nextTable = nextDecisions = 0;
         transactionState = "Idle";
@@ -264,6 +282,8 @@ public final class StandaloneFlipperScript extends Script {
     private volatile Ranking ranking = new Ranking(Collections.emptyList());
 
     private final History history = new History();
+    private Research research = new Research();
+    private long ticks, tickNanos, worstTick;
     private Map<String, Trade> trades = new LinkedHashMap<>();
     private StandaloneFlipperJournal journal;
     private Properties last = new Properties();
@@ -480,6 +500,7 @@ public final class StandaloneFlipperScript extends Script {
         // Open fills change reservations, not the ranking of settled items.
         if (resultsChanged) {
             ranking = new Ranking(trades.values());
+            research.refresh(trades.values(), System.currentTimeMillis(), true);
             growth = ranking.growthLabel();
             resultsChanged = false;
         }
@@ -517,6 +538,7 @@ public final class StandaloneFlipperScript extends Script {
         String name = view.name;
         account = name;
         journal = new StandaloneFlipperJournal(name);
+        research.lossLimit = journal.dailyLimit();
         StandaloneFlipperJournal.Snapshot restored =
                 journal.startup(limits, System.currentTimeMillis());
         journalStatus = journal.integrity();
@@ -906,6 +928,10 @@ public final class StandaloneFlipperScript extends Script {
             nextAction = now + 3000;
             return true;
         }
+        if (research.paused()) {
+            report(research.limitStatus());
+            return true;
+        }
         long pause = policy(book).pauseSeconds;
         if (pause > 0) {
             report("Loss protection - new buys paused (see Decisions)");
@@ -975,7 +1001,7 @@ public final class StandaloneFlipperScript extends Script {
                 || !config.fundFromBank()
                 || !Rs2Bank.isOpen()) return true;
         if (SessionPolicy.effectiveInvalid(config) != null
-                || policy(book).pauseSeconds > 0
+                || research.paused() || policy(book).pauseSeconds > 0
                 || amount
                         != SessionPolicy.topUp(
                                 check.coins,
@@ -1298,11 +1324,63 @@ public final class StandaloneFlipperScript extends Script {
         else logoutTitle.clear();
     }
 
+    private void updateResearch(View v, long now) {
+        research.refresh(trades.values(), now, false);
+        research.sample(now, v.coins, v.freshBank ? v.bank : -1, book.managedExposure);
+        ResearchPanel panel = history.research;
+        ResearchPanel.Request request = showing && !history.dismissed() && panel != null
+                ? panel.pending.getAndSet(null) : null;
+        if (request != null) {
+            switch (request.action) {
+                case LIMIT:
+                    try {
+                        journal.dailyLimit(request.limit);
+                        research.lossLimit = journal.dailyLimit();
+                        panel.status(research.limitStatus());
+                        nextDecisions = 0;
+                        if (research.paused()) {
+                            scan = MarketScan.EMPTY;
+                            history.clearOpportunities(research.limitStatus());
+                        }
+                    } catch (java.io.IOException failure) {
+                        research.lossLimit = -1;
+                        panel.status("Save failed. New bids paused until restart.");
+                    }
+                    break;
+                case START:
+                    if (config.execute()) panel.status("Disable Execute offers to start paper trading");
+                    else {
+                        research.startPaper(request.item, request.cash);
+                        panel.status("Paper started. Refresh for results.");
+                    }
+                    break;
+                case STOP:
+                    research.stopPaper();
+                    panel.status("Paper stopped");
+                    break;
+                case UPDATE:
+                    Runtime rt = Runtime.getRuntime();
+                    String diagnostics = "Version " + StandaloneFlipperPlugin.VERSION + "   " + journalStatus
+                            + "\nTicks " + ticks + "   mean / max ms " + tickNanos / Math.max(1, ticks) / 1000000
+                            + " / " + worstTick / 1000000 + "   script CPU ms "
+                            + (cpuTime() < 0 ? "unavailable" : Long.toString(cpuNanos / 1000000))
+                            + "   JVM heap MiB "
+                            + (rt.totalMemory() - rt.freeMemory()) / 1048576
+                            + "\nSlots " + occupiedSlots + "/" + capacity + "   " + scan.filters;
+                    panel.update(new Research.Input(research, now, trades.values(), book, v, market,
+                            journal, diagnostics), request);
+                    break;
+            }
+        }
+        research.tickPaper(market, config.execute(), v.capacity == 8 && config.allowMembers(), now);
+    }
+
     private void safeTick() {
         if (!running) return;
         try {
             marketState = market.status();
             if (!Microbot.isLoggedIn()) {
+                research.stopPaper();
                 history.takeStock();
                 withdrawing = null;
                 closedBankEpoch = -1;
@@ -1410,6 +1488,7 @@ public final class StandaloneFlipperScript extends Script {
             refunds.observe(book, v.world, v.coins, tickTime, retryLimit());
             retryAfter.values().removeIf(deadline -> deadline <= tickTime);
             ownedSlots = book.owned(v);
+            updateResearch(v, tickTime);
             if (showing) history.rate(session, runtimeSeconds(), book, availableCoins, capital());
             if (Microbot.pauseAllScripts.get()) {
                 history.takeStock();
@@ -1446,6 +1525,7 @@ public final class StandaloneFlipperScript extends Script {
             if (showing && !history.dismissed() && invalid == null && now >= nextDecisions) {
                 AdaptivePolicy p = policy(book);
                 java.util.List<Object[]> rows = p.decisions(scan, book.reserved);
+                rows.add(new Object[] {"Portfolio protection", research.limitStatus(), "Research tab • active across restarts"});
                 rows.add(new Object[] {"Journal integrity", journalStatus,
                         "Account and checksum verified at startup and commit. Previous backup is inspection only."});
                 rows.add(new Object[] {"Capital utilization", book.utilization(availableCoins),
@@ -1817,6 +1897,7 @@ public final class StandaloneFlipperScript extends Script {
         active.openingCapital = capital();
         active.submissionCoins = v.coins;
         active.legStarted = active.created;
+        active.entryProfile = config.automatic() ? String.valueOf(config.riskProfile()) : "Manual";
         active.estimatedNet = pick.profit;
         active.estimatedMinutes = pick.minutes();
         persist();
@@ -2381,6 +2462,10 @@ public final class StandaloneFlipperScript extends Script {
 
     private MarketScan.Entry choose(long now, SlotBook positions, AdaptivePolicy p, int released) {
         boolean simulate = released > 0;
+        if (research.paused()) {
+            if (!simulate) scan = MarketScan.EMPTY;
+            return null;
+        }
         int cash = simulate ? Math.min(released, p.cash) : p.cash;
         boolean members =
                 config.allowMembers()
@@ -2468,7 +2553,7 @@ public final class StandaloneFlipperScript extends Script {
             }
             eligible++;
             double rank = ranking.hourly(q, margin, qty);
-            top.add(new MarketScan.Entry(q, prices, qty, remaining, profit, rank));
+            top.add(new MarketScan.Entry(q, prices, qty, remaining, profit, rank, ranking.cycleFactor(q.id)));
         }
         if (simulate) return top.snapshot(now, scanned, eligible, "").best();
         String filters =

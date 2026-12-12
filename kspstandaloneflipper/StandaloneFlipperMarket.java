@@ -24,6 +24,20 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                         return t;
                     });
     private volatile Map<Integer, Quote> quotes = Collections.emptyMap();
+    final MarketTape tape;
+    private static MarketTape localTape() {
+        return new MarketTape(java.nio.file.Path.of(System.getProperty("user.home"),
+                ".runelite", "ksp", "standalone-flipper", "market-v1"));
+    }
+    private volatile long attempts, failures, lastMillis, requests, requestFailures;
+    private boolean archive;
+
+    String metrics() {
+        return "Market " + status() + "   age " + ageSeconds() + " s   HTTP requests " + requests
+                + "   HTTP errors " + requestFailures + "   refreshes " + attempts
+                + "   failed " + failures + "   last refresh " + lastMillis + " ms   " + tape.status;
+    }
+
     private volatile long updated;
     private volatile long volumeExpiry;
     private volatile boolean fiveMinuteSnapshot;
@@ -165,7 +179,13 @@ final class StandaloneFlipperMarket implements AutoCloseable {
     private final Source source;
 
     StandaloneFlipperMarket() {
-        this.source = this::fetch;
+        tape = localTape();
+        archive = true;
+        this.source = path -> {
+            requests++;
+            try { return fetch(path); }
+            catch (Exception e) { requestFailures++; throw e; }
+        };
         this.clock = System::currentTimeMillis;
     }
 
@@ -174,6 +194,11 @@ final class StandaloneFlipperMarket implements AutoCloseable {
     }
 
     StandaloneFlipperMarket(Source source, java.util.function.LongSupplier clock) {
+        this(source, clock, localTape());
+    }
+
+    StandaloneFlipperMarket(Source source, java.util.function.LongSupplier clock, MarketTape tape) {
+        this.tape = tape;
         this.source = source;
         this.clock = clock;
     }
@@ -377,6 +402,8 @@ final class StandaloneFlipperMarket implements AutoCloseable {
 
     void refresh() {
         if (executor.isShutdown()) return;
+        attempts++;
+        long started = System.nanoTime();
         JsonObject previousHour = cachedHour;
         long previousStamp = cachedStamp;
         try {
@@ -509,7 +536,9 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                     degraded ? 0 : hourly.size(),
                     next.size(),
                     updated - now);
+            if (archive && !degraded && !executor.isShutdown()) tape.record(next.values(), updated);
         } catch (Exception ex) {
+            failures++;
             // Never pin an unusable bucket for the rest of the hour.
             cachedHour = previousHour;
             cachedStamp = previousStamp;
@@ -524,6 +553,8 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                     LOG.warn("Standalone Flipper | refresh failed retainedQuotes={} ageSeconds={} reason={}",
                             quotes.size(), ageSeconds(), ex.toString());
             }
+        } finally {
+            lastMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
         }
     }
 

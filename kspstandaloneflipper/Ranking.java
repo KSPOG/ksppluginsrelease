@@ -243,12 +243,21 @@ final class Ranking {
         return margin * (double) quantity * evidence * stability * confidence;
     }
 
+    // Shrink the realized / predicted duration ratio toward 1 for small samples.
+    // Cap the influence of offline gaps and unusually fast settlements.
+    double cycleFactor(int id) {
+        Performance p = results.get(id);
+        if (p == null || p.forecasts < 3 || p.forecastMinutes <= 0) return 1;
+        double ratio = Math.max(.5, Math.min(2, (double) p.actualMinutes / p.forecastMinutes));
+        return 1 + (ratio - 1) * p.forecasts / (p.forecasts + 10.0);
+    }
+
     double hourly(StandaloneFlipperMarket.Quote q, long margin, int quantity) {
         Performance p = results.get(q.id);
         double estimate =
                 score(q, margin, quantity)
                         * (p == null ? 1.0 : p.weight())
-                        / q.analysis.cycleHours(quantity);
+                        / (q.analysis.cycleHours(quantity) * cycleFactor(q.id));
         return p == null ? estimate : p.adjust(estimate);
     }
 

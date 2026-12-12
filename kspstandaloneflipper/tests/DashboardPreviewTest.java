@@ -57,6 +57,8 @@ public final class DashboardPreviewTest {
             t.openingCapital = 450000;
             t.purchased = t.sold = 1000;
             t.cost = 5000;
+            t.estimatedMinutes = 10;
+            t.estimatedNet = 900;
             t.proceeds = t.saleValue = i % 5 == 2 ? 4500 : 6000;
             t.membershipKnown = true;
             trades.add(t);
@@ -73,7 +75,7 @@ public final class DashboardPreviewTest {
         History.refreshRows((DefaultTableModel) field(history, "periods"),
                 History.periods(trades, session, lifetime, now));
         JTabbedPane tabs = (JTabbedPane) ((BorderLayout) root.getLayout()).getLayoutComponent(BorderLayout.CENTER);
-        assert tabs.getTabCount() == 7;
+        assert tabs.getTabCount() == 8 && tabs.indexOfTab("Research") == 7;
         capture(root, "performance-v3.png");
         tabs.setSelectedIndex(tabs.indexOfTab("Decisions"));
         var policy = new AdaptivePolicy(new StandaloneFlipperConfig() {}, new SlotBook(trades),
@@ -84,6 +86,20 @@ public final class DashboardPreviewTest {
         rows.add(new Object[]{"Capital utilization", "4.8%", "Managed exposure / (inventory GP + managed exposure)"});
         History.refreshRows((DefaultTableModel) field(history, "effective"), rows.toArray(Object[][]::new));
         capture(root, "decisions-v3.png");
+        tabs.setSelectedIndex(tabs.indexOfTab("Research"));
+        ResearchPanel research = history.research;
+        ((JTabbedPane) ((BorderLayout) research.getLayout()).getLayoutComponent(BorderLayout.CENTER))
+                .setSelectedIndex(1);
+        Research.Report data = new Research.Report();
+        data.settlements(trades, 558);
+        for (int i = 0; i < 24; i++) {
+            data.utilization.add(15L + (i * 13) % 70);
+            data.managed.add(500000L + i * 700 - (i % 5 == 2 ? 1500 : 0));
+        }
+        research.charts.report = data;
+        research.state.setText("Snapshot ready");
+        root.setSize(1280, 900);
+        capture(root, "research-v35.png");
         history.close();
     }
 
@@ -91,6 +107,6 @@ public final class DashboardPreviewTest {
         SwingUtilities.invokeAndWait(() -> {
             try { render(); } catch (Exception e) { throw new AssertionError(e); }
         });
-        System.out.println("Full dashboard layout and two RuneLite look-and-feel views passed");
+        System.out.println("Full dashboard layout and three RuneLite look-and-feel views passed");
     }
 }

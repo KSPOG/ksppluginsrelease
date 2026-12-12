@@ -106,6 +106,7 @@ final class History {
         } else archiveStatus.setText("Kept in REVIEW");
     }
 
+    volatile ResearchPanel research;
     private volatile boolean dismissed;
     private long snapshotGeneration = -1;
     private volatile ProfitDashboard.Snapshot cached;
@@ -906,6 +907,8 @@ final class History {
         itemPanel.add(itemCsv, BorderLayout.SOUTH);
         tabs.addTab("Item performance", itemPanel);
         tabs.addTab("Bank stock", stockPanel());
+        research = new ResearchPanel();
+        tabs.addTab("Research", research);
         JPanel root = new JPanel(new BorderLayout());
         root.add(tabs);
         root.add(profits.header, BorderLayout.NORTH);
@@ -932,6 +935,8 @@ final class History {
     }
 
     private void disposeWindow() {
+        if (research != null) research.close();
+        research = null;
         if (frame != null) frame.dispose();
         frame = null;
         model = items = opportunities = periods = managed = effective = null;
