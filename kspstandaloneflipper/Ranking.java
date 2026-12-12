@@ -6,20 +6,105 @@ import java.util.Map;
 
 /** Relative score only. No ranking adjustment is booked as profit. */
 final class Ranking {
-    private final Map<Integer, long[]> results = new HashMap<>();
+    static final class Performance {
+        String name;
+        long count, wins, losses, cost, net, units, lastSettlement;
+        int lossStreak;
 
-    Ranking(Collection<Trade> trades) {
-        for (Trade trade : trades) {
-            if (trade.phase != Trade.Phase.COMPLETE) continue;
-            long[] totals = results.computeIfAbsent(trade.item, key -> new long[2]);
-            totals[0] += trade.net();
-            totals[1] += trade.sold;
+        void add(Trade t) {
+            name = t.name;
+            count++;
+            cost += t.cost;
+            net += t.net();
+            units += t.sold;
+            if (t.net() > 0) wins++;
+            if (t.net() < 0) losses++;
+            lossStreak = t.net() < 0 ? lossStreak + 1 : 0;
+            lastSettlement = t.updated;
+        }
+
+        double roi() {
+            return cost == 0 ? 0 : 100.0 * net / cost;
+        }
+
+        boolean excluded(long now) {
+            return lossStreak >= 2 && lastSettlement > now - 3600000L;
+        }
+
+        int allocationPercent() {
+            if (lossStreak > 0 || net < 0) return 50;
+            if (count >= 3 && net > 0 && wins * 2 > count) return 100;
+            return 75;
+        }
+
+        // Two neutral observations reduce the influence of a single outcome.
+        double weight() {
+            return 1.0 + 0.25 * (wins - losses) / (count + 2.0);
         }
     }
 
+    private final Map<Integer, Performance> results = new HashMap<>();
+    private long baseline, growth;
+
+    // The account ledger supplies one latest snapshot per trade in submission order.
+    Ranking(Collection<Trade> trades) {
+        for (Trade trade : trades) {
+            if (trade.phase != Trade.Phase.COMPLETE) continue;
+            results.computeIfAbsent(trade.item, key -> new Performance()).add(trade);
+            if (baseline == 0 && trade.openingCapital > 0) baseline = trade.openingCapital;
+            if (baseline > 0) growth += trade.net();
+        }
+    }
+
+    String growthLabel() {
+        return baseline == 0
+                ? "Awaiting settlement"
+                : String.format(
+                        java.util.Locale.ROOT,
+                        "%+,d GP (%+.2f%%)",
+                        growth,
+                        100.0 * growth / baseline);
+    }
+
+    boolean excluded(int item, long now) {
+        Performance p = results.get(item);
+        return p != null && p.excluded(now);
+    }
+
+    int allocation(int item, int capital) {
+        Performance p = results.get(item);
+        return (int) (Math.max(0, capital) * (long) (p == null ? 75 : p.allocationPercent()) / 100);
+    }
+
     long historicalUnitNet(int item) {
-        long[] totals = results.get(item);
-        return totals == null ? Long.MIN_VALUE : totals[0] / totals[1];
+        Performance p = results.get(item);
+        return p == null ? Long.MIN_VALUE : p.net / p.units;
+    }
+
+    Object[][] itemRows() {
+        return results.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey())
+                .map(
+                        entry -> {
+                            Performance p = entry.getValue();
+                            return new Object[] {
+                                entry.getKey(),
+                                p.name,
+                                p.count,
+                                p.wins,
+                                p.losses,
+                                p.units,
+                                p.net,
+                                p.roi(),
+                                p.allocationPercent(),
+                                p.lossStreak >= 2
+                                        ? java.time.Instant.ofEpochMilli(
+                                                        p.lastSettlement + 3600000L)
+                                                .toString()
+                                        : ""
+                            };
+                        })
+                .toArray(Object[][]::new);
     }
 
     static double support(long margin, long reference) {
@@ -39,7 +124,10 @@ final class Ranking {
     }
 
     double hourly(StandaloneFlipperMarket.Quote q, long margin, int quantity) {
-        return score(q, margin, quantity) / q.analysis.cycleHours(quantity);
+        Performance p = results.get(q.id);
+        return score(q, margin, quantity)
+                * (p == null ? 1.0 : p.weight())
+                / q.analysis.cycleHours(quantity);
     }
 
     private static String value(long n) {
