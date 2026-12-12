@@ -14,7 +14,8 @@ final class OrphanRecovery {
     }
 
     private final java.util.Set<Integer> inventorySeen = new java.util.HashSet<>();
-    private boolean occupiedSeen;
+    private final java.util.Set<Integer> offersSeen = new java.util.HashSet<>();
+    private boolean debitChanged;
     private SlotBook positions;
     private long observedCoins;
     private RefundGroup group;
@@ -157,9 +158,14 @@ final class OrphanRecovery {
             return result(Action.MANUAL, "Original GP below buy commitment");
         if (positions != null) {
             inventorySeen.addAll(v.inventory.keySet());
-            occupiedSeen |= !v.offers.isEmpty() || !v.occupied.isEmpty();
-        } else if (!v.offers.isEmpty() || !v.occupied.isEmpty())
-            return result(Action.MANUAL, "GE slots occupied - all slots must be empty");
+            for (Trade candidate : positions.open) {
+                if (AutomaticReview.matching(candidate, v)) offersSeen.add(candidate.item);
+                if (candidate.phase == Trade.Phase.BUYING
+                        && !SessionPolicy.same(candidate, v.offers.get(candidate.slot)))
+                    debitChanged = true;
+            }
+        } else if (AutomaticReview.matching(t, v))
+            return result(Action.MANUAL, "Matching GE offer still present");
         if (positions == null && v.inventory.containsKey(t.item))
             return result(Action.MANUAL, "Inventory contains " + t.name);
         if (now < previous || now - started >= 60000)
@@ -174,7 +180,7 @@ final class OrphanRecovery {
             if (bankOpen) {
                 samples = 0;
                 stableSince = -1;
-                return result(Action.WAIT, "Close bank to verify empty GE");
+                return result(Action.WAIT, "Close bank to check matching offers");
             }
             if (!geOpen) {
                 samples = 0;
@@ -219,14 +225,17 @@ final class OrphanRecovery {
         }
         if (!stable(now)) return result(Action.WAIT, "Confirming live bank stock");
         if (positions != null) {
-            if (occupiedSeen)
-                return result(Action.MANUAL, "GE slots occupied during review - no refund inferred");
+            if (debitChanged)
+                return result(Action.MANUAL, "Managed buy changed during refund verification");
             if (group == null) {
                 if (!eligible(t)) return result(Action.MANUAL, t.name + " - " + t.reason);
                 if (coins <= 0) return result(Action.MANUAL, "Original GP unknown - check Transactions");
                 if (coins != v.coins || coins < SlotBook.exposure(t))
                     return result(Action.MANUAL, "Expected " + coins + " GP, inventory has " + v.coins);
             } else if (group.reason != null) return result(Action.MANUAL, group.reason);
+            if (group == null ? offersSeen.contains(t.item)
+                    : group.matches.stream().anyMatch(x -> offersSeen.contains(x.item)))
+                return result(Action.MANUAL, "Matching GE offer observed for proposed refund");
             Trade clear = null;
             for (Trade candidate : group == null ? java.util.List.of(t) : group.matches) {
                 if (candidate.slot < v.capacity && now - candidate.updated >= 15000
@@ -255,7 +264,7 @@ final class OrphanRecovery {
         t.phase = Trade.Phase.ARCHIVED;
         t.orphanRecovered = true;
         t.reason =
-                "Verified empty GE, no inventory or bank stock. "
+                "Verified no matching offer, no inventory or bank stock. "
                         + (group != null
                                 ? "Verified shared GP refund " + SlotBook.exposure(t) + ". "
                                 : confirmed

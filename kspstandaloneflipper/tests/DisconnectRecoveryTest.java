@@ -62,9 +62,9 @@ public final class DisconnectRecoveryTest {
         proof = restart.receipts;
         book = new SlotBook(restart.trades.values());
         v.inventory.put(554, 3683);
-        v.offers.put(1, new Trade.Offer(999, 1, 1, 0, 1, 0, "BUYING"));
+        v.offers.put(1, new Trade.Offer(fire.item, 1, 1, 0, 1, 0, "BUYING"));
         assert proof.observe(book, v, NOW + 6000, 2) == null && !proof.sampling();
-        v.offers.clear();
+        v.offers.put(1, new Trade.Offer(999, 1, 1, 0, 1, 0, "BUYING"));
         assert proof.observe(book, v, NOW + 7000, 2) == null;
         Trade second = proof.observe(book, v, NOW + 8000, 2);
         assert second.phase == Trade.Phase.HELD && second.id.equals(fire.id);

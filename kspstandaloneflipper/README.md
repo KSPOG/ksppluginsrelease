@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 3.0.0
+# KSP Standalone GE Flipper 3.0.1
 
 [Illustrated user guide](docs/KSP_Standalone_GE_Flipper_Guide.md) · Setup, settings, overlay and dashboard screenshots
 
@@ -352,7 +352,7 @@ reviews and pending collections. A fully sold offer can collect into an existing
 stack even with no empty inventory slots if the gross proceeds fit.
 Each delayed collection stays eligible for verification across disconnects and restarts.
 On the original world, two fresh readings must agree on the exact inventory and GP
-receipt, with the original slot empty and no matching offer. The journal tracks
+receipt, with no matching offer in any slot. The journal tracks
 verified debits, refunds and proceeds from other trades against each pending balance.
 Unexplained changes or competing claims on the same GP stay in review. Recovery never
 repeats collection or authorizes a replacement bid. Recovered purchases remain stock
@@ -540,7 +540,7 @@ to build on relevant pushes to dev. Manual dispatch also requires the dev ref.
 Pull requests never receive dependency URLs through this workflow.
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 41 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 42 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
 profile return and hot unload require in-client validation. Version 3.0.0 is a development build
 on dev pending that validation. No stable binary has been published.
@@ -770,3 +770,12 @@ For other manually resolved REVIEW trades, switch to scan mode, open
 the bank, select the history row and use **Archive reviewed trade**. The account must have no
 matching GE offers or matching stock in the bank or inventory. This preserves the record and
 excludes it from profit. Legacy snapshots still require separate manual review.
+
+### Item-specific review in 3.0.1
+
+Leave unrelated offers in place, even if they reuse the old slot. The plugin checks
+every slot for the reviewed item and checks its inventory and bank stock separately.
+A matching offer anywhere prevents an absence-based release. An unchanged managed
+bid can stay open during a verified refund. A changing debit, competing receipt,
+ambiguous sum or GP mismatch keeps the reservation pending. Check Managed slots
+before intervening. Avoid moving GP during verification.

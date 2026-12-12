@@ -44,7 +44,9 @@ public final class LegacyRecoveryTest {
         assert archiveRejection(ok, t, v, true).contains("override");
         t.submissionCoins = 0;
         v.occupied.add(999);
-        assert archiveRejection(ok, t, v, true).contains("empty");
+        assert archiveRejection(ok, t, v, true) == null;
+        v.occupied.add(t.item);
+        assert archiveRejection(ok, t, v, true).contains("Matching");
         v.occupied.clear();
         assert archiveRejection(ok, t, v, true) == null;
         for (boolean conflict : new boolean[] {true, false}) {

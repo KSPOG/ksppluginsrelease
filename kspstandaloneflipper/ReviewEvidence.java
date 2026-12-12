@@ -48,7 +48,7 @@ final class ReviewEvidence {
         if (v == null || v.world <= 0 || v.name == null || !v.freshBank || v.bank < 0
                 || v.bankEpoch <= 0)
             return "Close the bank for two seconds, then reopen it for a fresh stock check";
-        if (v.occupied.contains(t.item) || v.offers.values().stream().anyMatch(o -> o.item == t.item))
+        if (AutomaticReview.matching(t, v))
             return t.name + " still has a GE offer";
         int inventory = v.inventory.getOrDefault(t.item, 0);
         long banked = v.bankItems.getOrDefault(t.item, 0L);

@@ -107,8 +107,7 @@ final class AutomaticReview {
                         + (historyItems.contains(t.item) ? " • history item seen" : "")
                         + " • outcome unknown");
             } else if (recovered == null && held == t.purchased && banked == 0
-                    && t.receiptPhase == null && proof.verifiedPurchase && "BOUGHT".equals(t.terminal)
-                    && !v.offers.containsKey(t.slot)) {
+                    && t.receiptPhase == null && proof.verifiedPurchase && "BOUGHT".equals(t.terminal)) {
                 // A terminal, fully debited buy at the bid has no refund to assign.
                 recovered = Trade.read(t.snapshot());
                 recovered.phase = Trade.Phase.HELD;

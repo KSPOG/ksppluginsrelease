@@ -29,7 +29,11 @@ final class RefundGroup {
             return;
         }
         for (Trade t : book.open) {
-            if (!OrphanRecovery.eligible(t) || !t.dispatched || t.submissionCoins < SlotBook.exposure(t)) {
+            // A sibling zero-fill debit can remain live. Include it in subset ambiguity
+            // checks, but never release it, even when its amount is an exact match.
+            boolean live = t.phase == Trade.Phase.BUYING && t.offerWorld == world
+                    && t.purchased == 0 && t.cost == 0 && t.abortAt == 0 && !t.abortSent;
+            if ((!OrphanRecovery.eligible(t) && !live) || !t.dispatched || t.submissionCoins < SlotBook.exposure(t)) {
                 reason = "Unverified debit for " + t.name;
                 return;
             }
@@ -49,6 +53,11 @@ final class RefundGroup {
         }
         for (int i = 0; i < book.open.size(); i++)
             if ((selected & (1 << i)) != 0) matches.add(book.open.get(i));
+        if (matches.stream().anyMatch(t -> !OrphanRecovery.eligible(t))) {
+            matches.clear();
+            reason = "Refund overlaps an active bid";
+            return;
+        }
         if (matches.isEmpty()) reason = "Unmatched inventory change of " + (coins - gp) + " GP";
     }
 
