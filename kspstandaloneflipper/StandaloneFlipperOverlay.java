@@ -40,7 +40,7 @@ public final class StandaloneFlipperOverlay extends OverlayPanel
         title("ACTIVITY", Color.LIGHT_GRAY);
         wrapped(script.status(), Color.WHITE);
         line("Active GE offers", script.occupiedSlots() + " (max owned: 1)", Color.WHITE);
-        line("Inventory coins", gp(script.availableCoins()), Color.WHITE);
+        line("Inventory coins", script.availableCoins() < 0 ? "Waiting for inventory" : gp(script.availableCoins()), Color.WHITE);
         title("MARKET", Color.LIGHT_GRAY);
         wrapped(script.marketStatus(), Color.WHITE);
         long age = script.marketAgeSeconds();
