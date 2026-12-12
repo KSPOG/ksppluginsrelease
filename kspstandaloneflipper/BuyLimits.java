@@ -21,6 +21,19 @@ final class BuyLimits {
 
     private final Map<Integer, List<Fill>> fills = new HashMap<>();
 
+    private long nextSweep;
+
+    void expire(long now) {
+        if (now < nextSweep && nextSweep - now <= 60000) return;
+        nextSweep = now + 60000;
+        fills.values().removeIf(list -> {
+            list.removeIf(fill -> fill.time <= now - WINDOW);
+            return list.isEmpty();
+        });
+    }
+
+    int tracked() { return fills.size(); }
+
     void record(Trade previous, Trade next, long now) {
         int prior = previous == null ? 0 : previous.purchased;
         if (previous != null
@@ -38,6 +51,7 @@ final class BuyLimits {
         int left = Math.max(0, limit);
         if (itemFills == null) return left;
         itemFills.removeIf(fill -> fill.time <= now - WINDOW);
+        if (itemFills.isEmpty()) fills.remove(item);
         for (Fill fill : itemFills) left = Math.max(0, left - fill.quantity);
         return left;
     }

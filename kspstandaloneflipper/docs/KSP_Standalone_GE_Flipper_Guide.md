@@ -392,7 +392,28 @@ before intervening. Avoid moving GP during verification.
    If a balance or quantity differs, check GE history and bank stock before any manual
    action. The plugin keeps uncertain exposure reserved. Never archive solely to clear a slot.
 
-## Use Research in 4.4.0
+## Use Research in 4.5.0
+
+### Check a long-running session
+
+1. Open **Research**, enter a valid item ID and click **Refresh report**.
+   Look for **Feed**, **failed streak**, **stalls** and the hourly file count.
+   Refresh again to compare readings. JVM heap includes the entire client.
+2. If the market is unavailable, the next attempts wait 1, 2, 4, 8 and then
+   15 minutes. A successful refresh restores the normal one-minute interval.
+   Keep the plugin running. New offers still require fresh evidence.
+3. If a download stalls, the watchdog requests interruption after 90 seconds.
+   An overdue script tick is reported separately. Avoid starting a second
+   instance or manually repeating a collection while the first is unresolved.
+4. After a disconnect, let the plugin see the inventory and GE again. It checks
+   interrupted receipts more than once. If **REVIEW** persists, inspect the
+   transaction and the journal status in **Decisions** before changing stock.
+5. For a journal capacity or integrity error, stop the plugin and back up the
+   complete account folder before troubleshooting. Keep the primary file,
+   mirror and commit receipt together. Never delete trade history to clear a warning.
+
+Public hourly samples rotate at 30 days or 96 MiB, whichever comes first.
+Closing the dashboard leaves the market worker and virtual research active.
 
 ### Check why the plugin is holding back GP
 

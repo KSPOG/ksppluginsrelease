@@ -89,7 +89,9 @@ final class RiskStore {
                 if (prior.time > now / 1000) throw new IOException("Future risk snapshot");
                 if (degraded) return prior;
                 RiskModel next = prior.observe(quotes, now);
-                save(file, next);
+                // Unchanged public evidence need not rotate the compressed file every minute.
+                if (next.market != prior.market || !next.items.equals(prior.items) || prior == EMPTY)
+                    save(file, next);
                 return next;
             }
         } catch (IOException | RuntimeException ex) {

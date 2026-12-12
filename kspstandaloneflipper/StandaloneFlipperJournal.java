@@ -20,6 +20,7 @@ import java.util.UUID;
 
 /** Account snapshots retain trade outcomes and purchase timing across compaction. */
 final class StandaloneFlipperJournal {
+    static final long FILE_LIMIT = 64L * 1024 * 1024;
     private final Path file;
     private volatile String integrity = "Not checked";
     private boolean recovered;
@@ -85,7 +86,8 @@ final class StandaloneFlipperJournal {
                 } catch (IOException | RuntimeException invalid) {
                     throw new IOException("Primary invalid and no verified current mirror", invalid);
                 }
-                if (Files.exists(file)) Files.copy(file, side(".damaged-" + UUID.randomUUID()));
+                if (Files.exists(file) && Files.size(file) <= FILE_LIMIT)
+                    Files.copy(file, side(".damaged-last"), StandardCopyOption.REPLACE_EXISTING);
                 atomicWrite(file, data);
                 verifyHead(read(file));
                 recovered = true;
@@ -222,7 +224,19 @@ final class StandaloneFlipperJournal {
     }
 
     private Properties read(Path path) throws IOException {
-        Properties p = new Properties();
+        if (Files.size(path) > FILE_LIMIT) throw new IOException("Journal exceeds safe size");
+        Properties p = new Properties() {
+            private static final long serialVersionUID = 1L;
+            private boolean loading = true;
+            @Override public synchronized Object put(Object key, Object value) {
+                if (loading && containsKey(key)) throw new IllegalArgumentException("Duplicate journal field");
+                return super.put(key, value);
+            }
+            @Override public synchronized void load(InputStream in) throws IOException {
+                super.load(in);
+                loading = false;
+            }
+        };
         try (InputStream in = Files.newInputStream(path)) {
             p.load(in);
         } catch (IllegalArgumentException ex) {
@@ -288,10 +302,12 @@ final class StandaloneFlipperJournal {
             if (!row.containsKey("trade")) continue;
             Trade t = Trade.read(row);
             Trade previous = trades.put(t.id, t);
+            verifyProgress(previous, t);
             receipts.replay(previous, t, row);
             offers.replay(t, row);
             limits.record(previous, t, now);
         }
+        receipts.interrupt(trades.values());
         return new Snapshot(latest(data), trades, receipts, funding, offers);
     }
 
@@ -521,6 +537,27 @@ final class StandaloneFlipperJournal {
         this.probe = java.util.Objects.requireNonNull(probe);
     }
 
+    private static void verifyProgress(Trade previous, Trade next) throws IOException {
+        if (previous != null && (previous.item != next.item || next.purchased < previous.purchased
+                || next.sold < previous.sold || next.cost < previous.cost
+                || next.proceeds < previous.proceeds || next.saleValue < previous.saleValue))
+            throw new IOException("Regressing transaction evidence");
+    }
+
+    private static void checkAppend(Properties ledger, int size, Properties observation) throws IOException {
+        if (!observation.containsKey("trade")) return;
+        Trade next = Trade.read(observation);
+        for (int i = size - 1; i >= 0; i--) {
+            String prefix = "record." + i + ".";
+            if (!next.id.equals(ledger.getProperty(prefix + "transactionId"))) continue;
+            Properties prior = new Properties();
+            for (String field : new String[]{"transactionId", "trade", "state", "itemId"})
+                prior.setProperty(field, ledger.getProperty(prefix + field));
+            verifyProgress(Trade.read(prior), next);
+            return;
+        }
+    }
+
     private void write(Properties observation, Properties expected) throws IOException {
         if (observation.getProperty("state") == null)
             throw new IOException("Observation requires state");
@@ -532,6 +569,7 @@ final class StandaloneFlipperJournal {
             throw new IOException("Journal changed by another instance");
         if (current.equals(observation)) return;
         int size = Integer.parseInt(p.getProperty("count"));
+        checkAppend(p, size, observation);
         if (size > 0 && size % 256 == 0) p = compact(p, System.currentTimeMillis());
         append(p, observation);
         p.setProperty("schema", "3");
@@ -564,6 +602,7 @@ final class StandaloneFlipperJournal {
             try (OutputStream out = Files.newOutputStream(tmp)) {
                 p.store(out, "Standalone Flipper ledger");
             }
+            if (Files.size(tmp) > FILE_LIMIT) throw new IOException("Journal capacity reached, files preserved");
             replace(tmp, target);
         } finally {
             Files.deleteIfExists(tmp);

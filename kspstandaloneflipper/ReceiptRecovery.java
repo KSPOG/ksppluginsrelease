@@ -10,6 +10,23 @@ final class ReceiptRecovery {
     private final Map<String, Long> balances = new HashMap<>();
     private final Map<String, Sample> samples = new HashMap<>();
 
+    // A restart can happen inside the normal ten-second collection window.
+    // Require delayed evidence even then. There is at most one collecting leg.
+    private String interruptedId;
+    private long interruptedAt;
+
+    void interrupt(Iterable<Trade> trades) {
+        clear();
+        for (Trade t : trades) if (t.collecting()) {
+            interruptedId = t.id;
+            interruptedAt = t.receiptStarted;
+        }
+    }
+
+    boolean interrupted(Trade t) {
+        return t.collecting() && t.id.equals(interruptedId) && interruptedAt == t.receiptStarted;
+    }
+
     private String batch, confirmedId;
     private long batchAt, confirmedGP, confirmedRefund;
 
@@ -38,6 +55,10 @@ final class ReceiptRecovery {
     ReceiptRecovery stage(Trade previous, Trade next, Properties row) {
         ReceiptRecovery staged = new ReceiptRecovery();
         staged.balances.putAll(balances);
+        if (!next.id.equals(interruptedId) || next.collecting()) {
+            staged.interruptedId = interruptedId;
+            staged.interruptedAt = interruptedAt;
+        }
         if (next.id.equals(confirmedId)) {
             if (previous == null || !previous.awaitingReceipt() || next.phase != Trade.Phase.HELD
                     || !Long.toString(confirmedGP).equals(row.getProperty("gpBalance")))

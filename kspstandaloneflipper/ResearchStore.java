@@ -75,8 +75,10 @@ final class ResearchStore {
             if (data.saved > now) throw new IOException("Clock precedes snapshot");
             int count = 0;
             if (now - data.saved >= INTERVAL) {
+                int priorSize = data.profiles.size();
                 count = data.sample(quotes, now);
-                save(data, !recovered && Files.exists(current));
+                if (count > 0 || data.profiles.size() != priorSize || recovered || Files.notExists(current))
+                    save(data, !recovered && Files.exists(current));
             }
             long bytes = Files.exists(current) ? Files.size(current) : 0;
             if (Files.exists(previous)) bytes += Files.size(previous);

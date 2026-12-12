@@ -170,7 +170,13 @@ public final class StandaloneFlipperScript extends Script {
             }
             long cpu = cpuTime();
             long start = System.nanoTime();
-            safeTick();
+            FeedHealth health = market.health;
+            health.tickStarted(start);
+            try {
+                safeTick();
+            } finally {
+                health.tickFinished();
+            }
             long elapsed = System.nanoTime() - start;
             if (cpu >= 0) cpuNanos += Math.max(0, cpuTime() - cpu);
             ticks++;
@@ -1405,6 +1411,9 @@ public final class StandaloneFlipperScript extends Script {
                             + (cpuTime() < 0 ? "unavailable" : Long.toString(cpuNanos / 1000000))
                             + "   JVM heap MiB "
                             + (rt.totalMemory() - rt.freeMemory()) / 1048576
+                            + "   heap ceiling MiB " + rt.maxMemory() / 1048576
+                            + "\nTransactions " + trades.size() + "   active limit items " + limits.tracked()
+                            + "   open offers " + book.open.size()
                             + "\nSlots " + occupiedSlots + "/" + capacity + "   " + scan.filters;
                     panel.update(new Research.Input(research, now, trades.values(), book, v, market,
                             journal, diagnostics), request);
@@ -1424,7 +1433,7 @@ public final class StandaloneFlipperScript extends Script {
                 automaticReview.reset();
                 returningOffer.clear();
                 bankReceipts.clear();
-                lateReceipt.clear();
+                lateReceipt.interrupt(book.open);
                 refunds.clear();
                 orphan = null;
                 scan = MarketScan.EMPTY;
@@ -1476,7 +1485,7 @@ public final class StandaloneFlipperScript extends Script {
                 if (exchangeReturn.pending()) sessionAction = "Returning to GE";
                 returningOffer.clear();
                 bankReceipts.clear();
-                lateReceipt.clear();
+                lateReceipt.interrupt(book.open);
                 refunds.clear();
                 orphan = null;
                 report("Waiting for client data");
@@ -1527,6 +1536,7 @@ public final class StandaloneFlipperScript extends Script {
             freeSlots = v.capacity;
             for (int slot : v.offers.keySet()) if (slot < v.capacity) freeSlots--;
             refunds.observe(book, v.world, v.coins, tickTime, retryLimit());
+            limits.expire(tickTime);
             retryAfter.values().removeIf(deadline -> deadline <= tickTime);
             ownedSlots = book.owned(v);
             updateResearch(v, tickTime);
@@ -1536,7 +1546,7 @@ public final class StandaloneFlipperScript extends Script {
                 automaticReview.cancel();
                 returningOffer.clear();
                 bankReceipts.clear();
-                lateReceipt.clear();
+                lateReceipt.interrupt(book.open);
                 refunds.clear();
                 orphan = null;
                 if (showing && scan.time != 0) history.clearOpportunities("Paused");
@@ -1611,7 +1621,7 @@ public final class StandaloneFlipperScript extends Script {
                 automaticReview.cancel();
                 returningOffer.clear();
                 bankReceipts.clear();
-                lateReceipt.clear();
+                lateReceipt.interrupt(book.open);
                 refunds.clear();
                 orphan = null;
                 sessionAction = "Scan only";
@@ -2325,7 +2335,7 @@ public final class StandaloneFlipperScript extends Script {
             }
             // A restored collection can bypass REVIEW if the slot cleared while offline.
             // Send it through fresh, repeated observations before accepting the receipt.
-            if (book.ambiguousCredit(t, v)
+            if (lateReceipt.interrupted(t) || book.ambiguousCredit(t, v)
                     || (t.receiptStarted > 0 && t.receiptWorld > 0
                             && (v.world != t.receiptWorld || now < t.receiptStarted
                                     || now - t.receiptStarted > 10000))) {
