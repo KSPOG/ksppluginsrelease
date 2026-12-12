@@ -557,7 +557,7 @@ final class KspF2pProfitGe
         {
             int quantity = withdrawal.item == COINS ? Rs2Inventory.itemQuantity(COINS)
                     : Rs2Inventory.itemQuantity(preparing.name, true);
-            BankTransfer.Result result = withdrawal.observe(quantity, System.currentTimeMillis());
+            BankTransfer.Result result = withdrawal.observe(quantity, System.currentTimeMillis(), Rs2Bank.getBankLiveEpoch());
             if (result != BankTransfer.Result.COMPLETE)
             {
                 hold = result == BankTransfer.Result.REVIEW;
@@ -579,14 +579,14 @@ final class KspF2pProfitGe
                 else status = "Waiting for GE collect acknowledgement";
                 return true;
             }
-            if (collectionWasBuy && !recipeTrip)
+            if (collectionWasBuy)
             {
                 // A cleared offer slot is NOT proof bought inputs reached the
                 // bank. Open the nearest F2P bank to refresh its snapshot.
                 if (!ensureFundingSnapshot()) return true;
                 long present = (long) bankCount(collectionPendingItemId)
                         + Rs2Inventory.itemQuantity(collectionPendingItemId);
-                if (present < (long) collectionBankBefore + collectionQuantity)
+                if (!GePurchaseAccounting.purchasedStock(collectionBankBefore, collectionQuantity, present))
                 {
                     if (since >= 25_000L)
                     {
@@ -634,7 +634,7 @@ final class KspF2pProfitGe
                 }
                 received += receipts;
                 history.collect(GeCollectionJournal.Side.SALE_RECEIPT, collectionPendingItemId,
-                        collectionQuantity, collectionRemaining, receipts, collectionBankBefore, collectionConsideration, false);
+                        collectionQuantity, collectionRemaining, receipts, collectionBankBefore, collectionConsideration);
                 confirmSaleStock(collectionPendingItemId, collectionQuantity);
                 collectionRefreshCoins = false;
                 collectionCoinsBefore = collectionExpectedCoins = collectionBankCoinsBefore = 0L;
@@ -642,10 +642,10 @@ final class KspF2pProfitGe
             }
             if (collectionWasBuy)
             {
-                long cost = purchaseAccounting.acknowledgeCollection(recipeTrip);
+                long cost = purchaseAccounting.acknowledgeCollection();
                 inputLimits.purchase(collectionPendingItemId, collectionQuantity, System.currentTimeMillis());
                 history.collect(GeCollectionJournal.Side.BUY, collectionPendingItemId,
-                        collectionQuantity, collectionRemaining, cost, collectionBankBefore, cost, recipeTrip);
+                        collectionQuantity, collectionRemaining, cost, collectionBankBefore, cost);
                 if (recipeTrip)
                 {
                     recipeFunding -= cost;
@@ -707,15 +707,13 @@ final class KspF2pProfitGe
             for (Map.Entry<Integer, Long> entry : recipeExpectedStock.entrySet())
             {
                 long actual = (long) bankCount(entry.getKey()) + Rs2Inventory.itemQuantity(entry.getKey());
-                if (actual < entry.getValue())
+                if (actual != entry.getValue())
                 {
                     status = "Recipe purchase stock unconfirmed; manual review";
                     hold = true;
                     return true;
                 }
             }
-            purchaseAccounting.confirmRecipeStock();
-            history.verifyRestock();
             guard.clear();
             LOG.info("KSP F2P GE recipe restock verified | recipe={} units={}", restockRecipe, restockUnits);
             recipeTrip = false;
@@ -1059,7 +1057,7 @@ final class KspF2pProfitGe
                     nextActionAt = now + INTERACT_DELAY_MS;
                     return true;
                 }
-                withdrawal = new BankTransfer(trade.itemId, carried, quantity, now);
+                withdrawal = new BankTransfer(trade.itemId, carried, quantity, now, Rs2Bank.getBankLiveEpoch());
                 Rs2Bank.withdrawX(trade.itemId, quantity);
                 status = "Withdrawing noted " + trade.name + " for GE sale";
                 nextActionAt = now + INTERACT_DELAY_MS;
@@ -1105,7 +1103,7 @@ final class KspF2pProfitGe
                     hold = true;
                     return true;
                 }
-                withdrawal = new BankTransfer(COINS, heldCoins, request, now);
+                withdrawal = new BankTransfer(COINS, heldCoins, request, now, Rs2Bank.getBankLiveEpoch());
                 Rs2Bank.withdrawX(COINS, request);
                 status = "Withdrawing GE purchase coins";
                 nextActionAt = now + INTERACT_DELAY_MS;

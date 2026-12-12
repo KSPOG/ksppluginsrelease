@@ -36,7 +36,18 @@ public final class GeCollectionJournalTest
             check(limits.remaining(440, start + 1000) == 6);
             check(limits.remaining(440, start + GeInputLimits.WINDOW) == 9);
             check(limits.remaining(440, start + GeInputLimits.WINDOW + 500) == 10);
+            // Restart after a partial first ingredient, before the next order.
+            UUID partial = UUID.randomUUID();
+            replay.append(partial, start, Side.BUY, 436, 4, 3, 120, 0, 120);
+            GeCollectionJournal resumed = new GeCollectionJournal(root, 42);
+            resumed.append(partial, start, Side.BUY, 436, 4, 3, 120, 0, 120);
+            check(resumed.purchases() == 1720 && resumed.basis.inventoryCost() == 120);
+            check(resumed.partials() == 3);
             String rows = Files.readString(file);
+            reject(() -> resumed.append(UUID.randomUUID(), start, Side.BUY, 436, 1, Integer.MAX_VALUE, 30));
+            reject(() -> resumed.append(UUID.randomUUID(), start, Side.BUY, 436, 1, 0, Long.MAX_VALUE));
+            reject(() -> resumed.append(UUID.randomUUID(), start, Side.BUY, 436, 1, 0, 30, -2, 30));
+            check(Files.readString(file).equals(rows));
             check(rows.contains(",BUY,440,2,5,800,"));
             Files.writeString(file, rows + rows);
             reject(() -> new GeCollectionJournal(root, 42));

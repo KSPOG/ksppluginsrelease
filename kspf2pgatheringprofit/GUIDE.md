@@ -1,8 +1,8 @@
-# KSP F2P Gathering Profit 0.0.44
+# KSP F2P Gathering Profit 0.0.45
 
 ## First run
 
-Load the dev source through KSP Source Loader 2.3.3 on Microbot 2.6.74. Verify that the overlay shows 0.0.44. Start on an F2P world near a bank. For a first production test, select a single skill and a [recipe](RECIPES.md) for which you own the tools and ingredients. Turn off GE automation if you want to test without trades. Watch the bank and inventory counts after the first batch.
+Load the dev source through KSP Source Loader 2.3.3 on Microbot 2.6.74. Verify that the overlay shows 0.0.45. Start on an F2P world near a bank. For a first production test, select a single skill and a [recipe](RECIPES.md) for which you own the tools and ingredients. Turn off GE automation if you want to test without trades. Watch the bank and inventory counts after the first batch.
 
 ## Configuration and objectives
 
@@ -45,10 +45,12 @@ See the [dev changelog](CHANGELOG.md) for release notes.
 
 Choose Crafting and explicitly select TAN_LEATHER or TAN_HARD_LEATHER. Start at Al Kharid bank with cowhides and spendable coins. With 27 hides, expect 27 GP spent for leather or 81 GP for hard leather. Confirm the Trade and Tan All actions, the 27 matching outputs and the next bank deposit. A fee mismatch pauses the controller. Check whether coins or inventory changed independently before restarting.
 
-## Recovery checks for 0.0.44
+## Recovery checks for 0.0.45
 
-After a bank request the plugin waits up to 12 seconds for the expected inventory count. A partial change keeps the request pending. Overshoots, reversed changes or timeouts pause the action. If paused, inspect the bank, inventory and any GE order before restarting. A tanning batch needs matching changes to hides, leather and GP. A late or uncertain collection does not trigger a second click.
+After a bank request the plugin waits up to 12 seconds for the expected inventory count and a newer live bank update. A partial change keeps the request pending. Overshoots, reversed changes or timeouts pause the action. If paused, inspect the bank, inventory and any GE order before restarting. A tanning batch needs matching changes to hides, leather and GP. A late or uncertain collection does not trigger a second click.
 
 For live verification, test a full inventory of hides without coins, a partly funded batch and a delayed Tan All result. Test an interrupted partial sale with an unrelated offer in another slot. Check that the other offer stays untouched and that the original unsold quantity returns before repricing.
 
 The [OSRS Wiki burn table](https://oldschool.runescape.wiki/w/Cooking/Burn_level) confirms normal no-burn thresholds of 58 for salmon and 45 for redberry pie. Lower-level estimates are still restricted to fixed recipes with owned inputs and early cooking enabled.
+
+For an early cooking test, compare the sample count with completed batches at the same level. After 20 attempts check the estimate against (successes + 1) / (attempts + 2). For a multi-input restock with saved history, stop after the first verified buy and check its cost and remaining limit after restarting. Resolve any pending GE slot before continuing.

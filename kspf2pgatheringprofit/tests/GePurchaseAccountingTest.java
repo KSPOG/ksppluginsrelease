@@ -22,25 +22,22 @@ public final class GePurchaseAccountingTest
         GePurchaseAccounting ledger = new GePurchaseAccounting();
         ledger.stage(450);
         check(ledger.confirmed() == 0);
-        check(ledger.acknowledgeCollection(false) == 450);
-        check(ledger.acknowledgeCollection(false) == 0);
+        check(ledger.acknowledgeCollection() == 450);
+        check(ledger.acknowledgeCollection() == 0);
         check(ledger.confirmed() == 450);
 
         ledger.stage(250);
-        check(ledger.acknowledgeCollection(true) == 250);
+        check(!GePurchaseAccounting.purchasedStock(5, 10, 14));
+        check(!GePurchaseAccounting.purchasedStock(5, 10, 16));
+        check(!GePurchaseAccounting.purchasedStock(-1, 10, 9));
+        check(GePurchaseAccounting.purchasedStock(5, 10, 15));
+        check(GePurchaseAccounting.purchasedStock(Integer.MAX_VALUE, 1, 2147483648L));
+        check(ledger.acknowledgeCollection() == 250 && ledger.confirmed() == 700);
         ledger.stage(140);
-        check(ledger.acknowledgeCollection(true) == 140);
-        check(ledger.confirmed() == 450);
-        ledger.confirmRecipeStock();
-        ledger.confirmRecipeStock();
-        check(ledger.confirmed() == 840);
-
-        ledger.stage(900);
-        ledger.acknowledgeCollection(true);
+        check(ledger.acknowledgeCollection() == 140 && ledger.confirmed() == 840);
         ledger.stage(600);
         ledger.clearUnconfirmed();
-        ledger.confirmRecipeStock();
-        check(ledger.confirmed() == 840);
+        check(ledger.acknowledgeCollection() == 0 && ledger.confirmed() == 840);
         ledger.reset();
         check(ledger.confirmed() == 0);
         System.out.println("GE purchase collection accounting tests passed.");
