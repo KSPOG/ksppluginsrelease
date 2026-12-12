@@ -40,6 +40,8 @@ public final class StandaloneFlipperScript extends Script {
     private final Client client;
     private final StandaloneFlipperConfig config;
     private volatile StandaloneFlipperMarket market;
+    private Trade refunded;
+    private int refundWorld;
     private final Map<Integer, Long> cooldown = new HashMap<>();
     // KspRuntimeDebugMonitor reads simple operational fields by name.
     private volatile String status = "Starting",
@@ -162,6 +164,7 @@ public final class StandaloneFlipperScript extends Script {
         account = null;
         active = null;
         blocked = false;
+        refunded = null;
         cooldown.clear();
         limits = new BuyLimits();
         growth = "";
@@ -431,6 +434,10 @@ public final class StandaloneFlipperScript extends Script {
                 active.reason);
         recoveryStatus = active.phase == Trade.Phase.REVIEW ? active.reason : active.phase.name();
         if (active.finished()) {
+            ownedSlots = 0;
+            scan = MarketScan.EMPTY;
+            nextTable = 0;
+            if (showing) history.clearOpportunities("Refreshing after settlement");
             LOG.info(
                     "Standalone Flipper | settled transaction={} status={} net={} tax={}"
                             + " outstanding={}",
@@ -676,7 +683,13 @@ public final class StandaloneFlipperScript extends Script {
         if (!stillOwned(t) || !ready() || !config.abortStale()) return;
         t.abortAt = now;
         persist();
-        if (!stillOwned(t) || !ready() || !config.abortStale()) return;
+        if (!stillOwned(t) || !ready() || !config.abortStale()) {
+            // Nothing was dispatched. Reconcile any fill instead of timing out an unsent abort.
+            t.abortAt = 0;
+            persist();
+            report("Abort skipped - rechecking offer");
+            return;
+        }
         NewMenuEntry entry =
                 new NewMenuEntry()
                         .option("Abort offer")
@@ -857,6 +870,7 @@ public final class StandaloneFlipperScript extends Script {
         try {
             marketState = market.status();
             if (!Microbot.isLoggedIn()) {
+                refunded = null;
                 orphan = null;
                 scan = MarketScan.EMPTY;
                 if (active != null && active.uncertainIntent())
@@ -890,6 +904,7 @@ public final class StandaloneFlipperScript extends Script {
             View v = snapshot();
             if (!running) return;
             if (v == null) {
+                refunded = null;
                 orphan = null;
                 report("Waiting for client data");
                 return;
@@ -920,8 +935,19 @@ public final class StandaloneFlipperScript extends Script {
             occupiedSlots = v.offers.size();
             freeSlots = v.capacity;
             for (int slot : v.offers.keySet()) if (slot < v.capacity) freeSlots--;
-            ownedSlots = 0;
+            if (refunded != null
+                    && (v.world != refundWorld
+                            || tickTime - refunded.updated >= 30000
+                            || !refunded.refundedBuy(v.coins, retryLimit()))) refunded = null;
+            Trade.Offer tracked = active == null ? null : v.offers.get(active.slot);
+            ownedSlots =
+                    active != null
+                                    && (SessionPolicy.same(active, tracked)
+                                            || active.sameCollection(tracked))
+                            ? 1
+                            : 0;
             if (Microbot.pauseAllScripts.get()) {
+                refunded = null;
                 orphan = null;
                 if (showing && scan.time != 0) history.clearOpportunities("Paused");
                 scan = MarketScan.EMPTY;
@@ -955,6 +981,7 @@ public final class StandaloneFlipperScript extends Script {
                 }
             }
             if (!config.execute()) {
+                refunded = null;
                 orphan = null;
                 sessionAction = "Scan only";
                 onlineSince = tickTime;
@@ -981,6 +1008,7 @@ public final class StandaloneFlipperScript extends Script {
                     report("Close bank for offer reconciliation");
                     return;
                 }
+                sessionAction = active.collecting() ? "Settlement" : "Reconciling";
                 reconcile(v, now);
             } else if (!fund(v, now) && invalid == null) {
                 sessionAction = "Scanning";
@@ -1013,9 +1041,13 @@ public final class StandaloneFlipperScript extends Script {
         return ready()
                 && after != null
                 && account.equals(after.name)
+                && before.world == after.world
                 && before.coins == after.coins
                 && after.capacity == before.capacity
                 && after.spaces == before.spaces
+                && (trade.phase != Trade.Phase.SELL_INTENT
+                        || Rs2GrandExchange.getAvailableSlot()
+                                == GrandExchangeSlots.values()[trade.slot])
                 && !after.offers.containsKey(trade.slot)
                 && !after.occupied.contains(trade.item)
                 && after.inventory.getOrDefault(trade.item, 0) == held;
@@ -1052,6 +1084,10 @@ public final class StandaloneFlipperScript extends Script {
                         pick.prices.buy,
                         pick.prices.sell,
                         slot.ordinal());
+        if (refunded != null && refunded.item == q.id) {
+            active.buyReprices = refunded.buyReprices + 1;
+            active.priorBuyId = refunded.id;
+        }
         active.openingCapital = capital();
         active.submissionCoins = v.coins;
         persist();
@@ -1059,14 +1095,22 @@ public final class StandaloneFlipperScript extends Script {
         if (SessionPolicy.invalid(config) != null
                 || !matches(pick, choose(System.currentTimeMillis()))
                 || !unchanged(v, active, 0)
-                || !current(pick)) {
+                || !current(pick)
+                || (active.buyReprices > 0 && active.buyReprices > retryLimit())) {
             // This branch precedes processOffer. No order has been submitted.
+            refunded = null;
             active.discardUnsentBuy();
             persist();
             report("Quote or client changed - rescanning");
             return;
         }
-        report("Buying " + q.name);
+        refunded = null;
+        report(
+                (active.buyReprices > 0 ? "Rebidding " : "Buying ")
+                        + q.name
+                        + " at "
+                        + active.buy
+                        + " GP");
         boolean sent =
                 Rs2GrandExchange.processOffer(
                         GrandExchangeRequest.builder()
@@ -1265,7 +1309,8 @@ public final class StandaloneFlipperScript extends Script {
                 return;
             }
             if (offer != null) {
-                if (now - t.updated > 15000) review("Collection unconfirmed");
+                if (!t.sameCollection(offer)) review("Slot changed during collection");
+                else if (now - t.updated > 15000) review("Collection unconfirmed");
                 else report("Waiting for collection");
                 return;
             }
@@ -1277,6 +1322,11 @@ public final class StandaloneFlipperScript extends Script {
             }
             active = candidate;
             persist();
+            if (candidate.refundedBuy(v.coins, retryLimit())) {
+                refunded = candidate;
+                refundWorld = v.world;
+                recoveryStatus = "Full refund verified - comparing new bids";
+            }
             report(recoveryStatus);
             return;
         }
@@ -1375,6 +1425,11 @@ public final class StandaloneFlipperScript extends Script {
             return;
         }
         if (!open() || !ready()) return;
+        GrandExchangeSlots collectionSlot = Rs2GrandExchange.getSlotFromIndex(t.slot);
+        if (collectionSlot == null || collectionSlot.ordinal() != t.slot) {
+            review("Invalid GE collection slot");
+            return;
+        }
         t.beginCollection(v.coins);
         persist();
         View latest = snapshot();
@@ -1386,18 +1441,17 @@ public final class StandaloneFlipperScript extends Script {
                 || latest.inventory.containsKey(t.item)
                 || latest.offers.values().stream()
                         .anyMatch(o -> o.item == t.item && o.slot != t.slot)
-                || check.item != offer.item
-                || check.filled != offer.filled
-                || check.quantity != offer.quantity
-                || check.value != offer.value
-                || check.price != offer.price
-                || !check.state.equals(offer.state)) {
+                || latest.world != v.world
+                || latest.spaces < 2
+                || !t.sameCollection(check)) {
             review("Collection evidence changed");
             return;
         }
         report("Collecting " + t.name);
-        boolean sent = Rs2GrandExchange.collectOffer(GrandExchangeSlots.values()[t.slot], false);
-        LOG.info("Standalone Flipper | collect slot={} dispatched={}", t.slot, sent);
+        // false collects to inventory. The return value only indicates screen closure.
+        boolean sent = Rs2GrandExchange.collectOffer(collectionSlot, false);
+        if (!sent) report("Collection unconfirmed - checking slot and inventory");
+        LOG.info("Standalone Flipper | collect slot={} screenClosed={}", t.slot, sent);
         nextAction = System.currentTimeMillis() + 2500;
     }
 
@@ -1444,7 +1498,6 @@ public final class StandaloneFlipperScript extends Script {
                     || !StandaloneFlipperStrategy.eligible(
                             q.members, members, q.deviation, config.volatility())
                     || excluded.contains(q.id)
-                    || cooldown.containsKey(q.id)
                     || q.analysis.liquidity < Math.max(1, config.minVolume())) {
                 filtered++;
                 continue;
@@ -1468,6 +1521,13 @@ public final class StandaloneFlipperScript extends Script {
                 continue;
             }
             MarketAnalysis.Prices prices = q.analysis.prices(q.low, q.high, strategy);
+            boolean rebid = refunded != null && refunded.item == q.id;
+            if (rebid
+                    ? !refunded.canRebid(q, prices.buy, availableCoins, retryLimit(), now)
+                    : cooldown.containsKey(q.id)) {
+                filtered++;
+                continue;
+            }
             long margin = StandaloneFlipperStrategy.margin(prices.buy, prices.sell);
             if (margin < Math.max(1, config.minMargin())) {
                 marginRejected++;
@@ -1481,6 +1541,7 @@ public final class StandaloneFlipperScript extends Script {
                             remaining,
                             Math.max(1, config.maxQuantity()),
                             q.analysis.liquidity);
+            if (rebid) qty = Math.min(qty, refunded.requested);
             long profit = margin * qty;
             if (qty <= 0
                     || profit < config.minTotal()

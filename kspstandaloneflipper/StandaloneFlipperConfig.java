@@ -249,10 +249,10 @@ public interface StandaloneFlipperConfig extends Config {
 
     @ConfigItem(
             keyName = "repriceStale",
-            name = "Reprice stale sales",
+            name = "Reprice stale offers",
             description =
-                    "After automatic cancellation, sell only verified returned stock at a fresh"
-                            + " price.",
+                    "Rebid fully refunded zero-fill buys or resell verified stock after automatic"
+                        + " cancellation.",
             position = 23,
             section = sessionSection)
     default boolean repriceStale() {
@@ -261,8 +261,8 @@ public interface StandaloneFlipperConfig extends Config {
 
     @ConfigItem(
             keyName = "maxReprices",
-            name = "Maximum sale reprices",
-            description = "Maximum replacement offers per transaction (0 to 10).",
+            name = "Maximum reprices per side",
+            description = "Maximum replacement offers per side (0 to 10).",
             position = 24,
             section = sessionSection)
     default int maxReprices() {

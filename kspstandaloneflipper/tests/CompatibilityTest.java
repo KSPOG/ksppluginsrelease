@@ -49,6 +49,10 @@ public final class CompatibilityTest {
                         .getReturnType()
                 == boolean.class;
         assert GrandExchangeSlots.values().length >= 8;
+        for (int i = 0; i < 8; i++)
+            assert Rs2GrandExchange.getSlotFromIndex(i) == GrandExchangeSlots.values()[i];
+        assert Rs2GrandExchange.getSlotFromIndex(-1) == null;
+        assert Rs2GrandExchange.getSlotFromIndex(GrandExchangeSlots.values().length) == null;
         assert Rs2GrandExchange.class
                         .getMethod(
                                 "processOffer",

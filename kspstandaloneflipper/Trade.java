@@ -46,8 +46,52 @@ final class Trade {
     int item, requested, buy, sell, slot, purchased, sold;
     boolean partial;
     long submissionCoins;
+    int buyReprices;
+    String priorBuyId;
     boolean orphanRecovered;
     long sessionStarted, elapsedSeconds;
+
+    boolean refundedBuy(long inventoryGP, int limit) {
+        return phase == Phase.CANCELLED
+                && "CANCELLED_BUY".equals(terminal)
+                && dispatched
+                && abortSent
+                && abortAt > 0
+                && purchased == 0
+                && cost == 0
+                && sold == 0
+                && proceeds == 0
+                && saleValue == 0
+                && submissionCoins > 0
+                && inventoryGP == submissionCoins
+                && inventoryGP - coinsBefore == (long) buy * requested
+                && buyReprices < limit;
+    }
+
+    boolean canRebid(StandaloneFlipperMarket.Quote quote, int bid, long gp, int limit, long now) {
+        return refundedBuy(gp, limit)
+                && quote.id == item
+                && bid > buy
+                && now >= updated
+                && now - updated < 30000
+                && quote.lowTime > created / 1000
+                && (quote.analysis.trend == MarketAnalysis.Trend.FLAT
+                        || quote.analysis.trend == MarketAnalysis.Trend.RISING);
+    }
+
+    boolean sameCollection(Offer o) {
+        if (!collecting()
+                || o == null
+                || o.item != item
+                || o.slot != slot
+                || terminal.isEmpty()
+                || !terminal.equals(o.state)) return false;
+        boolean b = phase == Phase.COLLECT_BUY;
+        return o.price == (b ? buy : sell)
+                && o.quantity == (b ? requested : purchased - soldBefore)
+                && o.filled == (b ? purchased : sold - soldBefore)
+                && o.value == (b ? cost : saleValue - valueBefore);
+    }
 
     boolean resumable(long now) {
         return !finished()
@@ -305,6 +349,8 @@ final class Trade {
                 || t.soldBefore > t.sold
                 || t.valueBefore < 0
                 || t.valueBefore > t.saleValue
+                || t.buyReprices < 0
+                || t.buyReprices > 10
                 || t.reprices < 0
                 || t.reprices > 10
                 || t.cost < 0

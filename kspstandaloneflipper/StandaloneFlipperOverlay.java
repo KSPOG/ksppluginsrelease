@@ -40,10 +40,8 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
                         seconds / 60 % 60,
                         seconds % 60),
                 Color.WHITE);
-        line(
-                "Mode",
-                script.executionEnabled() ? "Automatic" : "Scan only",
-                script.executionEnabled() ? ACCENT : Color.ORANGE);
+        boolean automatic = script.executionEnabled();
+        line("Mode", automatic ? "Automatic" : "Scan only", automatic ? ACCENT : Color.ORANGE);
         title("ACTIVITY", Color.LIGHT_GRAY);
         line("Session", script.sessionLine(), Color.LIGHT_GRAY);
         line(
@@ -59,7 +57,10 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
                 Color.WHITE);
         title("CAPITAL & RECOVERY", Color.LIGHT_GRAY);
         wrapped(script.recoveryStatus(), Color.WHITE);
-        line("Available GP", gp(script.capital()), Color.WHITE);
+        line(
+                "Budget after reserve",
+                script.availableCoins() < 0 ? "-" : gp(script.capital()),
+                Color.WHITE);
         line(
                 "Bank coins",
                 script.bankCoins < 0 ? "Unavailable" : gp(script.bankCoins),
@@ -77,9 +78,15 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
                             + "s",
                     Color.WHITE);
             line(
-                    "Requested / bought / sold",
+                    "Qty / bought / sold",
                     trade.requested + " / " + trade.purchased + " / " + trade.sold,
                     Color.WHITE);
+            line("Buy / sell limit", number(trade.buy) + " / " + number(trade.sell), Color.WHITE);
+            if (trade.buyReprices > 0 || trade.reprices > 0)
+                line(
+                        "Buy / sell reprices",
+                        trade.buyReprices + " / " + trade.reprices,
+                        Color.LIGHT_GRAY);
             line(
                     "Cost / received GP",
                     number(trade.cost) + " / " + number(trade.proceeds),
@@ -121,9 +128,10 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
                 age > 180 ? Color.ORANGE : Color.WHITE);
         MarketScan snapshot = script.scan;
         MarketScan.Entry best = snapshot.best();
-        if (snapshot.time > 0)
+        boolean current = script.current(best);
+        if (snapshot.time > 0 && (best == null || current))
             line("Scanned / eligible", snapshot.scanned + " / " + snapshot.eligible, Color.WHITE);
-        if (trade == null && script.current(best)) {
+        if (trade == null && current) {
             title("TOP OPPORTUNITY", ACCENT);
             wrapped(best.quote.name + " • " + best.quote.analysis.trend, Color.WHITE);
             line(
@@ -138,7 +146,8 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
                     "Est. net / GP per hour",
                     number(best.profit) + " / " + number(Math.round(best.hourly)),
                     ACCENT);
-        } else if (trade == null && best == null) wrapped(snapshot.filters, Color.LIGHT_GRAY);
+        } else if (trade == null)
+            wrapped(best == null ? snapshot.filters : "Refreshing opportunities", Color.LIGHT_GRAY);
         return super.render(graphics);
     }
 

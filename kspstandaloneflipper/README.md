@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 2.1.3
+# KSP Standalone GE Flipper 2.1.4
 
 Start near a GE clerk with inventory coins and two empty inventory spaces. Scan mode is the default.
 Enable **Execute offers** for one managed order at a time. Avoid changing offers, coins or stock while
@@ -25,7 +25,10 @@ negative, and 100% after at least three completed trades with positive net and a
 of wins, provided the last trade was not a loss. Two consecutive losses exclude that
 item from new buys for one hour after its latest loss. Existing offers still reconcile.
 The performance multiplier for estimated GP/hour is 1 + 0.25 × (wins − losses) / (flips + 2).
-It changes ranking only.
+The scanner also compares the estimate to realized net GP divided by total elapsed
+trade hours for that item. Each timed completion contributes at least one minute,
+including time offline. The adjustment is capped at ±20% and weighted by n/(n+4)
+for n timed completions. Neither adjustment changes recorded profit.
 
 Open history and select **Item performance** for sortable account totals by item,
 including units sold, wins, losses, net GP, ROI on total cost, allocation and exclusion
@@ -76,10 +79,17 @@ Use a single account and start close to a banker and GE clerk. Timing settings a
 * **Cancel stale offers** requests one abort after 15 minutes without progress by default.
   The plugin checks slot, item, side, quantity, price, fill, value and available widget action.
   A missing action leaves the order untouched. An unconfirmed abort moves to review after 15 seconds.
-  A zero-fill cancelled buy gets a cooldown equal to the stale interval.
-* **Reprice stale sales** also requires **Cancel stale offers**. Only automatically aborted
-  sales with verified GP and returned stock qualify. The default allows two replacements
-  per trade (range 0–10). Each uses the lower of the fresh high and the prior price minus
+  A zero-fill cancelled buy gets a cooldown equal to the stale interval. The exception
+  below allows a brief comparison after a verified automatic cancellation.
+* **Reprice stale offers** requires **Cancel stale offers**. The existing switch now
+  covers both buys and sales. It defaults off. The maximum defaults to two per side (0–10).
+  For 30 seconds after an automatic zero-fill cancellation and exact refund, the scanner
+  can consider a higher strategy bid with a newer low observation on a flat or rising market.
+  It cannot increase quantity and must win the normal ranking with all risk filters applied.
+  Each buy has a new journal ID linked to the previous attempt. Restart, pause, logout,
+  world change or a changed GP balance drops the retry opportunity. Partial buys go to sale.
+  Only automatically aborted sales with verified GP and returned stock qualify for resale.
+  Each uses the lower of the fresh high and the prior price minus
   one GP, raised if needed to respect **Maximum loss per trade (GP)**. The default is zero.
   The limit uses confirmed proceeds plus projected remaining proceeds after estimated tax,
   less actual purchase cost. If no lower price fits, the trade stops for review.
@@ -223,6 +233,12 @@ java -ea -cp "$out:$cp" net.runelite.client.plugins.microbot.kspstandaloneflippe
 ```
 
 ## Changelog and Discord release notes
+
+**KSP Standalone GE Flipper 2.1.4 • dev**
+- Compare fresh replacement bids after confirmed refunds and limit retries per side.
+- Check collection slot identity and settle from observed inventory and GP changes.
+- Include realized GP/hour in opportunity ranking and show active prices and retries.
+- Keep the 27 existing configuration keys and legacy recovery workflow.
 
 **KSP Standalone GE Flipper 2.1.3 • dev**
 - Confirm legacy zero-fill refunds in Transactions and verify GP, GE and bank before resuming.
