@@ -3,7 +3,6 @@ package net.runelite.client.plugins.microbot.kspstandaloneflipper;
 import net.runelite.client.ui.ClientUI;
 
 import java.awt.Frame;
-import java.util.Locale;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -47,9 +46,7 @@ final class SmartLogoutTitle {
 
     static String status(String reason, long deadline, long now) {
         if (reason == null) return "Logging back in...";
-        long remaining = Math.max(0, deadline - now);
-        long seconds = remaining / 1000 + (remaining % 1000 == 0 ? 0 : 1);
-        return reason + String.format(Locale.ROOT, " | %02d:%02d", seconds / 60, seconds % 60);
+        return reason + " | " + SessionPolicy.countdown(deadline, now);
     }
 
     void update(SessionPolicy.Rest rest, SlotBook positions) {
