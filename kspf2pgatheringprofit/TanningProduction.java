@@ -28,9 +28,20 @@ final class TanningProduction
         return (int) Math.min(Math.min(hides, 27), spendable / fee);
     }
 
+    static int plannedUnits(int availableUnits, int held, int coins, int emptySlots, long budget, int fee)
+    {
+        int capacity = Math.max(0, held + emptySlots - (coins == 0 ? 1 : 0));
+        return units(Math.min(availableUnits, capacity), budget, fee);
+    }
+
+    static boolean complete(int expected, int consumed, int gained, int spent, int fee)
+    {
+        return expected == consumed && confirmed(consumed, gained, spent, fee);
+    }
+
     static boolean confirmed(int consumed, int gained, int spent, int fee)
     {
-        return consumed > 0 && consumed <= 27 && consumed == gained && spent == consumed * fee;
+        return (fee == 1 || fee == 3) && consumed > 0 && consumed <= 27 && consumed == gained && spent == consumed * fee;
     }
 
     static int child(int output)

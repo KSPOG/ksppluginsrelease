@@ -7,6 +7,12 @@ final class GePurchaseAccounting
     private long pendingCollection;
     private long pendingRecipeStock;
 
+    static boolean returnedStock(int before, int sold, int remaining, long present)
+    {
+        return sold >= 0 && remaining > 0 && before >= (long) sold + remaining
+                && present == (long) before - sold;
+    }
+
     static boolean plausibleReceipt(long gross, long received)
     {
         return gross > 0 && received >= gross - gross / 50 && received <= gross;
