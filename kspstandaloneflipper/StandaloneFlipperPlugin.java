@@ -1,0 +1,18 @@
+package net.runelite.client.plugins.microbot.kspstandaloneflipper;
+import com.google.inject.Inject;
+import com.google.inject.Provides;
+import net.runelite.client.config.ConfigManager;
+import net.runelite.client.plugins.Plugin;
+import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.plugins.microbot.PluginConstants;
+import net.runelite.client.ui.overlay.OverlayManager;
+@PluginDescriptor(name=PluginConstants.KSP+"Standalone GE Flipper",description="Independent Wiki market scanner and single-offer flipper",tags={"ge","flipping","ksp"},authors={"KSP"},version="1.0.0",minClientVersion="2.6.16",enabledByDefault=PluginConstants.DEFAULT_ENABLED,isExternal=PluginConstants.IS_EXTERNAL)
+public final class StandaloneFlipperPlugin extends Plugin {
+    @Inject private StandaloneFlipperScript script;
+    @Inject private StandaloneFlipperOverlay overlay;
+    @Inject private OverlayManager overlays;
+    @Provides StandaloneFlipperConfig provideConfig(ConfigManager manager){return manager.getConfig(StandaloneFlipperConfig.class);}
+    @Override protected void startUp(){overlays.add(overlay);script.run();}
+    @Override protected void shutDown(){script.shutdown();overlays.remove(overlay);}
+    public void prepareHotUnload(){shutDown();}
+}
