@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 2.3.0
+# KSP Standalone GE Flipper 2.3.1
 
 Start near a GE clerk with inventory coins and two empty inventory spaces. Scan mode is the default.
 Enable **Execute offers** to use available GE slots (three F2P or eight members). Avoid changing offers, coins or stock while
@@ -151,6 +151,12 @@ Use a single account and start close to a banker and GE clerk. Timing settings a
   return attempt through Microbot on the original profile and world. Profile changes, pause,
   shutdown or disabling execution while offline cancel the return. Restarting while offline
   requires manual login. Handle authentication prompts manually.
+  During a confirmed Smart Logout the window title shows the pending offer sides and
+  remaining time, for example `KSP Flipper | Waiting for buy and sell offers | 04:32`.
+  Each worker tick reads the current return deadline. The title switches to
+  `Logging back in...` during the return attempt. Login, pause, cancellation and
+  shutdown restore the previous title if the Flipper still owns it. A competing
+  title change takes precedence for the rest of that wait.
 
 ## Dashboard and recovery
 
@@ -257,9 +263,9 @@ done
 ```
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 19 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 20 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 2.3.0 is a development build
+profile return and hot unload require in-client validation. Version 2.3.1 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -267,7 +273,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 2.3.0 |
+| Area | Existing flipper | Standalone 2.3.1 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 27 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |
@@ -290,6 +296,11 @@ java -ea -cp "$out:$cp" net.runelite.client.plugins.microbot.kspstandaloneflippe
 ```
 
 ## Changelog and Discord release notes
+
+**KSP Standalone GE Flipper 2.3.1 • dev**
+
+- Show Smart Logout reason, remaining time and return status in the client title.
+- Keep the existing session deadlines, 32 settings and journal format.
 
 **KSP Standalone GE Flipper 2.3.0 • dev**
 

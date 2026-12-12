@@ -25,6 +25,7 @@ public final class CompatibilityTest {
                     Trade.class,
                     SlotBook.class,
                     AdaptivePolicy.class,
+                    SmartLogoutTitle.class,
                     RebidLedger.class,
                     ReceiptRecovery.class,
                     History.class,
