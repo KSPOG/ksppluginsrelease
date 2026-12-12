@@ -160,6 +160,12 @@ public class KspF2pGatheringProfitOverlay extends OverlayPanel
 
         if (config.showSkills())
         {
+            SkillGoals.Progress goals = script.goals();
+            if (goals != null && goals.configured > 0)
+            {
+                line("Skill goals met", goals.complete + " / " + goals.configured);
+                if (!goals.finished()) line("All goals XP left", String.format("%,d", goals.remainingXp));
+            }
             List<KspF2pGatheringProfitScript.SkillProgress> skillLevels = script.getSkillProgress();
             if (!skillLevels.isEmpty())
             {

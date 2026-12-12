@@ -21,3 +21,7 @@ Production and site histories now distinguish recent speed from total units divi
 ## 0.0.40 • Production and finance dashboards
 
 Show details compares baseline, recent and historical rates with sample counts and scoring weight. Tracked costs distinguish produced from purchased or mixed holdings. Allocation totals are cached until stock changes.
+
+## 0.0.41 • Multi-skill target progress
+
+AUTO distinguishes unset, completed and temporarily unavailable skill goals. The skill panel totals remaining XP across all six supported targets. Pending deposits and GE work retain priority.
