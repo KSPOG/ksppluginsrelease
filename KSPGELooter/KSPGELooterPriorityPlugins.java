@@ -127,8 +127,10 @@ final class KSPGELooterPriorityPlugins
         // terminating the Script scheduler: shutdown would lose run state.
         try
         {
-            Method method = script.getClass().getMethod("pause");
-            method.invoke(script);
+            Method pause = script.getClass().getMethod("pause");
+            // Only lease an explicitly paired pause/resume contract.
+            script.getClass().getMethod("resume");
+            pause.invoke(script);
             return true;
         }
         catch (NoSuchMethodException unavailable)
