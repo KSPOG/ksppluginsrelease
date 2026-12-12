@@ -120,7 +120,7 @@ final class MarketQuoteCache
             now = finished;
         }
 
-        return observation.quote != null && now - observation.observedAt <= MAX_AGE_MS
+        return observation.quote != null && now >= observation.observedAt && now - observation.observedAt <= MAX_AGE_MS
                 ? observation.quote : UNAVAILABLE;
     }
 }

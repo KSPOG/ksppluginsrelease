@@ -5,3 +5,7 @@ Verified with Source Loader 2.3.3 and Microbot 2.6.74. The in-game checklist in 
 ## 0.0.36 • Production and training objectives
 
 89 recipes and shared training objectives. Inventory production now handles quantity prompts immediately and limits retries after failed interactions. Early cooking remains restricted to 13 verified curves.
+
+## 0.0.37 • Market risk screening
+
+Optional history screening now accounts for ingredient volatility as well as output volatility. Timed-out lookups no longer stall the queue. Future-dated cached quotes are rejected.
