@@ -151,10 +151,14 @@ public class KSPGELooterScript extends KspBreakAwareScript
 
                 // A different plugin may clear Microbot's shared gate during its startUp().
                 // Restore it while this looter owns the priority takeover.
-                if (ownsPriorityPause && !Microbot.pauseAllScripts.get())
+                if (ownsPriorityPause)
                 {
-                    Microbot.pauseAllScripts.compareAndSet(false, true);
-                    log.warn("GE Looter Priority Mode: restored shared pause cleared by another plugin");
+                    if (!Microbot.pauseAllScripts.get())
+                    {
+                        Microbot.pauseAllScripts.compareAndSet(false, true);
+                        log.warn("GE Looter Priority Mode: restored shared pause cleared by another plugin");
+                    }
+                    if (priorityPlugins != null) priorityPlugins.acquire();
                 }
                 if (!config.priorityMode() && priorityTakeoverActive)
                 {
