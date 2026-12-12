@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 2.0.7
+# KSP Standalone GE Flipper 2.1.0
 
 Start near a GE clerk with inventory coins and two empty inventory spaces. Scan mode is the default.
 Enable **Execute offers** for one managed order at a time. Avoid changing offers, coins or stock while
@@ -84,10 +84,30 @@ Use a single account and start close to a banker and GE clerk. Timing settings a
   The limit applies at submission and cannot guarantee the realized result.
 * **Smart logout** waits five minutes online by default. It closes the GE and checks the
   pending order again before logging out. A changed fill restarts the timer. Stale handling
-  takes priority. The default offline wait is five minutes. A confirmed logout permits one
+  takes priority. The offline maximum defaults to five minutes. At 5% participation, estimated
+  fill time in seconds is 72,000 × remaining units / side volume per hour. The plugin caps
+  rest at that estimate and 15 seconds before the stale check. It stays online for waits
+  under a minute, missing or old quotes, low liquidity and crash signals. Market checks
+  can shorten a rest while offline. A confirmed logout permits one
   return attempt through Microbot on the original profile and world. Profile changes, pause,
   shutdown or disabling execution while offline cancel the return. Restarting while offline
   requires manual login. Handle authentication prompts manually.
+
+## Dashboard and recovery
+
+Enable **Open dashboard and history** using the existing showHistory key.
+Performance compares session, rolling 24-hour, rolling seven-day and lifetime settlements.
+Opportunities shows up to 25 eligible entries in estimated GP/hour order with lower item ID
+breaking ties. Column sorting is local to the table and cannot change order selection.
+The snapshot time is UTC. The table refreshes at most once per five seconds during ordinary
+scanning and can refresh after transitions. Hover over the snapshot label for rejection
+counts and the top candidate’s historical margins. The table is read-only and can retain
+an earlier timestamp while paused. An existing order always takes priority.
+
+An unfinished trade records the session start and elapsed seconds at transaction changes.
+After login, a valid checkpoint restores the session window and saved runtime. Time after
+the last saved change and before restart is excluded. Older trades without this checkpoint
+still reconcile with a fresh session clock. No login profile or login request is persisted.
 
 ## Recovery and accounting
 
@@ -106,7 +126,7 @@ the account file and .bak before any repair. A backup can be restored by copying
 while stopped after checking it against current offers. Never discard an unresolved order to resume.
 Old observations cannot establish a full cost basis and stay in the journal outside the results table.
 
-Toggle **Open history and CSV export** to open the sortable table. Type a filter and press Enter.
+Use the **Transactions** tab for sortable history. Type a filter and press Enter.
 Export writes visible rows to a new file. Time windows are rolling 24 hours and 7 days.
 The sale field is the API value. Received GP is the inventory increase during collection.
 Tax is blank if the field and received amount coincide. No second estimated fee is deducted.
@@ -127,23 +147,46 @@ done
 ```
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The ten assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The eleven assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 2.0.7 is a development build
+profile return and hot unload require in-client validation. Version 2.1.0 is a development build
 on dev pending that validation. No stable binary has been published.
 
-### Parity with geflipper
+### Compatibility and parity audit
 
-| Area | Standalone behavior |
-|---|---|
-| Recommendations | Independent Wiki scanner and ranking. External service, overlay reading and account integration excluded. |
-| Offers | One verified slot, individual collection and optional stale abort. Optional replacement of verified returned stock. |
-| Banking | Optional capped GP withdrawal, noted stock normalization and inventory guards. No bulk deposit or unrelated liquidation. |
-| Statistics | Persistent account ledger, period results, CSV and per-trade review. Ambiguous settlements excluded. |
-| Session | Optional same-profile return after an unchanged offer. Manual login after interrupted sessions. |
-| Diagnostics | Overlay, transition logs, settlement evidence, bank receipts and market errors. |
+The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
+including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
+
+| Area | Existing flipper | Standalone 2.1.0 |
+|---|---|---|
+| Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 27 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
+| Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |
+| Offer lifecycle | Resolves highlighted widgets | Single verified slot, individual collection, recovery, cancellation and bounded replacements. Unrelated offers are excluded. |
+| Travel and bank | Auto-walk, inventory preparation and withdrawals | Start near GE. No auto-walk, bulk deposit or liquidation of prior stock. Live bank balance and optional capped coin funding are supported. |
+| Profit and history | Session FIFO gross on observed activity including manual offers | Actual verified GP receipts on fully settled managed trades, account journal, period comparisons, item statistics and CSV. Manual offers are excluded. |
+| Overlay and diagnostics | Optional session overlay, action and prompt logs | Compact capital, trade and market sections. No standalone master overlay toggle. Transition logs and optional KSP Debug operational fields. |
+| Waiting and login | Watches pending offers, timed return and title reminder | Market-aware wait for the owned slot, countdown in overlay, same-profile and world return. No title rewrite or automatic login after restart. |
+
+The scanner publishes immutable ranked snapshots. Swing updates run on the event thread and
+queued updates expire when the window closes. Client inventory and offers are read together
+on the client thread. KSP Debug reads status, transactionState and marketState through
+[the existing monitor](../kspsupport/KspRuntimeDebugMonitor.java). It needs no production
+import. To run the optional integration probe after the commands above, compile the sibling
+support sources and run the probe against the same classpath.
+
+```sh
+javac --release 11 -proc:none -cp "$out:$cp" -d "$out" ../kspsupport/*.java
+java -ea -cp "$out:$cp" net.runelite.client.plugins.microbot.kspstandaloneflipper.DebugProbe
+```
 
 ## Changelog and Discord release notes
+
+**KSP Standalone GE Flipper 2.0.8–2.1.0 • dev**
+- Smart logout can shorten a break for market conditions, expected fills and stale checks.
+- Resume session totals and saved runtime when recovering an unfinished order after login.
+- Open the dashboard for period results, the top 25 opportunities, item results and transaction CSV.
+- Updated the overlay and KSP Debug fields. All 27 configuration keys carry over.
+- Live client verification remains pending.
 
 **KSP Standalone GE Flipper 2.0.6–2.0.7**
 - Track remaining buy limits across restarts and size orders from settled item results.

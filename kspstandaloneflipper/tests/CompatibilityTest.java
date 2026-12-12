@@ -27,6 +27,7 @@ public final class CompatibilityTest {
                     Ranking.class,
                     BuyLimits.class,
                     MarketAnalysis.class,
+                    MarketScan.class,
                     SessionPolicy.class
                 }) {
             type.getDeclaredMethods();
@@ -46,6 +47,41 @@ public final class CompatibilityTest {
                         .getMethod("collectOffer", GrandExchangeSlots.class, boolean.class)
                         .getReturnType()
                 == boolean.class;
+        assert GrandExchangeSlots.values().length >= 8;
+        assert Rs2GrandExchange.class
+                        .getMethod(
+                                "processOffer",
+                                net.runelite.client.plugins.microbot.util.grandexchange
+                                        .GrandExchangeRequest.class)
+                        .getReturnType()
+                == boolean.class;
+        assert net.runelite.client.plugins.microbot.util.security.LoginManager.class
+                        .getMethod(
+                                "login", net.runelite.client.config.ConfigProfile.class, int.class)
+                        .getReturnType()
+                == boolean.class;
+        assert net.runelite.client.plugins.microbot.util.bank.Rs2Bank.class
+                        .getMethod("verifyBankMirrorAfterOpen", boolean.class, int.class)
+                        .getReturnType()
+                == boolean.class;
+        assert net.runelite.api.Client.class.getMethod("getGrandExchangeOffers").getReturnType()
+                == GrandExchangeOffer[].class;
+        assert net.runelite.api.gameval.ItemID.class.getField("COINS").getInt(null) == 995;
+        for (String state :
+                new String[] {
+                    "BUYING",
+                    "SELLING",
+                    "BOUGHT",
+                    "SOLD",
+                    "CANCELLED_BUY",
+                    "CANCELLED_SELL",
+                    "EMPTY"
+                }) net.runelite.api.GrandExchangeOfferState.valueOf(state);
+        for (String field : new String[] {"status", "marketState", "transactionState"}) {
+            java.lang.reflect.Field f = StandaloneFlipperScript.class.getDeclaredField(field);
+            assert f.getType() == String.class
+                    && java.lang.reflect.Modifier.isVolatile(f.getModifiers());
+        }
         Set<String> keys =
                 Arrays.stream(StandaloneFlipperConfig.class.getDeclaredMethods())
                         .map(m -> m.getAnnotation(ConfigItem.class).keyName())

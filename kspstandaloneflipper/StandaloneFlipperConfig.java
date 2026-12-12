@@ -148,8 +148,8 @@ public interface StandaloneFlipperConfig extends Config {
 
     @ConfigItem(
             keyName = "showHistory",
-            name = "Open history and CSV export",
-            description = "Open history and CSV export",
+            name = "Open dashboard and history",
+            description = "Show performance, opportunities, transactions and CSV export",
             position = 14,
             section = statisticsSection)
     default boolean showHistory() {
@@ -239,8 +239,8 @@ public interface StandaloneFlipperConfig extends Config {
 
     @ConfigItem(
             keyName = "restMinutes",
-            name = "Offline minutes",
-            description = "Wait before returning to the original world.",
+            name = "Maximum offline minutes",
+            description = "Market activity and stale checks can shorten the wait.",
             position = 22,
             section = sessionSection)
     default int restMinutes() {
@@ -292,7 +292,7 @@ public interface StandaloneFlipperConfig extends Config {
             name = "Pricing strategy",
             description =
                     "Conservative preserves spread. Balanced and aggressive compete for faster"
-                        + " fills.",
+                            + " fills.",
             position = 26,
             section = marketSection)
     default Pricing pricingStrategy() {
@@ -304,7 +304,7 @@ public interface StandaloneFlipperConfig extends Config {
             name = "Block price drops (%)",
             description =
                     "Skip new buys if either price side falls by this percentage between hourly,"
-                        + " five-minute or latest prices.",
+                            + " five-minute or latest prices.",
             position = 27,
             section = marketSection)
     @Range(min = 1, max = 100)

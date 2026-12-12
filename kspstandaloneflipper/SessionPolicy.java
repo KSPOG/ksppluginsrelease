@@ -104,6 +104,32 @@ final class SessionPolicy {
                 && o.value == (buy ? t.cost : t.saleValue - t.valueBefore);
     }
 
+    /** Return before the stale check. Avoid logging out for a likely imminent fill. */
+    static long restMillis(
+            Trade t,
+            StandaloneFlipperMarket.Quote q,
+            long now,
+            int ageSeconds,
+            int minVolume,
+            int crashPercent,
+            int staleMinutes,
+            int restMinutes) {
+        if (q == null
+                || q.id != t.item
+                || t.abortAt != 0
+                || !t.terminal.isEmpty()
+                || (t.phase != Trade.Phase.BUYING && t.phase != Trade.Phase.SELLING)
+                || !StandaloneFlipperStrategy.fresh(q.lowTime, now / 1000, ageSeconds)
+                || !StandaloneFlipperStrategy.fresh(q.highTime, now / 1000, ageSeconds)
+                || q.analysis.blocked(crashPercent)
+                || q.analysis.liquidity < Math.max(1, minVolume)) return 0;
+        int left = t.buying() ? t.requested - t.purchased : t.outstanding();
+        long fill = q.analysis.fillMillis(t.buying(), left);
+        long untilStale = minutes(staleMinutes) - (now - t.updated) - 15000;
+        long duration = Math.min(minutes(restMinutes), Math.min(fill, untilStale));
+        return duration >= 60000 ? duration : 0;
+    }
+
     static final class Rest {
         enum Phase {
             ONLINE,
@@ -117,7 +143,14 @@ final class SessionPolicy {
         Object profile;
         int world;
 
+        private long returnBy;
+
         void start(Object profile, int world, long now) {
+            start(profile, world, now, Long.MAX_VALUE);
+        }
+
+        void start(Object profile, int world, long now, long returnBy) {
+            this.returnBy = returnBy;
             if (profile == null || world <= 0 || phase != Phase.ONLINE)
                 throw new IllegalStateException();
             this.profile = profile;
@@ -131,7 +164,7 @@ final class SessionPolicy {
                 clear();
                 return;
             }
-            deadline = now + minutes(duration);
+            deadline = Math.min(returnBy, now + minutes(duration));
             phase = Phase.OFFLINE;
         }
 
