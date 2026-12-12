@@ -11,13 +11,15 @@ final class ResearchSignal {
     final double quality, duration, sizing, pricing;
 
     final int validatedOffset;
+    final ResearchSignal original;
 
     private ResearchSignal(long samples, double quality, double duration, double sizing, double pricing) {
-        this(samples, quality, duration, sizing, pricing, 100);
+        this(samples, quality, duration, sizing, pricing, 100, null);
     }
 
     private ResearchSignal(long samples, double quality, double duration, double sizing, double pricing,
-            int validatedOffset) {
+            int validatedOffset, ResearchSignal original) {
+        this.original = original;
         this.validatedOffset = validatedOffset;
         this.samples = samples;
         this.quality = quality;
@@ -77,7 +79,7 @@ final class ResearchSignal {
         int target = StrategyEvaluation.offset(test.selected);
         // Keep the existing 0.75–1.25 envelope. Move at most ten percentage points.
         double shift = Math.max(-.10, Math.min(.10, .4 * (target / 100.0 - pricing)));
-        return new ResearchSignal(samples, quality, duration, sizing, pricing + shift, target);
+        return new ResearchSignal(samples, quality, duration, sizing, pricing + shift, target, this);
     }
 
     MarketAnalysis.Prices prices(StandaloneFlipperMarket.Quote q, MarketAnalysis.Prices base) {

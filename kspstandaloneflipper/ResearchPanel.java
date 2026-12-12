@@ -33,6 +33,23 @@ final class ResearchPanel extends JPanel {
     private final JButton export = new JButton("Export report");
     private SwingWorker<Research.Report, Void> worker;
     private boolean closed;
+    final JTextArea executionText = new JTextArea("Waiting for the account journal");
+    private ExecutionModel displayed;
+    private long nextExecution;
+    private String currentOffers;
+
+    void publishExecution(ExecutionModel model, long now, String offers) {
+        if (model == displayed && now < nextExecution && offers.equals(currentOffers)) return;
+        currentOffers = offers;
+        displayed = model;
+        nextExecution = now + 60000;
+        String snapshot = offers + model.report(now);
+        SwingUtilities.invokeLater(() -> {
+            if (closed || snapshot.equals(executionText.getText())) return;
+            executionText.setText(snapshot);
+            executionText.setCaretPosition(0);
+        });
+    }
 
     static int[] parse(String value, int gp) {
         int[] ids = java.util.Arrays.stream(value.split(",", -1)).map(String::trim)
@@ -77,6 +94,8 @@ final class ResearchPanel extends JPanel {
         discovery = new DiscoveryPanel(item);
         views.addTab("Automatic research", discovery);
         views.addTab("Strategy evaluation", strategies);
+        executionText.setEditable(false);
+        views.addTab("Execution", new JScrollPane(executionText));
         views.setSelectedComponent(discovery);
         add(views);
         for (JButton button : List.of(refresh, start, resume, stop, apply, caps)) button.addActionListener(e -> {

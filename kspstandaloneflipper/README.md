@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 4.2.0
+# KSP Standalone GE Flipper 4.3.0
 
 [Illustrated user guide](docs/KSP_Standalone_GE_Flipper_Guide.md) · Setup, settings, overlay and dashboard screenshots
 
@@ -507,6 +507,37 @@ Invalid active capital, quantity, pricing, loss and exclusion settings pause new
 funding. Correct the setting shown in the status. Pending transfers and owned offers
 continue to reconcile. The scanner rechecks eligibility after saving an intent.
 
+## Adaptive execution intelligence in 4.3.0
+
+Open **Research → Execution** to see account-specific first-offer forecasts.
+The plugin saves the forecast before dispatch and scores a full fill as 1 or a
+cancelled zero/partial fill as 0 only after direct collection reconciles. A sale
+requires a verified entry and fresh market data. Unresolved receipts, review
+recoveries, replacement offers, bank sales, paper trades and legacy records
+without a forecast supply no new labels. A previously verified buy remains valid
+if its later sale needs review.
+
+- The account journal stores optional forecast and receipt metadata. Restart
+  rebuilds each group from the latest transaction snapshots. Each group uses
+  up to 32 observations from 30 days for one item, side, market regime, pricing
+  profile, manual/automatic market mode and effective strategy target.
+- Five-minute-only, missing-flow, unknown-trend or stale quotes are ineligible.
+  Weak history, a drop of at least 3% or confidence below 50 means stressed.
+  Otherwise the existing trend determines rising, falling or stable conditions.
+- Estimated probability is (full fills + 2) / (receipts + 4). Brier score averages
+  squared errors using each original probability. It measures forecast accuracy
+  under observed cancellation behavior. No claim of guaranteed fills is implied.
+- At eight receipts, automatic timing can move the stale check one minute later
+  at 75% or higher, or one minute earlier at 35% or lower. Stable, untouched
+  offers only. Existing limits, manual timing, progress protection, better
+  alternatives, defensive settings and cancellation permissions still apply.
+- Rollback suppresses a validated strategy adjustment on future entries if a
+  matching stable buy or sell group has at least eight receipts and its estimate
+  is at most 35% or trails a baseline with eight receipts by 15 percentage points.
+  Eight or more eligible completed positions with negative combined net and a
+  majority of losses also trigger rollback. Evidence ages out on the same window.
+  No open order changes price because of rollback. No research action submits an order.
+
 ## Autonomous strategy evaluation in 4.2.0
 
 **Research → Strategy evaluation** compares up to 256 fresh items by slower-side
@@ -614,7 +645,7 @@ Members-first sorting and F2P fallback stay in effect.
 ## Automatic public research
 
 Start the plugin and open **Research → Automatic research** to see progress.
-[Read the illustrated walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-420).
+[Read the illustrated walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-430).
 
 - **Discovery** runs on the existing public market worker in scan and execution modes,
   even with the dashboard closed. A successful hourly-backed feed refresh supplies up
@@ -682,9 +713,9 @@ Closed history remains available for reporting and export.
 - The report worker caches chart ranges and up to 1,538 extrema-preserving indices per
   line. Tab repaints reuse those indices. Settlement totals retain full precision.
 
-## Research and portfolio controls (M6–M10, v4.2.0)
+## Research and portfolio controls (M6–M10, v4.3.0)
 
-See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-420).
+See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-430).
 The 32 existing config keys are unchanged. The optional profile field in a trade is absent
 in older journals. Analysis runs on demand outside the game thread.
 
@@ -754,9 +785,9 @@ to build on relevant pushes to dev. Manual dispatch also requires the dev ref.
 Pull requests never receive dependency URLs through this workflow.
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 69 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 74 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 4.2.0 is a development build
+profile return and hot unload require in-client validation. Version 4.3.0 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -764,7 +795,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 4.2.0 |
+| Area | Existing flipper | Standalone 4.3.0 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 32 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |

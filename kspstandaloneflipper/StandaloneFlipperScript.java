@@ -215,6 +215,7 @@ public final class StandaloneFlipperScript extends Script {
         limits = new BuyLimits();
         growth = "";
         ranking = new Ranking(Collections.emptyList());
+        execution = new ExecutionModel(Collections.emptyList(), 0);
         comparisons.clear();
         nextComparison = 0;
         rest.clear();
@@ -342,7 +343,10 @@ public final class StandaloneFlipperScript extends Script {
 
     private int threshold(AdaptivePolicy p, Trade t, long now) {
         OfferTiming.Comparison c = comparison(t, now);
-        return p.stale(t, market.quote(t.item), now, c != null && c.better());
+        boolean better = c != null && c.better();
+        var quote = market.quote(t.item);
+        int minutes = p.stale(t, quote, now, better);
+        return execution.timing(t, quote, now, p, minutes, better);
     }
 
     private void compareOpportunity(View v, long now) {
@@ -480,6 +484,7 @@ public final class StandaloneFlipperScript extends Script {
                 .orElse(null);
     }
 
+    private ExecutionModel execution = new ExecutionModel(Collections.emptyList(), 0);
     private boolean resultsChanged;
     private volatile String journalStatus = "Waiting for account";
 
@@ -554,6 +559,7 @@ public final class StandaloneFlipperScript extends Script {
         confirmedFunding = restored.confirmedFunding;
         returningOffer = restored.offers;
         trades = restored.trades;
+        execution = new ExecutionModel(trades.values(), System.currentTimeMillis());
         lateReceipt = restored.receipts;
         book = new SlotBook(trades.values(), automaticReview.isolated);
         boolean restoredGP = refunds.restore(last, book, view.world, view.coins);
@@ -620,6 +626,7 @@ public final class StandaloneFlipperScript extends Script {
                 && (previous != null && (previous.phase == Trade.Phase.COLLECT_BUY
                         || previous.receiptPhase == Trade.Phase.COLLECT_BUY)))
             active.buySettledAt = active.updated;
+        ExecutionModel.confirm(previous, active);
         active.sessionStarted = sessionStart;
         active.elapsedSeconds = runtimeSeconds();
         Properties next = active.snapshot();
@@ -635,6 +642,8 @@ public final class StandaloneFlipperScript extends Script {
         last = next;
         Trade committed = Trade.read(next);
         limits.record(trades.put(active.id, committed), committed, committed.updated);
+        if (previous != null && previous.collecting() && !committed.collecting())
+            execution = new ExecutionModel(trades.values(), committed.updated);
         LOG.info(
                 "Standalone Flipper | transaction={} state={} bought={} sold={} cost={} received={}"
                         + " reason={}",
@@ -1338,6 +1347,7 @@ public final class StandaloneFlipperScript extends Script {
         if (showing && panel != null && !history.dismissed()) {
             panel.discovery.publish(market.automated.snapshot, ranking, market.status());
             panel.strategies.publish(market.tape.strategies);
+            panel.publishExecution(execution, now, ExecutionModel.active(book.open));
         }
         ResearchPanel.Request request = showing && !history.dismissed() && panel != null
                 ? panel.pending.getAndSet(null) : null;
@@ -1470,6 +1480,7 @@ public final class StandaloneFlipperScript extends Script {
                 lifetime = session = new History.Stats(Collections.emptyList(), 0);
                 growth = "";
                 ranking = new Ranking(Collections.emptyList());
+                execution = new ExecutionModel(Collections.emptyList(), 0);
                 availableCoins = -1;
                 bankCoins = -1;
                 scan = MarketScan.EMPTY;
@@ -1935,6 +1946,18 @@ public final class StandaloneFlipperScript extends Script {
         active.entryProfile = config.automatic() ? String.valueOf(config.riskProfile()) : "Manual";
         active.estimatedNet = pick.profit;
         active.estimatedMinutes = pick.minutes();
+        if (refunded == null) {
+            AdaptivePolicy policy = policy(before);
+            var profile = policy.rules(q).pricing;
+            ResearchSignal signal = pick.signal;
+            var base = q.analysis.prices(q.low, q.high, profile);
+            var prior = signal.original == null ? pick.prices : signal.original.prices(q, base);
+            active.buyForecast = execution.predict(q, true, profile, !policy.marketAuto,
+                    prior.buy == active.buy ? 100 : signal.validatedOffset,
+                    active.requested, active.buy, active.created);
+            if (active.buyForecast != null)
+                active.buyForecast.saleTarget = prior.sell == active.sell ? 100 : signal.validatedOffset;
+        }
         persist();
         // Re-run the same eligibility rules after the durable write, including live config changes.
         if (SessionPolicy.effectiveInvalid(config) != null
@@ -2360,7 +2383,13 @@ public final class StandaloneFlipperScript extends Script {
             Trade checkpoint = trades.get(t.id);
             t.beginSale(slot.ordinal(), price);
             t.legStarted = now;
-            if (t.firstSaleAt == 0) t.firstSaleAt = now;
+            if (t.firstSaleAt == 0) {
+                t.firstSaleAt = now;
+                var entry = t.buyForecast;
+                if (entry != null && entry.valid() && entry.verified > 0 && !t.recovered)
+                    t.sellForecast = execution.predict(market.quote(t.item), false, entry.profile,
+                            entry.manual, entry.saleTarget, t.outstanding(), price, now);
+            }
             persist();
             if (!unchanged(v, t, t.outstanding(), prior)
                     || !t.permits(price, config.maxLossGp())
@@ -2576,6 +2605,8 @@ public final class StandaloneFlipperScript extends Script {
             boolean rebid = refunded != null;
             // Keep repricing and exits independent of simulated strategy results.
             ResearchSignal signal = rebid ? normal : normal.adapt(strategies, q, now, p, r.pricing);
+            if (signal != normal && execution.rollback(q, r.pricing, signal.validatedOffset, now))
+                signal = normal;
             MarketAnalysis.Prices prices = signal == normal ? prior : signal.prices(q, base);
             if (rebid
                     ? refunded.buyReprices >= retryLimit()

@@ -50,6 +50,7 @@ final class Trade {
     boolean recovered, membersItem, membershipKnown;
     long buySettledAt, firstSaleAt;
     long submissionCoins;
+    ExecutionModel.Forecast buyForecast, sellForecast;
     long estimatedNet, estimatedMinutes, legStarted;
     int buyReprices;
     String priorBuyId, entryProfile;
