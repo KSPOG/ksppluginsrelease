@@ -25,6 +25,14 @@ public final class GeOfferGuardTest
             blocked(() -> first.open(dir, -1));
             first.open(dir, 100);
             first.arm(0);
+            blocked(() -> first.arm(2));
+            first.close();
+            first.open(dir, 100);
+            assert first.interruptedSlot() == 0;
+            first.clear();
+            first.close();
+            first.open(dir, 100);
+            assert first.interruptedSlot() == -1; // restart between verified purchases
             first.arm(2);
             blocked(() -> first.open(dir, 101));
             blocked(() -> second.open(dir, 100));

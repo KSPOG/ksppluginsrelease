@@ -1,8 +1,8 @@
-# KSP F2P Gathering Profit 0.0.46
+# KSP F2P Gathering Profit 0.0.47
 
 ## First run
 
-Load the dev source through KSP Source Loader 2.3.3 on Microbot 2.6.74. Verify that the overlay shows 0.0.46. Start on an F2P world near a bank. For a first production test, select a single skill and a [recipe](RECIPES.md) for which you own the tools and ingredients. Turn off GE automation if you want to test without trades. Watch the bank and inventory counts after the first batch.
+Load the dev source through KSP Source Loader 2.3.3 on Microbot 2.6.74. Verify that the overlay shows 0.0.47. Start on an F2P world near a bank. For a first production test, select a single skill and a [recipe](RECIPES.md) for which you own the tools and ingredients. Turn off GE automation if you want to test without trades. Watch the bank and inventory counts after the first batch.
 
 ## Configuration and objectives
 
@@ -45,7 +45,7 @@ See the [dev changelog](CHANGELOG.md) for release notes.
 
 Choose Crafting and explicitly select TAN_LEATHER or TAN_HARD_LEATHER. Start at Al Kharid bank with cowhides and spendable coins. With 27 hides, expect 27 GP spent for leather or 81 GP for hard leather. Confirm the Trade and Tan All actions, the 27 matching outputs and the next bank deposit. A fee mismatch pauses the controller. Check whether coins or inventory changed independently before restarting.
 
-## Recovery checks for 0.0.46
+## Recovery checks for 0.0.47
 
 After a bank request the plugin waits up to 12 seconds for the expected inventory count and the opposite quantity change in the corresponding bank stack on a newer update. A partial change keeps the request pending. Overshoots, reversed changes or timeouts pause the action. If paused, inspect the bank, inventory and any GE order before restarting. A tanning batch needs matching changes to hides, leather and GP. A late or uncertain collection does not trigger a second click.
 
@@ -58,3 +58,7 @@ For an early cooking test, compare the sample count with completed batches at th
 For a split update, check that the next withdrawal waits for the correct bank stack even if another stack changed first. A full GE sale must reduce total stock by the exact filled quantity before receipts are recorded. Reusing the interrupted slot or losing observations for over 2.5 seconds during the bank check requires a fresh five-second empty-slot check.
 
 Check a five-bar smithing recipe and an early salmon or redberry batch. The controller waits for final counts before banking. A persistent mismatch pauses production for review. During the same session, switching foods preserves each food’s samples separately at each level.
+
+Test a cancelled buy with no fills and a partially filled buy. Before repricing, the combined inventory and bank balance should equal the pre-order balance less the executed cost. Stop between verified purchases and check that the completed slot is clear on restart. The marker for an unresolved offer still requires manual review.
+
+For steel, verify one iron ore and two coal per attempt. A late coal update should delay banking. Production deposits one item type at a time so each bank change can be checked independently. The [ordinary range table](https://oldschool.runescape.wiki/w/Cooking/Burn_level) supplies all 16 no-burn boundaries. The projection caps earlier interpolated results at 255/256. This cap is a planning assumption.

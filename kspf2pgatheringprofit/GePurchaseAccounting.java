@@ -11,6 +11,15 @@ final class GePurchaseAccounting
         return before >= 0 && filled > 0 && present == (long) before + filled;
     }
 
+    // A cancelled offer can clear before its refund reaches the bank.
+    static boolean settledBuy(int before, int filled, long present, long openingCoins, long cost, long balance)
+    {
+        if (openingCoins < 0 || cost < 0 || cost > openingCoins || balance != openingCoins - cost)
+            return false;
+        if (filled == 0) return cost == 0 && before >= 0 && present == before;
+        return cost >= filled && purchasedStock(before, filled, present);
+    }
+
     static boolean returnedStock(int before, int sold, int remaining, long present)
     {
         return sold >= 0 && remaining >= 0 && (sold > 0 || remaining > 0) && before >= (long) sold + remaining

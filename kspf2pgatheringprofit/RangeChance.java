@@ -49,6 +49,8 @@ final class RangeChance
     private static double interpolate(int level, int low, int high)
     {
         int rolls = low + ((level - 1) * (high - low) + 49) / 98;
-        return Math.min(256, rolls) / 256.0;
+        // Interpolation rounds to 256 one level early for four foods.
+        // Only the explicit no-burn check above can promise 100% success.
+        return Math.min(255, rolls) / 256.0;
     }
 }

@@ -51,3 +51,7 @@ Early salmon and redberry pie projections use observed yields after 20 reconcile
 ## 0.0.46 • Stock reconciliation and batch completion
 
 GE recovery watches the interrupted slot throughout the bank refresh. Full and partial sales require matching stock and receipt changes. New attributed journal entries reject inconsistent stock and consideration. Transfers check the matching bank stack, including unnoted bank IDs for noted deposits. Approved batches retain control through production and reconcile split input changes and late outputs. Early salmon and redberry pie estimates retain separate session samples for each food and level.
+
+## 0.0.47 • GE refunds, batch inputs and cooking thresholds
+
+Each settled offer releases its recovery marker. Buys also require matching net coin spend, including a full refund for zero fills. Journal retries with conflicting checksums and new batches with insufficient opening stock are rejected. Production verifies secondary ingredients, baked food burns and individual deposit stacks. Range estimates no longer round up to guaranteed success a level early for bread, sardine, pike or meat pie.
