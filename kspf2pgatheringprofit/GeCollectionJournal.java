@@ -53,6 +53,12 @@ final class GeCollectionJournal
     }
 
     long sessionMargin() { return basis.matched() - openingMargin; }
+    private volatile long buys, sales, partials, receiptDifference;
+    long buys() { return buys; }
+    long sales() { return sales; }
+    long partials() { return partials; }
+    long receiptDifference() { return receiptDifference; }
+
     private volatile long purchases;
     private volatile long receipts;
 
@@ -109,7 +115,7 @@ final class GeCollectionJournal
                 int filled = Integer.parseInt(fields[4]);
                 long coins = Long.parseLong(fields[6]);
                 validate(time, item, filled, Integer.parseInt(fields[5]), coins);
-                add(side, coins);
+                add(side, coins, Integer.parseInt(fields[5]));
                 if (!legacy) applyTrade(time, side, item, filled, coins,
                         Integer.parseInt(fields[7]), Long.parseLong(fields[8]));
             }
@@ -137,8 +143,11 @@ final class GeCollectionJournal
             throw new IOException("Invalid collection data");
     }
 
-    private void add(Side side, long coins)
+    private void add(Side side, long coins, int remaining)
     {
+        if (remaining > 0) partials++;
+        if (side == Side.BUY) buys++;
+        else sales++;
         if (side == Side.BUY) purchases = Math.addExact(purchases, coins);
         else receipts = Math.addExact(receipts, coins);
     }
@@ -156,14 +165,19 @@ final class GeCollectionJournal
         validate(time, item, filled, remaining, coins);
         write(id, id + "," + time + "," + side + "," + item + "," + filled + "," + remaining
                 + "," + coins + "," + before + "," + consideration);
-        add(side, coins);
+        add(side, coins, remaining);
         applyTrade(time, side, item, filled, coins, before, consideration);
     }
 
     private void applyTrade(long time, Side side, int item, int filled, long coins, int before, long consideration)
     {
         if (side == Side.BUY) basis.buy(item, filled, coins, before);
-        else basis.sale(time, item, filled, coins, before, consideration);
+        else
+        {
+            if (consideration >= coins && consideration - coins <= consideration / 50)
+                receiptDifference = Math.addExact(receiptDifference, consideration - coins);
+            basis.sale(time, item, filled, coins, before, consideration);
+        }
     }
 
     synchronized void batch(UUID id, long time, ProcessingProfitMethod method, int... values) throws IOException

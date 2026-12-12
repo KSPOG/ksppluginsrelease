@@ -31,6 +31,8 @@ public final class CostBasisTest
             check(journal.sessionMargin() == 0 && journal.basis.matched() == 380);
             journal.append(UUID.randomUUID(), 86400001, SALE_RECEIPT, 2353, 2, 0, 500, 2, 510);
             check(journal.basis.day(1) == 380 && journal.sessionMargin() == -101);
+            check(journal.buys() == 3 && journal.sales() == 2 && journal.partials() == 1);
+            check(journal.receiptDifference() == 30);
             check(journal.basis.recipe(STEEL_BAR) == 279 && journal.basis.inventoryCost() == 0);
             journal.append(UUID.randomUUID(), 86400002, SALE_RECEIPT, 2353, 1, 0, 900, 1, 900);
             check(journal.basis.unknownSales() == 1 && journal.basis.matched() == 279);

@@ -34,6 +34,43 @@ final class GeHistory
         }
     }
 
+    private volatile SessionStats stats;
+    private volatile boolean statsFailed;
+    private long openingMargin;
+
+    SessionStats stats() { return stats; }
+    boolean statsFailed() { return statsFailed; }
+
+    void sample(boolean record, String activity, long elapsed, int projection)
+    {
+        if (!record || journal == null)
+        {
+            stats = null;
+            statsFailed = false;
+            return;
+        }
+        if (statsFailed) return;
+        try
+        {
+            if (stats == null)
+            {
+                stats = new SessionStats(RuneLite.RUNELITE_DIR.toPath().resolve("ksp-f2p-history"), account);
+                openingMargin = journal.basis.matched();
+            }
+            if (activity != null) stats.observe(activity, elapsed, projection);
+            if (!stats.due()) return;
+            long xp = Microbot.getClientThread().runOnClientThreadOptional(() ->
+                    Microbot.getClient().getAccountHash() == account
+                            ? Microbot.getClient().getOverallExperience() : -1L).orElse(-1L);
+            stats.checkpoint(System.currentTimeMillis(), xp, journal.basis.matched() - openingMargin);
+        }
+        catch (IOException | RuntimeException error)
+        {
+            statsFailed = true;
+            stats = null;
+        }
+    }
+
     private volatile boolean failed;
     private long account;
     private boolean enabled;
@@ -61,6 +98,8 @@ final class GeHistory
     void reset()
     {
         journal = null;
+        stats = null;
+        statsFailed = false;
         session = new PerformanceHistory();
         failed = enabled = false;
         account = 0;
@@ -96,6 +135,8 @@ final class GeHistory
     private void disable()
     {
         journal = null;
+        stats = null;
+        statsFailed = false;
         session = new PerformanceHistory();
         failed = true;
         pending.clear();
