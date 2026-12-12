@@ -25,12 +25,14 @@ public class KSPGELooterPlugin extends Plugin
 {
     private final KspBreakService breaks = new KspBreakService();
 
-    public static final String VERSION = "0.1.27";
+    public static final String VERSION = "0.1.28";
 
     @Inject private KSPGELooterConfig config;
     @Inject private KSPGELooterScript script;
     @Inject private KSPGELooterOverlay overlay;
     @Inject private OverlayManager overlayManager;
+    @Inject private net.runelite.client.plugins.PluginManager pluginManager;
+    private KSPGELooterPriorityPlugins priorityPlugins;
     private final KspMuleWorkerService muleService = new KspMuleWorkerService("GE Looter");
 
     @Provides
@@ -48,6 +50,8 @@ public class KSPGELooterPlugin extends Plugin
         breaks.start(config);
         muleService.start(config);
         overlayManager.add(overlay);
+        priorityPlugins = new KSPGELooterPriorityPlugins(pluginManager, this);
+        script.setPriorityPlugins(priorityPlugins);
         script.run(config);
     }
 
@@ -67,6 +71,7 @@ public class KSPGELooterPlugin extends Plugin
         {
             muleService.shutdown();
             script.shutdown();
+            if (priorityPlugins != null) priorityPlugins.release();
             overlayManager.remove(overlay);
         }
         finally

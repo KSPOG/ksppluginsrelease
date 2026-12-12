@@ -1,4 +1,15 @@
-# KSP GE Looter v0.1.26
+# KSP GE Looter v0.1.28
+
+## v0.1.28 — Priority Mode active-plugin handoff
+
+- When eligible loot is detected, Priority Mode retains the shared Microbot script pause throughout looting and inventory banking.
+- Tracks running plugin scripts and attempts their exposed cooperative `pause()` / `resume()` lifecycle methods, without disabling plugins or discarding their state.
+- Restores only script instances that the looter explicitly paused; pre-existing pauses are not released.
+- Reasserts the owned shared pause if an independently started plugin clears the global Microbot flag.
+- Keeps the short handoff grace period for in-flight bank and GE actions.
+- Releases Priority takeover once no eligible loot remains or Priority Mode is disabled, on logout, or during shutdown.
+- The per-script lifecycle methods are optional and vary by Microbot version. Plugins that do not expose them must cooperate with `Microbot.pauseAllScripts` in their automation loops; non-cooperating schedulers cannot be safely suspended without a new client-level API.
+- Live multi-plugin behavior still requires testing against the actual loaded client.
 
 ## v0.1.25 — Model-independent ground-item interaction
 
@@ -99,7 +110,7 @@ For a direct Microbot-Hub source integration, move the Java files into:
 
 - Minimum GE Value: `1000`
 - Return Delay (seconds): `0` (range `0–300`). The looter keeps scanning during the wait and starts a fresh countdown after eligible loot appears.
-- Priority Mode: `false`
+- Priority Mode: `true`
 - High Alch: `false`
 - Clicks Per Item: `5`
 - Click Delay: `70 ms` (range `1–250 ms` between repeated Take attempts)
