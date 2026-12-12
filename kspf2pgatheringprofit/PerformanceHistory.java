@@ -36,6 +36,12 @@ final class PerformanceHistory
         return rate == null ? 1 : rate.factor(baseline, now);
     }
 
+    synchronized ProductionPace.Summary summary(String key, long now)
+    {
+        ProductionPace rate = rates.get(key);
+        return rate == null ? null : new ProductionPace.Summary(rate, now);
+    }
+
     synchronized int observed(String key)
     {
         ProductionPace rate = rates.get(key);

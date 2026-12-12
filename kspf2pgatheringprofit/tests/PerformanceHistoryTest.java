@@ -26,6 +26,14 @@ public final class PerformanceHistoryTest
             check(stats.attempts(recipe) == 10 && stats.successes(recipe) == 4);
             check(stats.observed(recipe.name()) == 600);
             check(stats.factor(recipe.name(), 1000, 300000) == 0.8);
+            ProductionPace.Summary recent = stats.summary(recipe.name(), 300000);
+            check(recent.weight == 50 && recent.historical == 600 && recent.age == 0);
+            check(stats.summary(recipe.name(), 3900001).weight == 0);
+            stats.observe("TEST", 10, 60000, 100000);
+            stats.observe("TEST", 10, 120000, 220000);
+            check(stats.summary("TEST", 220000).historical == 400);
+            check(stats.summary("TEST", 220000).recent == 525);
+            check(stats.summary("missing", 220000) == null);
             check(stats.choose(method, near, 300000).equals(far));
             check(stats.choose(method, near, 3900001).equals(near));
             check(stats.factor(recipe.name(), 1000, 100000) == 1);
