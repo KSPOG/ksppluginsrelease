@@ -1,6 +1,6 @@
 # Production recipes
 
-Generated from ProcessingProfitMethod. Levels show the skill requirement and the minimum level used by selection. The plugin waits for its no-burn threshold on fish and baked foods. Rates are baseline estimates. Ingredients, tools and outputs use item IDs.
+Generated from ProcessingProfitMethod. Levels show the skill requirement and the minimum level used by selection. The plugin waits for its no-burn threshold on fish and baked foods by default. Early cooking uses level-dependent projections. Rates are baseline estimates. Ingredients, tools and outputs use item IDs.
 
 | Saved recipe | Skill | Level / selection | Station | Inputs | Tools | Output | XP per success | Attempts/h | Success |
 |---|---|---|---|---|---|---|---|---|---|
