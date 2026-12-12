@@ -58,23 +58,26 @@ public final class StandaloneFlipperScript extends Script {
     private long nextAction;
     private StandaloneFlipperJournal journal;
     private Properties lastObserved=new Properties();
+    private boolean journalBlocked;
+    private String transactionId;
     private volatile String recoveryStatus="Not loaded";
     private volatile long observedBuyCost, observedSaleValue;
     String recoveryStatus(){return recoveryStatus;}
     long observedBuyCost(){return observedBuyCost;}
     long observedSaleValue(){return observedSaleValue;}
 
-    private void observeTransaction(GrandExchangeOffer offer, int slot){
-        if(journal==null)return;
+    private boolean observeTransaction(GrandExchangeOffer offer, int slot){
+        if(journal==null)return false;
         Properties snapshot=new Properties();
+        snapshot.setProperty("transactionId",transactionId);
         snapshot.setProperty("itemId",Integer.toString(offer.getItemId()));
         snapshot.setProperty("slot",Integer.toString(slot));
         snapshot.setProperty("state",offer.getState().name());
         snapshot.setProperty("quantity",Integer.toString(offer.getTotalQuantity()));
         snapshot.setProperty("filled",Integer.toString(offer.getQuantitySold()));
-        snapshot.setProperty("price",Integer.toString(offer.getPrice()));
-        snapshot.setProperty("spent",Integer.toString(offer.getSpent()));
-        if(snapshot.equals(lastObserved))return;
+        snapshot.setProperty("price",Long.toString(offer.getPrice()));
+        snapshot.setProperty("spent",Long.toString(offer.getSpent()));
+        if(snapshot.equals(lastObserved))return true;
         try{
             journal.save(snapshot);
             lastObserved=snapshot;
@@ -83,17 +86,32 @@ public final class StandaloneFlipperScript extends Script {
         }catch(java.io.IOException ex){
             recoveryStatus="Journal write failed";
             LOG.warn("Standalone Flipper | journal write failed",ex);
+            journalBlocked=true;
+            return false;
         }
+        return true;
     }
 
+    private boolean recordIntent(String state,int price){
+        Properties intent=new Properties();
+        intent.setProperty("transactionId",transactionId);
+        intent.setProperty("state",state);
+        intent.setProperty("itemId",Integer.toString(itemId));
+        intent.setProperty("quantity",Integer.toString(quantity));
+        intent.setProperty("price",Integer.toString(price));
+        try{journal.save(intent);lastObserved=intent;return true;}
+        catch(java.io.IOException ex){journalBlocked=true;recoveryStatus="Journal write failed";LOG.warn("Standalone Flipper | intent persistence failed",ex);return false;}
+    }
     private void loadJournal(String name){
         if(journal!=null)return;
         journal=new StandaloneFlipperJournal(name);
         try{
             lastObserved=journal.load();
+            journalBlocked=!lastObserved.isEmpty()&&!"CLOSED_OBSERVED".equals(lastObserved.getProperty("state"));
             recoveryStatus=lastObserved.isEmpty()?"No previous record":"Previous offer recorded - review";
             LOG.info("Standalone Flipper | journal loaded state={} item={} slot={}",lastObserved.getProperty("state","none"),lastObserved.getProperty("itemId","-"),lastObserved.getProperty("slot","-"));
         }catch(java.io.IOException|IllegalArgumentException ex){
+            journalBlocked=true;
             recoveryStatus="Journal read failed";
             LOG.warn("Standalone Flipper | journal read failed",ex);
         }
@@ -141,6 +159,7 @@ public final class StandaloneFlipperScript extends Script {
         if(account!=null&&!account.equals(name)){report("Account changed - restart required");return;}
         account=name;
         loadJournal(name);
+        if(journalBlocked){report("Journal requires manual review - offers disabled");return;}
         long now=System.currentTimeMillis();
         if(now<nextAction)return;
         GrandExchangeOffer[] offers=Microbot.getClientThread().runOnClientThreadOptional(()->client.getGrandExchangeOffers().clone()).orElse(null);
@@ -175,7 +194,7 @@ public final class StandaloneFlipperScript extends Script {
                 report("Offer identity mismatch - manual review");return;
             }
             ownedSlot=matchSlot;ownedSlots=1;
-            observeTransaction(active,matchSlot);
+            if(!observeTransaction(active,matchSlot))return;
         }else{ownedSlots=0;ownedSlot=-1;}
         if(active!=null){
             GrandExchangeOfferState state=active.getState();
@@ -198,18 +217,24 @@ public final class StandaloneFlipperScript extends Script {
         if(itemId!=0){
             int held=Rs2Inventory.itemQuantity(itemId);
             if(held>0){
+                String previous=lastObserved.getProperty("state","");
+                if(!previous.equals("BOUGHT")&&!previous.equals("CANCELLED_BUY")){report("Inventory ownership uncertain - manual review");return;}
+                if(held!=Integer.parseInt(lastObserved.getProperty("filled","0"))){report("Inventory quantity mismatch - manual review");return;}
                 if(!buySubmitted){report("Unexpected inventory - manual review");return;}
                 if(sellSubmitted){report("Sell confirmation uncertain - manual review");return;}
                 if(!open())return;
                 report("Submitting sell "+itemName);
                 if(freeSlots==0){report("Waiting for a free GE slot");return;}
                 quantity=held;
+                if(!recordIntent("SELL_INTENT",sellPrice))return;
                 sellSubmitted=true;
                 boolean dispatched=Rs2GrandExchange.sellItem(itemName,held,sellPrice);
                 LOG.info("Standalone Flipper | sell dispatched={} item={} id={} quantity={} unitPrice={}",dispatched,itemName,itemId,held,sellPrice);
                 nextAction=now+5000;return;
             }
             if(sellSubmitted){
+                if(!"SOLD".equals(lastObserved.getProperty("state"))){report("Sale outcome uncertain - manual review");return;}
+                if(!recordIntent("CLOSED_OBSERVED",sellPrice))return;
                 cooldown.put(itemId,now+14400000L);
                 itemId=quantity=buyPrice=sellPrice=0;itemName=null;buySubmitted=sellSubmitted=false;
             }else if(buySubmitted){report("Buy confirmation or collection uncertain - manual review");return;}
@@ -223,6 +248,8 @@ public final class StandaloneFlipperScript extends Script {
         int qty=StandaloneFlipperStrategy.quantity(coins,Math.max(0,config.budget()),selected.low,selected.limit,Math.max(1,config.maxQuantity()),selected.volume);
         if(qty<=0){report("Insufficient inventory coins");return;}
         itemId=selected.id;itemName=selected.name;quantity=qty;buyPrice=selected.low;sellPrice=selected.high;
+        transactionId=UUID.randomUUID().toString();
+        if(!recordIntent("BUY_INTENT",buyPrice))return;
         buySubmitted=true;
         report("Submitting buy "+itemName);
         boolean dispatched=Rs2GrandExchange.buyItem(itemName,buyPrice,quantity);
