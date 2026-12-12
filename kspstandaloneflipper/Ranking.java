@@ -10,9 +10,16 @@ final class Ranking {
         String name;
         long count, wins, losses, cost, net, units, lastSettlement;
         int lossStreak;
+        double timedNet, timedHours;
+        long timedCount;
 
         void add(Trade t) {
             name = t.name;
+            if (t.created > 0 && t.updated > t.created) {
+                timedHours += Math.max(60000L, t.updated - t.created) / 3600000.0;
+                timedNet += t.net();
+                timedCount++;
+            }
             count++;
             cost += t.cost;
             net += t.net();
@@ -21,6 +28,14 @@ final class Ranking {
             if (t.net() < 0) losses++;
             lossStreak = t.net() < 0 ? lossStreak + 1 : 0;
             lastSettlement = t.updated;
+        }
+
+        double adjust(double estimate) {
+            if (timedCount == 0 || estimate <= 0 || !Double.isFinite(estimate)) return estimate;
+            double realized = timedNet / timedHours;
+            double bounded = Math.max(0, Math.min(estimate * 2, realized));
+            double trust = 0.2 * timedCount / (timedCount + 4.0);
+            return estimate + trust * (bounded - estimate);
         }
 
         double roi() {
@@ -125,9 +140,11 @@ final class Ranking {
 
     double hourly(StandaloneFlipperMarket.Quote q, long margin, int quantity) {
         Performance p = results.get(q.id);
-        return score(q, margin, quantity)
-                * (p == null ? 1.0 : p.weight())
-                / q.analysis.cycleHours(quantity);
+        double estimate =
+                score(q, margin, quantity)
+                        * (p == null ? 1.0 : p.weight())
+                        / q.analysis.cycleHours(quantity);
+        return p == null ? estimate : p.adjust(estimate);
     }
 
     private static String value(long n) {
@@ -135,12 +152,20 @@ final class Ranking {
     }
 
     String explain(StandaloneFlipperMarket.Quote q) {
+        Performance p = results.get(q.id);
         return "5m / 1h margin "
                 + value(q.fastMargin)
                 + " / "
                 + value(q.hourMargin)
                 + " GP | past net "
                 + value(historicalUnitNet(q.id))
-                + " GP/unit";
+                + " GP/unit"
+                + (p == null || p.timedCount == 0
+                        ? ""
+                        : " | realized "
+                                + Math.round(p.timedNet / p.timedHours)
+                                + " GP/h ("
+                                + p.timedCount
+                                + ")");
     }
 }
