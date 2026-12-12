@@ -52,6 +52,10 @@ final class Trade {
     long sessionStarted, elapsedSeconds;
 
     boolean refundedBuy(long inventoryGP, int limit) {
+        return refundedBuy(inventoryGP, limit, false);
+    }
+
+    boolean refundedBuy(long inventoryGP, int limit, boolean trackedDebit) {
         return phase == Phase.CANCELLED
                 && "CANCELLED_BUY".equals(terminal)
                 && dispatched
@@ -63,14 +67,17 @@ final class Trade {
                 && proceeds == 0
                 && saleValue == 0
                 && submissionCoins > 0
-                && inventoryGP == submissionCoins
+                && (trackedDebit || inventoryGP == submissionCoins)
                 && inventoryGP - coinsBefore == (long) buy * requested
                 && buyReprices < limit;
     }
 
     boolean canRebid(StandaloneFlipperMarket.Quote quote, int bid, long gp, int limit, long now) {
-        return refundedBuy(gp, limit)
-                && quote.id == item
+        return refundedBuy(gp, limit) && matchesRebid(quote, bid, now);
+    }
+
+    boolean matchesRebid(StandaloneFlipperMarket.Quote quote, int bid, long now) {
+        return quote.id == item
                 && bid > buy
                 && now >= updated
                 && now - updated < 30000
@@ -134,6 +141,20 @@ final class Trade {
             else target = mid + 1;
         }
         return target;
+    }
+
+    // Only the pre-dispatch branch can supply this checkpoint. Never infer it on restart.
+    Trade restoreUnsentSale(Trade held) {
+        if (phase != Phase.SELL_INTENT
+                || dispatched
+                || held.phase != Phase.HELD
+                || !id.equals(held.id)
+                || held.item != item
+                || held.outstanding() != outstanding()
+                || held.cost != cost
+                || held.proceeds != proceeds)
+            throw new IllegalStateException("Invalid unsent sale checkpoint");
+        return read(held.snapshot());
     }
 
     void beginSale(int nextSlot, int price) {
