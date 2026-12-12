@@ -198,8 +198,8 @@ public final class StandaloneFlipperScript extends Script {
         LOG.info("Standalone Flipper | worker identity={}", System.identityHashCode(this));
         LOG.info(
                 "Standalone Flipper v{} startup | automatic={} profile={} stored settings |"
-                    + " execute={} budget={} minMargin={} minVolume={} maxQuantity={}"
-                    + " allowMembers={} excludedIds={}",
+                        + " execute={} budget={} minMargin={} minVolume={} maxQuantity={}"
+                        + " allowMembers={} excludedIds={}",
                 StandaloneFlipperPlugin.VERSION,
                 config.automatic(),
                 config.riskProfile(),
@@ -490,6 +490,7 @@ public final class StandaloneFlipperScript extends Script {
         report("Review - " + why);
     }
 
+    private final SmartLogoutTitle logoutTitle = new SmartLogoutTitle();
     private final SessionPolicy.Rest rest = new SessionPolicy.Rest();
     private SessionPolicy.Withdrawal transfer;
     private boolean funded, closingBank;
@@ -880,6 +881,7 @@ public final class StandaloneFlipperScript extends Script {
             }
             rest.phase = SessionPolicy.Rest.Phase.RETURNING;
             rest.deadline = now + 60000;
+            refreshLogoutTitle();
             report("Returning to original world");
             ConfigProfile expected = LoginManager.getActiveProfile();
             if (!sessionAllowed()
@@ -899,6 +901,12 @@ public final class StandaloneFlipperScript extends Script {
         } else report("Waiting for login");
     }
 
+    // Serialize title requests with shutdown, including a tick unwinding after hot unload.
+    private synchronized void refreshLogoutTitle() {
+        if (running && !blocked) logoutTitle.update(rest, book);
+        else logoutTitle.clear();
+    }
+
     private void safeTick() {
         if (!running) return;
         try {
@@ -914,8 +922,10 @@ public final class StandaloneFlipperScript extends Script {
                     showing = false;
                 }
                 offline(System.currentTimeMillis());
+                refreshLogoutTitle();
                 return;
             }
+            logoutTitle.clear();
             long tickTime = System.currentTimeMillis();
             if (onlineSince == 0) onlineSince = tickTime;
             if (rest.phase == SessionPolicy.Rest.Phase.RETURNING
@@ -1046,6 +1056,7 @@ public final class StandaloneFlipperScript extends Script {
             if (now < nextAction || !super.run() || !running) return;
             drive(v, now, invalid == null);
         } catch (Exception ex) {
+            logoutTitle.clear();
             blocked = true;
             recoveryStatus = "Client or ledger failure";
             if (showing) history.feedback(recoveryStatus);
@@ -1778,6 +1789,7 @@ public final class StandaloneFlipperScript extends Script {
         if (!workers.stop()) return;
         currentTicket = 0;
         running = false;
+        logoutTitle.clear();
         history.close();
         super.shutdown();
         if (market != null) market.close();
