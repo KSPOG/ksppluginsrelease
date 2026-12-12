@@ -91,6 +91,8 @@ final class Trade {
                 ? "BOUGHT".equals(terminal) || "CANCELLED_BUY".equals(terminal)
                 : "SOLD".equals(terminal) || "CANCELLED_SELL".equals(terminal))) return false;
         return "Collection unconfirmed".equals(reason)
+                || "Slot changed during collection".equals(reason)
+                || "Ambiguous matching offers".equals(reason)
                 || (buy ? "Purchase inventory or refund mismatch" : "Sale inventory or GP mismatch")
                         .equals(reason);
     }

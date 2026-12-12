@@ -13,7 +13,9 @@ final class AutomaticReview {
     final Set<Integer> historyItems = new HashSet<>();
     private final Map<String, ReviewEvidence> samples = new HashMap<>();
     private int world;
-    private long started, sampled, retry;
+    private long started, sampled;
+    private final ReviewSchedule retries = new ReviewSchedule();
+    private final Map<String, Trade> checking = new HashMap<>();
     boolean opening;
 
     static boolean eligible(Trade t) {
@@ -36,7 +38,9 @@ final class AutomaticReview {
             reset();
             world = v.world;
         }
+        retries.retain(book);
         historyItems.addAll(v.historyItems);
+        historyItems.retainAll(book.items);
         isolated.keySet().removeIf(id -> book.open.stream().noneMatch(t -> id.equals(t.id)
                 && eligible(t) && !matching(t, v) && !v.inventory.containsKey(t.item)));
         return count != isolated.size();
@@ -50,12 +54,17 @@ final class AutomaticReview {
 
     void cancel() {
         finish(0);
-        retry = 0;
+        retries.clear();
     }
 
     boolean needed(SlotBook book, StandaloneFlipperScript.View v, long now) {
-        return now >= retry && book.open.stream().anyMatch(t -> eligible(t)
-                && !isolated.containsKey(t.id) && !matching(t, v) && t.slot < v.capacity);
+        checking.clear();
+        for (Trade t : book.open) {
+            if (eligible(t) && !isolated.containsKey(t.id) && !matching(t, v)
+                    && t.slot < v.capacity && retries.pending(t, v.world, now) == null)
+                checking.put(t.id, t);
+        }
+        return !checking.isEmpty();
     }
 
     boolean expired(long now) {
@@ -67,7 +76,9 @@ final class AutomaticReview {
         opening = false;
         samples.clear();
         sampled = started = 0;
-        retry = now + 60000;
+        if (now > 0) for (Trade t : checking.values())
+            retries.defer(t, world, now, "Purchase evidence pending");
+        checking.clear();
     }
 
     boolean sampling() {
@@ -87,7 +98,8 @@ final class AutomaticReview {
         if (sampled == 0 || now < sampled || now - sampled > 5000) {
             samples.clear();
             for (Trade t : book.open) {
-                if (!eligible(t) || matching(t, v) || t.slot >= v.capacity) continue;
+                if (!eligible(t) || matching(t, v) || t.slot >= v.capacity
+                        || retries.pending(t, v.world, now) != null) continue;
                 ReviewEvidence proof = journal.inspect(t, v, now, last, receipts);
                 if (proof != null && (proof.buySide || "BOUGHT".equals(t.terminal)))
                     samples.put(t.id, proof);

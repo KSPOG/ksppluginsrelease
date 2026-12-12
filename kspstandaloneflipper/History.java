@@ -476,6 +476,30 @@ final class History {
         }.execute();
     }
 
+    // Published journal records are immutable. Reformat only replacements and appends.
+    static final class TradeRows {
+        private java.util.List<Trade> shown = java.util.List.of();
+
+        void refresh(DefaultTableModel target, java.util.List<Trade> records) {
+            if (target.getRowCount() > records.size()) target.setRowCount(records.size());
+            for (int i = 0; i < records.size(); i++) {
+                Trade trade = records.get(i);
+                if (i >= target.getRowCount()) target.addRow(row(trade));
+                else if (i >= shown.size() || shown.get(i) != trade) {
+                    Object[] values = row(trade);
+                    for (int j = 0; j < values.length; j++)
+                        if (!java.util.Objects.equals(target.getValueAt(i, j), values[j]))
+                            target.setValueAt(values[j], i, j);
+                }
+            }
+            shown = records;
+        }
+    }
+
+    private TradeRows tradeRows = new TradeRows();
+    private final java.util.concurrent.atomic.AtomicReference<Runnable> pendingRows =
+            new java.util.concurrent.atomic.AtomicReference<>();
+
     void update(
             Collection<Trade> trades, Ranking ranking, SlotBook book, java.util.function.BooleanSupplier enabled) {
         if (dismissed || GraphicsEnvironment.isHeadless()) return;
@@ -491,29 +515,33 @@ final class History {
             return row;
         }).toArray(Object[][]::new);
         Object[][] performance = ranking.itemRows();
-        Object[][] rows = trades.stream().map(History::row).toArray(Object[][]::new);
-        post(epoch,
-                () -> {
-                    if (!enabled.getAsBoolean()) return;
-                    if (frame == null) create();
-                    legacyIds = legacy;
-                    refreshRows(model, rows);
-                    refreshRows(items, performance);
-                    refreshRows(managed, positions);
-                    committed.setText(
-                            positions.length
-                                    + " open transactions     Committed GP "
-                                    + ProfitDashboard.number(book.reserved, false)
-                                    + "     Reviews "
-                                    + book.open.stream()
-                                            .filter(t -> t.phase == Trade.Phase.REVIEW)
-                                            .count()
-                                    + "     Isolated " + book.isolated.size()
-                                    + "     Pending collections "
-                                    + book.open.stream()
-                                            .filter(t -> t.collecting() || t.awaitingReceipt())
-                                            .count());
-                });
+        var records = java.util.List.copyOf(trades);
+        Runnable render = () -> {
+            if (generation.get() != epoch || dismissed || !enabled.getAsBoolean()) return;
+            if (frame == null) create();
+            legacyIds = legacy;
+            tradeRows.refresh(model, records);
+            refreshRows(items, performance);
+            refreshRows(managed, positions);
+            committed.setText(
+                    positions.length
+                            + " open transactions     Committed GP "
+                            + ProfitDashboard.number(book.reserved, false)
+                            + "     Reviews "
+                            + book.open.stream()
+                                    .filter(t -> t.phase == Trade.Phase.REVIEW)
+                                    .count()
+                            + "     Isolated " + book.isolated.size()
+                            + "     Pending collections "
+                            + book.open.stream()
+                                    .filter(t -> t.collecting() || t.awaitingReceipt())
+                                    .count());
+        };
+        // At most one waiting journal snapshot, even when the EDT is busy.
+        if (pendingRows.getAndSet(render) == null) SwingUtilities.invokeLater(() -> {
+            Runnable latest = pendingRows.getAndSet(null);
+            if (latest != null) latest.run();
+        });
     }
 
     static int compareNumbers(Object a, Object b) {
@@ -927,6 +955,7 @@ final class History {
 
     private void invalidateWindow() {
         generation.incrementAndGet();
+        pendingRows.set(null);
         stockRequest.set(null);
         cached = null;
         synchronized (this) { requests.clear(); confirming = false; }
@@ -939,6 +968,7 @@ final class History {
         research = null;
         if (frame != null) frame.dispose();
         frame = null;
+        tradeRows = new TradeRows();
         model = items = opportunities = periods = managed = effective = null;
         committed = archiveStatus = scanLabel = null;
         legacyIds = java.util.Collections.emptySet();

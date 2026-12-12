@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 3.6.0
+# KSP Standalone GE Flipper 3.7.0
 
 [Illustrated user guide](docs/KSP_Standalone_GE_Flipper_Guide.md) · Setup, settings, overlay and dashboard screenshots
 
@@ -506,7 +506,22 @@ Invalid active capital, quantity, pricing, loss and exclusion settings pause new
 funding. Correct the setting shown in the status. Pending transfers and owned offers
 continue to reconcile. The scanner rechecks eligibility after saving an intent.
 
-## Persistent experiments and exposure controls in 3.6.0
+## Receipt recovery in 3.7.0
+
+A failed inspection defers only the checked transaction and revision on its current world
+for 60 seconds. A ready managed collection can interrupt a bank inspection. An unrelated
+offer in the old slot stays untouched. A matching item anywhere blocks delayed settlement.
+
+For simultaneous positive buy refunds the worker requires terminal purchase records,
+a common inventory GP baseline, exact per-item inventory and the full combined GP change
+in two samples 750 ms to 4 seconds apart. Each journal write advances the remaining
+baselines by just the confirmed order's refund. A restart can resume with the next order.
+Mixed sale credits, incomplete totals and ambiguous stock stay pending.
+
+The dashboard queues one latest transaction snapshot and reuses unchanged rows.
+Closed history remains available for reporting and export.
+
+## Persistent experiments and exposure controls in 3.7.0
 
 - Each account has one paper portfolio. All three profiles receive the same starting GP
   for comparison. Each splits it among the selected items in input order, assigning any
@@ -525,14 +540,14 @@ continue to reconcile. The scanner rechecks eligibility after saving an intent.
   Both caps default to off. Existing settings, loss limits and members preference still apply.
 - Research counts verified zero-fill cancellations and reconciled positive buys. It reports
   historical any-fill and full-fill rates after five bids. The Wilson interval is descriptive.
-  First-fill median and nearest-rank p90 require three valid timestamps. Execution delay,
+  First-fill median and nearest-rank p90 use the latest 128 valid observations and require three. Execution delay,
   market changes and unresolved bids can bias this sample.
 - The report worker caches chart ranges and up to 1,538 extrema-preserving indices per
   line. Tab repaints reuse those indices. Settlement totals retain full precision.
 
-## Research and portfolio controls (M6–M10, v3.6.0)
+## Research and portfolio controls (M6–M10, v3.7.0)
 
-See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-360).
+See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-370).
 The 32 existing config keys are unchanged. The optional profile field in a trade is absent
 in older journals. Analysis runs on demand outside the game thread.
 
@@ -543,7 +558,8 @@ in older journals. Analysis runs on demand outside the game thread.
   are required to compare a midpoint with the prior mean. Absolute moves of 15% flag
   anomalies. No archive value can authorize a live offer. Cycle forecasts and hourly scores
   incorporate the item’s actual / predicted duration ratio after three matched settlements.
-  The ratio is clamped to 0.5–2 and weighted by n/(n+10). Collection estimates include
+  The median of the last 32 matched ratios is clamped to 0.5–2 and weighted by n/(n+10).
+  This sample excludes recovered trades, bank sales and missing purchase settlement times. Collection estimates include
   time spent waiting for collection and require three timed buys.
 - **M7** estimates categories by item name and computes effective positions as the reciprocal
   of summed squared reservation shares. Pairwise return correlation requires 12 aligned
@@ -601,9 +617,9 @@ to build on relevant pushes to dev. Manual dispatch also requires the dev ref.
 Pull requests never receive dependency URLs through this workflow.
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 50 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 54 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 3.6.0 is a development build
+profile return and hot unload require in-client validation. Version 3.7.0 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -611,7 +627,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 3.6.0 |
+| Area | Existing flipper | Standalone 3.7.0 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 32 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |

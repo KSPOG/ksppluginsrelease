@@ -59,6 +59,21 @@ final class PaperPortfolio {
         }
     }
 
+    // Backtests have hourly observations only. A live resume also needs both quote clocks.
+    void checkSaved() {
+        check();
+        for (int i = 0; i < ids.length; i++) {
+            long last = books[0][i].last;
+            if (last == 0 ? lows[i] != 0 || highs[i] != 0
+                    : !StandaloneFlipperStrategy.fresh(lows[i], last / 1000, 300)
+                    || !StandaloneFlipperStrategy.fresh(highs[i], last / 1000, 300))
+                throw new IllegalArgumentException("Invalid paper quote clock");
+            for (PaperStrategy[] profile : books)
+                if (profile[i].last != last || !profile[i].validState())
+                    throw new IllegalArgumentException("Inconsistent paper execution state");
+        }
+    }
+
     boolean observe(int i, StandaloneFlipperMarket.Quote q, boolean members, long now) {
         if (!running || q == null || q.id != ids[i] || q.members && !members
                 || q.lowTime <= lows[i] || q.highTime <= highs[i] || now <= books[0][i].last)

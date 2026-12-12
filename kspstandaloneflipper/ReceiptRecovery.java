@@ -10,6 +10,9 @@ final class ReceiptRecovery {
     private final Map<String, Long> balances = new HashMap<>();
     private final Map<String, Sample> samples = new HashMap<>();
 
+    private String batch, confirmedId;
+    private long batchAt, confirmedGP, confirmedRefund;
+
     private static final class Sample {
         final long coins, time;
         final int quantity;
@@ -27,6 +30,7 @@ final class ReceiptRecovery {
 
     void clear() {
         samples.clear();
+        batch = confirmedId = null;
     }
 
     // Only the latest committed observation for each transaction can receive a credit.
@@ -34,7 +38,15 @@ final class ReceiptRecovery {
     ReceiptRecovery stage(Trade previous, Trade next, Properties row) {
         ReceiptRecovery staged = new ReceiptRecovery();
         staged.balances.putAll(balances);
-        staged.advance(previous, next, row);
+        if (next.id.equals(confirmedId)) {
+            if (previous == null || !previous.awaitingReceipt() || next.phase != Trade.Phase.HELD
+                    || !Long.toString(confirmedGP).equals(row.getProperty("gpBalance")))
+                throw new IllegalStateException("Combined refund checkpoint changed");
+            // The inventory already contains the entire verified group. Consume only
+            // this order's share. The same journal row checkpoints every sibling.
+            staged.balances.remove(next.id);
+            staged.balances.replaceAll((id, base) -> Math.addExact(base, confirmedRefund));
+        } else staged.advance(previous, next, row);
         staged.balances.forEach((id, gp) -> row.setProperty(PREFIX + id, gp.toString()));
         return staged;
     }
@@ -79,6 +91,7 @@ final class ReceiptRecovery {
             clear();
             return null;
         }
+        confirmedId = null;
         Trade ready = null;
         for (Trade t : book.open) {
             if (!t.awaitingReceipt()) continue;
@@ -98,8 +111,62 @@ final class ReceiptRecovery {
                 ready = candidate;
             }
         }
-        if (ready != null) clear();
-        return ready;
+        if (ready != null) {
+            clear();
+            return ready;
+        }
+        return sharedRefund(book, view, now);
+    }
+
+    // Only fixed buy refunds can be added together. Never partition sale proceeds,
+    // a subset of missing credits, or different historical inventory baselines.
+    private Trade sharedRefund(SlotBook book, StandaloneFlipperScript.View v, long now) {
+        String previous = batch;
+        batch = null;
+        long total = 0, base = -1;
+        int count = 0;
+        Trade first = null;
+        StringBuilder key = new StringBuilder();
+        for (Trade t : book.open) {
+            if (!t.awaitingReceipt() || !t.expectsCredit()) continue;
+            Long gp = balances.get(t.id);
+            if (gp == null || gp < 0 || gp > Integer.MAX_VALUE || (base >= 0 && base != gp)
+                    || t.receiptPhase != Trade.Phase.COLLECT_BUY || t.receiptWorld != v.world
+                    || now < t.receiptStarted || t.slot >= v.capacity || t.purchased <= 0
+                    || AutomaticReview.matching(t, v) || v.inventory.getOrDefault(t.item, 0) != t.purchased)
+                return null;
+            long refund = (long) t.requested * t.buy - t.cost;
+            if (refund <= 0 || refund > Integer.MAX_VALUE - total) return null;
+            base = gp;
+            total += refund;
+            count++;
+            if (first == null) first = t;
+            key.append(t.id).append('/').append(t.updated).append('/').append(refund).append(';');
+        }
+        if (count < 2 || base + total != v.coins || v.coins > Integer.MAX_VALUE) return null;
+        batch = key.append(base).toString();
+        if (!batch.equals(previous) || now < batchAt || now - batchAt > 4000) {
+            batchAt = now;
+            return null;
+        }
+        if (now - batchAt < 750) return null;
+        clear();
+        confirmedId = first.id;
+        confirmedGP = v.coins;
+        confirmedRefund = (long) first.requested * first.buy - first.cost;
+        Trade result = Trade.read(first.snapshot());
+        result.phase = first.receiptPhase;
+        result.receiptPhase = null;
+        // Run the same purchase checks against only this order's share of the proven total.
+        result.coinsBefore = v.coins - confirmedRefund;
+        result.settle(v.inventory.get(first.item), v.coins);
+        result.coinsBefore = first.coinsBefore;
+        if (result.phase != Trade.Phase.HELD) {
+            clear();
+            return null;
+        }
+        result.reason = "Verified exact stock and combined purchase refunds";
+        return result;
     }
 
     private Trade verify(Trade t, StandaloneFlipperScript.View view, long now, int retries, long base) {
@@ -118,6 +185,6 @@ final class ReceiptRecovery {
     }
 
     boolean sampling() {
-        return !samples.isEmpty();
+        return batch != null || !samples.isEmpty();
     }
 }

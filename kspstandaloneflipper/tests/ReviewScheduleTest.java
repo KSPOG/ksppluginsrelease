@@ -1,0 +1,48 @@
+package net.runelite.client.plugins.microbot.kspstandaloneflipper;
+
+import java.util.List;
+
+public final class ReviewScheduleTest {
+    private static Trade missing(int item, int slot) {
+        Trade t = new Trade(item, "Rune", 10, 10, 12, slot);
+        t.dispatched = true;
+        t.purchased = 10;
+        t.cost = 100;
+        t.review(OrphanRecovery.MISSING);
+        return t;
+    }
+
+    public static void main(String[] args) {
+        Trade a = missing(554, 0), b = missing(562, 1);
+        var book = new SlotBook(List.of(a, b));
+        var v = new StandaloneFlipperScript.View();
+        v.capacity = v.spaces = 3;
+        v.world = 301;
+        var scheduler = new AutomaticReview();
+        scheduler.refresh(book, v);
+        v.offers.put(2, new Trade.Offer(b.item, 2, 1, 0, 5, 0, "BUYING"));
+        assert scheduler.needed(book, v, 1000);
+        scheduler.finish(1000);
+        assert !scheduler.needed(book, v, 2000);
+        v.offers.clear();
+        assert scheduler.needed(book, v, 2001);
+        scheduler.finish(2001);
+        assert !scheduler.needed(book, v, 3000);
+        assert scheduler.needed(book, v, 61000);
+        var delay = new ReviewSchedule();
+        delay.defer(a, 301, 1000, "pending");
+        assert delay.pending(b, 301, 1001) == null;
+        assert delay.pending(a, 301, 1001).equals("pending");
+        a.updated++;
+        assert delay.pending(a, 301, 1002) == null;
+        delay.defer(a, 301, 1003, "pending");
+        assert delay.pending(a, 302, 1004) == null;
+        Trade live = new Trade(558, "Mind rune", 10, 10, 12, 0);
+        live.phase = Trade.Phase.BUYING;
+        book = new SlotBook(List.of(a, b, live));
+        v.offers.put(0, new Trade.Offer(999, 0, 10, 10, 10, 100, "BOUGHT"));
+        assert !book.hasReadyCollection(v);
+        v.offers.put(0, new Trade.Offer(live.item, 0, 10, 10, 10, 100, "BOUGHT"));
+        assert book.hasReadyCollection(v) && book.next(v, 5000, 10, true, 0) == live;
+    }
+}

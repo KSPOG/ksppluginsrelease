@@ -167,6 +167,21 @@ final class SlotBook {
         return open.isEmpty() ? 0 : minimum;
     }
 
+    boolean hasReadyCollection(StandaloneFlipperScript.View v) {
+        for (Trade t : open) {
+            if (t.collecting()) return true;
+            if (t.phase != Trade.Phase.BUYING && t.phase != Trade.Phase.SELLING) continue;
+            Trade.Offer o = v.offers.get(t.slot);
+            if (o != null && o.item == t.item && terminal(o) && canCollect(o, v)) return true;
+        }
+        return false;
+    }
+
+    private static boolean terminal(Trade.Offer o) {
+        return "BOUGHT".equals(o.state) || "SOLD".equals(o.state)
+                || "CANCELLED_BUY".equals(o.state) || "CANCELLED_SELL".equals(o.state);
+    }
+
     // Receipts and unconfirmed submissions have exclusive use of the inventory balance.
     Trade next(
             StandaloneFlipperScript.View v,
@@ -239,12 +254,8 @@ final class SlotBook {
         }
         Trade.Offer offer = v.offers.get(t.slot);
         if (offer == null) return now - t.updated < 10000 ? 6 : 3;
-        boolean terminal =
-                "BOUGHT".equals(offer.state)
-                        || "SOLD".equals(offer.state)
-                        || "CANCELLED_BUY".equals(offer.state)
-                        || "CANCELLED_SELL".equals(offer.state);
-        if (terminal) {
+        if (offer.item != t.item) return 3;
+        if (terminal(offer)) {
             if (!t.terminal.isEmpty() && deferred) return Integer.MAX_VALUE;
             return canCollect(offer, v) ? 1 : 5;
         }

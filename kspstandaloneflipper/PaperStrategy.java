@@ -73,6 +73,15 @@ final class PaperStrategy {
 
     private long before;
 
+    boolean validState() {
+        return Double.isFinite(participation) && participation >= 0 && participation < 1
+                && bought >= 0 && bought <= last && pending >= 0 && pending <= last
+                && limitStart >= 0 && limitStart <= last && peak >= 0 && drawdown >= 0
+                && (held == 0 || bought > pending && pending > 0 && before >= (long) held * bid)
+                && (requested == 0 || pending == last && pending > 0)
+                && (requested == 0 && held == 0 || bid > 0 && ask > bid);
+    }
+
     private int capacity(int flow, long elapsed) {
         participation += flow * (double) elapsed / (20 * MarketTape.HOUR);
         int units = (int) participation;
