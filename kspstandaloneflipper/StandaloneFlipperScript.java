@@ -14,6 +14,7 @@ import net.runelite.api.WorldType;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.Script;
 import net.runelite.client.plugins.microbot.util.grandexchange.Rs2GrandExchange;
+import net.runelite.client.plugins.microbot.util.grandexchange.GrandExchangeSlots;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -55,6 +56,12 @@ public final class StandaloneFlipperScript extends Script {
     private String itemName,account;
     private boolean buySubmitted,sellSubmitted;
     private long nextAction;
+    private int ownedSlot=-1;
+    private Set<Integer> occupiedItemIds=Collections.emptySet();
+    private String previousSlots="";
+    private volatile int freeSlots, ownedSlots;
+    int freeSlots(){return freeSlots;}
+    int ownedSlots(){return ownedSlots;}
     @Inject StandaloneFlipperScript(Client client,StandaloneFlipperConfig config){this.client=client;this.config=config;}
     String status(){return status;}
     String recommendation(){return recommendation;}
@@ -95,17 +102,38 @@ public final class StandaloneFlipperScript extends Script {
         if(now<nextAction)return;
         GrandExchangeOffer[] offers=Microbot.getClientThread().runOnClientThreadOptional(()->client.getGrandExchangeOffers().clone()).orElse(null);
         if(offers==null){report("Waiting for GE offer data");return;}
-        GrandExchangeOffer active=null;int occupied=0;
-        for(GrandExchangeOffer offer:offers){
-            if(offer!=null&&offer.getState()!=GrandExchangeOfferState.EMPTY){occupied++;active=offer;}
+        GrandExchangeOffer active=null;
+        int occupied=0, matching=0, matchSlot=-1;
+        Set<Integer> ids=new HashSet<>();
+        StringBuilder details=new StringBuilder();
+        int capacity=Microbot.getClientThread().runOnClientThreadOptional(()->client.getWorldType().contains(WorldType.MEMBERS)?8:3).orElse(0);
+        if(capacity==0){report("Waiting for world data");return;}
+        int free=0;
+        for(int i=0;i<Math.min(capacity,offers.length);i++){
+            GrandExchangeOffer offer=offers[i];
+            if(offer==null||offer.getState()==GrandExchangeOfferState.EMPTY){free++;continue;}
+            occupied++;ids.add(offer.getItemId());
+            details.append("slot=").append(i+1).append(" item=").append(offer.getItemId())
+                .append(" state=").append(offer.getState()).append(" filled=").append(offer.getQuantitySold())
+                .append("/").append(offer.getTotalQuantity()).append("; ");
+            if(itemId!=0&&offer.getItemId()==itemId){matching++;matchSlot=i;active=offer;}
         }
-        occupiedSlots=occupied;
+        occupiedSlots=occupied;freeSlots=free;occupiedItemIds=ids;
+        String snapshot=details.toString();
+        if(!snapshot.equals(previousSlots)){LOG.info("Standalone Flipper | GE slots occupied={} free={} {}",occupied,free,snapshot);previousSlots=snapshot;}
         if(itemId==0)choose(now);
-        if(!config.execute()){choose(now);report("Scan only - offers disabled");return;}
-        if(occupied>1||occupied==1&&(itemId==0||active.getItemId()!=itemId)){
-            report("Existing/unowned GE offers - manual review required");return;
-        }
-        if(occupied==1){
+        if(!config.execute()){report("Scan only - offers disabled");return;}
+        if(matching>1){report("Ambiguous matching offers - manual review");return;}
+        if(active!=null){
+            boolean sellState=active.getState()==GrandExchangeOfferState.SELLING||active.getState()==GrandExchangeOfferState.SOLD||active.getState()==GrandExchangeOfferState.CANCELLED_SELL;
+            boolean buyState=active.getState()==GrandExchangeOfferState.BUYING||active.getState()==GrandExchangeOfferState.BOUGHT||active.getState()==GrandExchangeOfferState.CANCELLED_BUY;
+            if((ownedSlot>=0&&ownedSlot!=matchSlot)||(!sellState&&!buyState)||sellState!=sellSubmitted||!buySubmitted
+                    ||active.getPrice()!=(sellSubmitted?sellPrice:buyPrice)||active.getTotalQuantity()!=quantity){
+                report("Offer identity mismatch - manual review");return;
+            }
+            ownedSlot=matchSlot;ownedSlots=1;
+        }else{ownedSlots=0;ownedSlot=-1;}
+        if(active!=null){
             GrandExchangeOfferState state=active.getState();
             if(state==GrandExchangeOfferState.BUYING||state==GrandExchangeOfferState.SELLING){
                 report("Waiting for "+state+" "+itemName+" ("+active.getQuantitySold()+"/"+active.getTotalQuantity()+")");return;
@@ -113,7 +141,8 @@ public final class StandaloneFlipperScript extends Script {
             if(state==GrandExchangeOfferState.BOUGHT||state==GrandExchangeOfferState.SOLD||state==GrandExchangeOfferState.CANCELLED_BUY||state==GrandExchangeOfferState.CANCELLED_SELL){
                 if(!open())return;
                 report("Collecting "+itemName);
-                boolean dispatched=Rs2GrandExchange.collectAllToInventory();
+                if(ownedSlot<0||ownedSlot>=GrandExchangeSlots.values().length){report("Owned slot unavailable");return;}
+                boolean dispatched=Rs2GrandExchange.collectOffer(GrandExchangeSlots.values()[ownedSlot], true);
                 LOG.info("Standalone Flipper | collect dispatched={} itemId={} state={} filled={} spent={}",dispatched,itemId,state,active.getQuantitySold(),active.getSpent());
                 nextAction=now+3000;
                 return;
@@ -127,6 +156,8 @@ public final class StandaloneFlipperScript extends Script {
                 if(sellSubmitted){report("Sell confirmation uncertain - manual review");return;}
                 if(!open())return;
                 report("Submitting sell "+itemName);
+                if(freeSlots==0){report("Waiting for a free GE slot");return;}
+                quantity=held;
                 sellSubmitted=true;
                 boolean dispatched=Rs2GrandExchange.sellItem(itemName,held,sellPrice);
                 LOG.info("Standalone Flipper | sell dispatched={} item={} id={} quantity={} unitPrice={}",dispatched,itemName,itemId,held,sellPrice);
@@ -137,6 +168,7 @@ public final class StandaloneFlipperScript extends Script {
                 itemId=quantity=buyPrice=sellPrice=0;itemName=null;buySubmitted=sellSubmitted=false;
             }else if(buySubmitted){report("Buy confirmation or collection uncertain - manual review");return;}
         }
+        if(freeSlots==0){report("Waiting for a free GE slot");return;}
         StandaloneFlipperMarket.Quote selected=choose(now);
         if(selected==null){report("No fresh profitable candidates");return;}
         if(!open())return;
@@ -168,7 +200,7 @@ public final class StandaloneFlipperScript extends Script {
         nextAction=System.currentTimeMillis()+3000;return false;
     }
     private StandaloneFlipperMarket.Quote choose(long now){
-        int coins=Rs2Inventory.itemQuantity(995);
+        int coins=readCoins();
         availableCoins=coins;
         boolean members=config.allowMembers()&&Microbot.getClientThread().runOnClientThreadOptional(()->client.getWorldType().contains(WorldType.MEMBERS)).orElse(false);
         Set<Integer> excluded=new HashSet<>();
@@ -178,7 +210,7 @@ public final class StandaloneFlipperScript extends Script {
         int scanned=0,eligible=0,filtered=0,stale=0,marginRejected=0,unaffordable=0,bestQuantity=0;
         for(StandaloneFlipperMarket.Quote q:market.quotes()){
             scanned++;
-            if(q.members&&!members||excluded.contains(q.id)||cooldown.containsKey(q.id)||q.volume<Math.max(1,config.minVolume())){filtered++;continue;}
+            if(occupiedItemIds.contains(q.id)||q.members&&!members||excluded.contains(q.id)||cooldown.containsKey(q.id)||q.volume<Math.max(1,config.minVolume())){filtered++;continue;}
             if(!StandaloneFlipperStrategy.fresh(q.lowTime,now/1000)||!StandaloneFlipperStrategy.fresh(q.highTime,now/1000)){stale++;continue;}
             long margin=StandaloneFlipperStrategy.margin(q.low,q.high);
             if(margin<Math.max(1,config.minMargin())){marginRejected++;continue;}
