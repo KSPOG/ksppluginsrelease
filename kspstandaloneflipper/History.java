@@ -165,7 +165,8 @@ final class History {
             stats.proceeds,
             stats.net,
             stats.count == 0 ? 0L : stats.net / stats.count,
-            Math.round(stats.roi * 100.0) / 100.0
+            Math.round(stats.roi * 100.0) / 100.0,
+            stats.weightedRoi()
         };
     }
 
@@ -177,10 +178,12 @@ final class History {
                 });
     }
 
-    void rate(Stats session, long seconds) {
+    void rate(Stats session, long seconds, SlotBook book, int inventory, int available) {
         if (dismissed || GraphicsEnvironment.isHeadless()) return;
         post(() -> {
-            if (profits != null) profits.rate(session, seconds);
+            if (profits == null) return;
+            profits.rate(session, seconds);
+            profits.balances(book, inventory, available);
         });
     }
 
@@ -244,10 +247,10 @@ final class History {
                     case "Limit left": case "Requested": case "Bought": case "Sold":
                     case "Buy GP": case "Sell GP": case "Rebids": case "Resales":
                         return Integer.class;
-                    case "Mean ROI %":
+                    case "Mean ROI %": case "Weighted ROI %":
                         return Double.class;
-                    case "Flips": case "Wins": case "Losses": case "Cost GP":
-                    case "Received GP": case "Net Profit (GP)": case "Mean GP":
+                    case "Flips": case "Wins": case "Losses": case "Purchases GP":
+                    case "Proceeds GP": case "Realized GP": case "Mean GP":
                     case "Est. net GP": case "Est. GP/h": case "Committed GP":
                     case "Est. profit (GP)":
                         return Long.class;
@@ -297,6 +300,10 @@ final class History {
                 roi += 100.0 * t.net() / t.cost;
             }
             if (count > 0) roi /= count;
+        }
+
+        Double weightedRoi() {
+            return cost > 0 ? 100.0 * net / cost : null;
         }
 
         long perHour(long seconds) {
@@ -428,7 +435,7 @@ final class History {
                     }
                 };
         JTable table = new JTable(model);
-        table.getColumnModel().getColumn(13).setHeaderValue("Net Profit (GP)");
+        table.getColumnModel().getColumn(13).setHeaderValue("Realized GP");
         table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         TableRowSorter<DefaultTableModel> sorter = new TableRowSorter<>(model);
         sorter.setSortsOnUpdates(true);
@@ -530,7 +537,7 @@ final class History {
                             "Wins",
                             "Losses",
                             "Sold",
-                            "Net Profit (GP)",
+                            "Realized GP",
                             "ROI %",
                             "Budget %",
                             "Last exclusion end UTC"
@@ -564,16 +571,22 @@ final class History {
                         "Flips",
                         "Wins",
                         "Losses",
-                        "Cost GP",
-                        "Received GP",
-                        "Net Profit (GP)",
+                        "Purchases GP",
+                        "Proceeds GP",
+                        "Realized GP",
                         "Mean GP",
-                        "Mean ROI %");
+                        "Mean ROI %",
+                        "Weighted ROI %");
         JTable dashboard = new JTable(periods);
-        ProfitDashboard.format(dashboard, 6, 7, 8);
+        ProfitDashboard.format(dashboard, 6, 7, 8, 9);
         dashboard.setRowHeight(32);
-        for (int i = 0; i < 9; i++)
-            dashboard.getColumnModel().getColumn(i).setPreferredWidth(i >= 4 ? 145 : 83);
+        int[] widths = {92, 56, 56, 68, 144, 144, 134, 105, 108, 141};
+        for (int i = 0; i < widths.length; i++) {
+            javax.swing.table.TableColumn column = dashboard.getColumnModel().getColumn(i);
+            column.setPreferredWidth(widths[i]);
+            column.setMinWidth(widths[i] - 8);
+        }
+        dashboard.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         dashboard.setPreferredScrollableViewportSize(new java.awt.Dimension(960, 128));
         opportunities =
                 readOnly(
@@ -659,7 +672,12 @@ final class History {
         tabs.addTab("Decisions", new JScrollPane(settings));
         profits = new ProfitDashboard();
         JPanel results = new JPanel(new BorderLayout());
-        results.add(new JScrollPane(dashboard), BorderLayout.NORTH);
+        JPanel summary = new JPanel(new BorderLayout());
+        summary.add(profits.balances, BorderLayout.NORTH);
+        JScrollPane turnover = new JScrollPane(dashboard);
+        turnover.setBorder(BorderFactory.createTitledBorder("Completed flips • cumulative purchases and sale proceeds"));
+        summary.add(turnover);
+        results.add(summary, BorderLayout.NORTH);
         results.add(profits.charts);
         tabs.insertTab("Performance", null, results, null, 0);
         tabs.setSelectedIndex(0);
@@ -668,8 +686,8 @@ final class History {
         tabs.addTab("Item performance", new JScrollPane(performance));
         frame.add(tabs);
         frame.add(profits.header, BorderLayout.NORTH);
-        frame.setSize(1120, 600);
-        frame.setMinimumSize(new java.awt.Dimension(900, 480));
+        frame.setSize(1160, 710);
+        frame.setMinimumSize(new java.awt.Dimension(970, 625));
         frame.setVisible(true);
     }
 

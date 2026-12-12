@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 2.3.9
+# KSP Standalone GE Flipper 2.4.0
 
 [Illustrated user guide](docs/KSP_Standalone_GE_Flipper_Guide.md) · Setup, settings, overlay and dashboard screenshots
 
@@ -46,7 +46,7 @@ Automatic configuration starts on Balanced, including after an upgrade. **Enable
 | Balanced | 10% | 40% | 1% | 500 | 300 s | 15 min |
 | Aggressive | 5% | 50% | 0.5% | 250 | 450 s | 10 min |
 
-Capital includes inventory GP plus managed exposure, excluding pending buy intents from the sum. The budget equals capital less the rounded-up reserve. The latest realized loss adds five percentage points to the reserve and removes five from the item cap until a newer win. Item performance and available cash further limit allocation. Quantities use at most one unit or 1/100, 1/80 or 1/60 of slower-side hourly flow, whichever is larger, subject to affordability and buy limits.
+Capital includes inventory GP plus managed exposure, excluding pending buy intents and isolated reviews from the sum. The budget equals capital less the rounded-up reserve. The latest realized loss adds five percentage points to the reserve and removes five from the item cap until a newer win. Item performance and available cash further limit allocation. Quantities use at most one unit or 1/100, 1/80 or 1/60 of slower-side hourly flow, whichever is larger, subject to affordability and buy limits.
 
 Minimum batch net is the budget divided by 400, 800 or 1,600 respectively, rounded down and bounded to 1–5,000 GP. High turnover shortens quote lifetime. Thin markets and weak performance favor cautious prices. Missing five-minute comparisons require valid hourly deviation and tighten filters. These heuristics do not guarantee fills or profits.
 
@@ -100,7 +100,7 @@ for n timed completions. Neither adjustment changes recorded profit.
 
 Open history and select **Item performance** for sortable account totals by item,
 including units sold, wins, losses, net GP, ROI on total cost, allocation and exclusion
-end time in UTC. Only completed trades count. **Capital growth** shows cumulative realized
+end time in UTC. Only completed trades count. **Realized growth** shows cumulative realized
 net and its percentage of opening trading capital (inventory GP after reserve, capped by
 budget) from the first completed trade with a recorded baseline. Earlier results still
 inform ranking and lifetime statistics. Bank transfers and unrealized stock do not add profit.
@@ -216,8 +216,14 @@ journal transactions. Realized GP/hour uses session runtime, including recovered
 The session win rate divides profitable flips by all completed flips, including break-even trades.
 Green indicates gains and red indicates losses. Sorting uses raw numbers. CSV exports retain their original fields.
 
-**Performance** opens first. Both charts advance by settlement in chronological order.
-Capital growth starts at the earliest settlement with recorded opening capital and tracks subsequent
+**Performance** opens first. Inventory and available trading GP use the latest inventory snapshot.
+Committed GP includes unresolved reviews. Total managed GP excludes pending buy intents and isolated reviews.
+Archived spend shows historical purchase costs separately from active exposure and realized results.
+The period table totals completed purchases and collected proceeds. Weighted ROI divides realized GP by
+total purchase cost, while mean ROI gives every flip equal weight.
+
+Both charts advance by settlement in chronological order.
+Realized capital growth starts at the earliest settlement with recorded opening capital and tracks subsequent
 realized results, excluding external transfers. Older flips still count toward lifetime profit.
 
 **Est. open profit** projects the entire outcome of managed positions at their offer limits
@@ -362,9 +368,9 @@ done
 ```
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 28 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 29 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 2.3.9 is a development build
+profile return and hot unload require in-client validation. Version 2.4.0 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -372,7 +378,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 2.3.9 |
+| Area | Existing flipper | Standalone 2.4.0 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 32 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |
@@ -395,6 +401,13 @@ java -ea -cp "$out:$cp" net.runelite.client.plugins.microbot.kspstandaloneflippe
 ```
 
 ## Changelog and Discord release notes
+
+**KSP Standalone GE Flipper 2.4.0 • dev**
+
+- Compare current cash, committed exposure and available budget with cumulative completed trades.
+- Track unresolved exposure and lifetime archived spend separately.
+- Compare weighted and mean ROI and follow realized capital growth.
+- Existing journal records, CSV fields and all 32 settings remain compatible.
 
 **KSP Standalone GE Flipper 2.3.9 • dev**
 

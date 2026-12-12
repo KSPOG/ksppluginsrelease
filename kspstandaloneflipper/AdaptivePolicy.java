@@ -27,16 +27,12 @@ final class AdaptivePolicy {
         profile = c.riskProfile() == null ? Pricing.BALANCED : c.riskProfile();
         risk = profile == Pricing.CONSERVATIVE ? 0 : profile == Pricing.BALANCED ? 1 : 2;
         defensive = ranking.defensive();
-        long committed = positions.reserved;
-        // Pending bids may still be in the player's inventory. Never add those coins twice.
-        for (Trade t : positions.open)
-            if (t.phase == Trade.Phase.BUY_INTENT || positions.isolated.containsKey(t.id))
-                committed -= SlotBook.exposure(t);
         total =
                 (int)
                         Math.min(
                                 Integer.MAX_VALUE,
-                                Math.min(Integer.MAX_VALUE, Math.max(0, inventory)) + committed);
+                                Math.min(Integer.MAX_VALUE, Math.max(0, inventory))
+                                        + positions.managedExposure);
         int reservePct = (risk == 0 ? 20 : risk == 1 ? 10 : 5) + (defensive ? 5 : 0);
         reserve = capitalAuto ? (int) ((total * (long) reservePct + 99) / 100) : c.reserve();
         budget = capitalAuto ? total - reserve : c.budget();

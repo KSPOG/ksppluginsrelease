@@ -88,7 +88,7 @@ Open **Managed slots** to follow active offers and **Transactions** to inspect c
 
 ![In-game overlay](images/overlay.webp)
 
-The overlay is the quickest way to see what the plugin is doing.
+The overlay is the quickest way to see what the plugin is doing. The overlay and Performance screenshots show the earlier layout. The labels below apply to v2.4.0.
 
 | Field | How to use it |
 | --- | --- |
@@ -97,8 +97,10 @@ The overlay is the quickest way to see what the plugin is doing.
 | Free spaces / GE stacks | Check inventory capacity for collections. |
 | Occupied / free | See whether any GE slots remain available. |
 | Owned offers | Distinguish managed offers from other occupied slots. |
-| Inventory coins | Check available GP in the inventory. |
-| Budget after reserve / Committed GP | See how much trading capital is available or already allocated. |
+| Inventory | Check the actual coins in your inventory. |
+| Available to trade / Committed | Check what you can allocate next and what is already reserved. |
+| Total managed / Committed in review | Check the managed balance and any reservation awaiting review. |
+| Flips / weighted ROI | Compare lifetime realized profit with total purchases on completed flips. |
 | Bank coins / Recovery | Check bank visibility and transaction reconciliation. |
 | Managed transactions | Follow item, phase, fills, prices and exposure. |
 | Market | Check quote freshness and eligible item counts. |
@@ -114,7 +116,24 @@ Enable **Open dashboard and history** in Statistics to open the dashboard. Closi
 
 ![Performance dashboard](images/performance.webp)
 
-Use this tab to compare session, rolling 24-hour, rolling seven-day and lifetime performance. The charts show cumulative realized profit and recorded trading capital growth.
+**1. Check what you can spend.** Read the six figures above the period table.
+
+| Field | How to use it |
+| --- | --- |
+| Inventory GP | Compare this with the coin stack in your inventory. Bank coins are separate. |
+| Committed GP | Check the amount reserved for open transactions, including reviews. Open bids reserve their full limit. Held and selling positions reserve remaining cost after collected proceeds, floored at zero. |
+| Available trading GP | Use this for your next purchase. It is the smaller of inventory after reserve and budget after commitments, floored at zero. Slot and item limits still apply. |
+| Total managed GP | Add inventory to managed exposure. Pending buy submissions and isolated reviews are excluded from the addition. This is a cost-based figure, not a market valuation. |
+| Unresolved GP | Open **Managed slots** to inspect REVIEW entries. This amount is already included in committed GP. |
+| Archived spend GP | Filter **Transactions** for ARCHIVED to inspect lifetime purchase costs removed from active tracking. Archiving alone establishes neither profit nor loss. |
+
+**2. Compare completed flips.** Pick Session, 24 hours, 7 days or Lifetime. Each row covers its own period. The periods overlap, so use one row at a time.
+
+**Purchases GP** (formerly Cost GP) adds up purchase costs across completed flips. **Proceeds GP** adds up collected sale proceeds for those same flips. Subtract purchases from proceeds to check **Realized GP**. For example, spending 100,000 GP twice after selling the first batch shows 200,000 GP in purchases. If the two sales returned 204,000 GP, realized profit is 4,000 GP and weighted ROI is 4,000 ÷ 200,000 × 100 = 2%. Mean ROI gives each flip equal weight. Weighted ROI is blank without purchase cost.
+
+**3. Read the charts.** Cumulative realized profit adds settled gains and losses in settlement order. **Realized capital growth** starts with the first recorded opening trading balance and adds realized results from that settlement onward. Deposits, withdrawals and open estimates do not change this chart.
+
+**4. Check the summary cards.**
 
 - **Session profit / Lifetime profit:** net results from completed transactions.
 - **Realized GP/hour:** completed net profit divided by recorded session runtime.

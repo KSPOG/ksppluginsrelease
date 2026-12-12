@@ -409,6 +409,7 @@ public final class StandaloneFlipperScript extends Script {
         showing = config.showHistory();
         if (showing && running) {
             history.update(trades.values(), ranking, book, () -> running);
+            history.rate(session, runtimeSeconds(), book, availableCoins, capital());
             history.dashboard(
                     trades.values(), session, lifetime, System.currentTimeMillis(), runtimeSeconds());
             nextDashboard = System.currentTimeMillis() + 30000;
@@ -1128,7 +1129,7 @@ public final class StandaloneFlipperScript extends Script {
             refunds.observe(book, v.world, v.coins, tickTime, retryLimit());
             retryAfter.values().removeIf(deadline -> deadline <= tickTime);
             ownedSlots = book.owned(v);
-            if (showing) history.rate(session, runtimeSeconds());
+            if (showing) history.rate(session, runtimeSeconds(), book, availableCoins, capital());
             if (Microbot.pauseAllScripts.get()) {
                 automaticReview.cancel();
                 lateReceipt.clear();

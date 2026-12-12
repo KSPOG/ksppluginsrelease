@@ -52,13 +52,13 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
         line("Occupied / free", script.occupiedSlots() + " / " + script.freeSlots(), Color.WHITE);
         line("Owned offers", script.ownedSlots() + " / " + script.capacity, Color.WHITE);
         line(
-                "Inventory coins",
+                "Inventory",
                 script.availableCoins() < 0 ? "Waiting for inventory" : gp(script.availableCoins()),
                 Color.WHITE);
         title("CAPITAL & RECOVERY", Color.LIGHT_GRAY);
         wrapped(script.recoveryStatus(), Color.WHITE);
         line(
-                "Budget after reserve",
+                "Available to trade",
                 script.availableCoins() < 0 ? "-" : gp(script.capital()),
                 Color.WHITE);
         line(
@@ -66,7 +66,14 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
                 script.bankCoins < 0 ? "Unavailable" : gp(script.bankCoins),
                 Color.WHITE);
         SlotBook positions = script.book;
-        line("Committed GP", gp(positions.reserved), Color.WHITE);
+        line("Committed", gp(positions.reserved), Color.WHITE);
+        int inventory = script.availableCoins();
+        line(
+                "Total managed",
+                inventory < 0 ? "-" : gp(inventory + positions.managedExposure),
+                Color.WHITE);
+        if (positions.unresolved > 0)
+            line("Committed in review", gp(positions.unresolved), Color.ORANGE);
         Trade trade = positions.open.size() == 1 ? positions.open.get(0) : null;
         if (positions.open.size() > 1) {
             title("MANAGED TRANSACTIONS", Color.LIGHT_GRAY);
@@ -105,7 +112,7 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
                         trade.buyReprices + " / " + trade.reprices,
                         Color.LIGHT_GRAY);
             line(
-                    "Cost / received GP",
+                    "Paid / collected GP",
                     number(trade.cost) + " / " + number(trade.proceeds),
                     Color.WHITE);
             line(
@@ -123,17 +130,20 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
         if (script.showSession()) {
             History.Stats session = script.session;
             line(
-                    "Net / GP per hour",
+                    "Realized / GP per hour",
                     number(session.net) + " / " + number(session.perHour(seconds)),
                     session.net < 0 ? Color.ORANGE : ACCENT);
         }
         if (script.showLifetime()) {
-            line("Capital growth", script.growth, Color.WHITE);
+            line("Realized growth", script.growth, Color.WHITE);
             History.Stats lifetime = script.lifetime;
-            line("Lifetime net", gp(lifetime.net), lifetime.net < 0 ? Color.ORANGE : ACCENT);
+            line("Lifetime realized", gp(lifetime.net), lifetime.net < 0 ? Color.ORANGE : ACCENT);
             line(
-                    "Flips / mean ROI",
-                    lifetime.count + String.format(Locale.ROOT, " / %.2f%%", lifetime.roi),
+                    "Flips / weighted ROI",
+                    lifetime.count
+                            + (lifetime.cost == 0
+                                    ? " / —"
+                                    : String.format(Locale.ROOT, " / %.2f%%", lifetime.weightedRoi())),
                     Color.WHITE);
         }
         title("MARKET", Color.LIGHT_GRAY);
