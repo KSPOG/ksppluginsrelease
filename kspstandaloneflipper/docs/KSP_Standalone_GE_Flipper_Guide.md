@@ -392,7 +392,31 @@ before intervening. Avoid moving GP during verification.
    If a balance or quantity differs, check GE history and bank stock before any manual
    action. The plugin keeps uncertain exposure reserved. Never archive solely to clear a slot.
 
-## Use Research in 4.2.0
+## Use Research in 4.3.0
+
+### Check real offer predictions
+
+1. Open **Dashboard → Research → Execution**. Your active first offers show
+   the forecast at submission and the number of earlier verified receipts.
+   With no evidence the starting estimate is 50%. Leaving execution off still
+   runs public research, but virtual trades cannot train this account model.
+2. Find the item ID and side. **Full** counts completely filled offers out of
+   verified outcomes. A cancelled partial fill counts as a miss for this metric.
+   Its actual items and GP still use normal transaction accounting.
+3. Compare **Forecast mean** with **Full**. For 6 full fills from 8 receipts,
+   the observed rate is 6 / 8 = 75% and the smoothed **Next estimate** is
+   (6 + 2) / (8 + 4) = 66.7%. A lower **Brier** score means smaller prediction
+   errors. The model describes fills before cancellation, with no fixed deadline.
+4. **Learning** means fewer than eight receipts. **Ready** means enough evidence
+   to evaluate automatic timing. **Rollback** means a weak adjusted group.
+   Matching stable entries revert to ordinary pricing while the evidence persists.
+   The 100% group includes adjustments that rounded to the original price.
+5. Check **Performance** for account profit. Execution shows settled outcomes
+   within each group. A trade can appear on both sides, so adding those GP
+   figures would double count. The view displays up to 200 groups.
+
+You can close the dashboard. Verified receipts still update the model, and the
+public market worker continues during Smart Logout and transaction review.
 
 ### Compare strategies automatically
 
