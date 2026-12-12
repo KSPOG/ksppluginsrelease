@@ -36,6 +36,19 @@ final class MarketTape {
     }
 
     private long written = -1;
+    volatile PortfolioHistory portfolio = PortfolioHistory.EMPTY;
+
+    private void index(Collection<StandaloneFlipperMarket.Quote> quotes, long now) {
+        Set<Integer> ids = new HashSet<>();
+        quotes.stream().sorted(Comparator.comparingInt((StandaloneFlipperMarket.Quote q) ->
+                q.analysis.liquidity).reversed().thenComparingInt(q -> q.id))
+                .limit(4096).forEach(q -> ids.add(q.id));
+        try {
+            portfolio = new PortfolioHistory(read(ids, now, PortfolioHistory.HOURS), now);
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+        }
+    }
     volatile String status = "Waiting for hourly sample";
 
     MarketTape(Path dir) { this.dir = dir; }
@@ -79,6 +92,7 @@ final class MarketTape {
                         Files.deleteIfExists(path);
                 }
             }
+            index(quotes, now);
             written = hour;
             status = "Hourly archive current";
         } catch (IOException | RuntimeException e) {
@@ -93,14 +107,19 @@ final class MarketTape {
     }
 
     Window read(Set<Integer> ids, long now) throws InterruptedException {
+        return read(ids, now, 720);
+    }
+
+    private Window read(Set<Integer> ids, long now, int hours) throws InterruptedException {
         Window result = new Window();
-        for (long h = now / HOUR - 720; h <= now / HOUR; h++) {
+        for (long h = now / HOUR - hours; h <= now / HOUR; h++) {
             if (Thread.interrupted()) throw new InterruptedException();
             Path file = dir.resolve(h + ".gz");
             if (Files.notExists(file)) continue;
             Map<Integer, Point> batch = new HashMap<>();
-            try (DataInputStream in = new DataInputStream(
-                    new BufferedInputStream(new GZIPInputStream(Files.newInputStream(file))))) {
+            try (InputStream source = Files.newInputStream(file);
+                    DataInputStream in = new DataInputStream(
+                            new BufferedInputStream(new GZIPInputStream(source)))) {
                 long time = in.readLong();
                 if (time / HOUR != h || time > now) throw new IOException("Timestamp mismatch");
                 int count = 0;

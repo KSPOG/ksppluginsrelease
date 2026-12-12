@@ -8,7 +8,7 @@ final class SlotBook {
     static final SlotBook EMPTY = new SlotBook(List.of());
     final List<Trade> open;
     final Set<Integer> items;
-    final long reserved, managedExposure, unresolved;
+    final long reserved, managedExposure, unresolved, riskExposure;
 
     final Map<String, String> isolated;
 
@@ -49,6 +49,8 @@ final class SlotBook {
         open = List.copyOf(positions);
         items = Set.copyOf(ids);
         reserved = gp;
+        // Realized proceeds can cover the original outlay while unsold units still carry risk.
+        riskExposure = open.stream().mapToLong(t -> Math.max(exposure(t), t.invested())).sum();
         managedExposure = managed;
         unresolved = review;
     }
@@ -73,7 +75,7 @@ final class SlotBook {
     int available(long inventory, int budget, int reserve) {
         // Inventory already excludes bids held by the GE. Only subtract exposure from the budget.
         return (int)
-                Math.max(0, Math.min(inventory - Math.max(0, reserve), (long) budget - reserved));
+                Math.max(0, Math.min(inventory - Math.max(0, reserve), (long) budget - riskExposure));
     }
 
     // Two missing GP-bearing receipts cannot independently claim the same inventory delta.
@@ -279,118 +281,9 @@ final class SlotBook {
                 && (v.coins > 0 || v.spaces > 0);
     }
 
-    private static long minimumUnits(MarketScan.Entry e, long minTotal) {
-        long margin = e.profit / e.quantity;
-        return Math.max(1, (minTotal + margin - 1) / margin);
-    }
-
-    // Cheapest cost of filling k slots from the remaining ranked candidates.
-    private static long[][] minimumCosts(List<MarketScan.Entry> entries, int slots, long minTotal) {
-        long[][] costs = new long[entries.size() + 1][slots + 1];
-        Arrays.fill(costs[entries.size()], 1, slots + 1, Long.MAX_VALUE);
-        for (int i = entries.size() - 1; i >= 0; i--) {
-            MarketScan.Entry e = entries.get(i);
-            long units = minimumUnits(e, minTotal);
-            for (int k = 1; k <= slots; k++) {
-                long rest = costs[i + 1][k - 1];
-                costs[i][k] = costs[i + 1][k];
-                if (units <= e.quantity && rest <= Integer.MAX_VALUE)
-                    costs[i][k] = Math.min(costs[i][k], rest + units * e.prices.buy);
-            }
-        }
-        return costs;
-    }
-
-    // Fund the minimum viable quantity first. Only the highest ranked order is dispatched.
-    // Recompute the plan after its debit so GP is never promised twice.
-    static MarketScan allocate(
-            MarketScan pool, int cash, int slots, long minTotal, Ranking ranking) {
-        if (slots < 2 || pool.entries.size() < 2) return pool;
-        slots = Math.min(slots, pool.entries.size());
-        long[][] costs = minimumCosts(pool.entries, slots, minTotal);
-        while (slots > 1 && costs[0][slots] > cash) slots--;
-        if (slots == 1) return pool;
-        // A cheaper F2P combination must not displace every eligible members bid.
-        if (pool.best().quote.members) {
-            long first = minimumUnits(pool.best(), minTotal) * pool.best().prices.buy;
-            while (slots > 1 && costs[1][slots - 1] > cash - first) slots--;
-            if (slots == 1) return pool;
-        }
-        long remaining = cash;
-        double total = 0;
-        Map<MarketScan.Entry, Integer> minimum = new LinkedHashMap<>();
-        for (int i = 0; i < pool.entries.size(); i++) {
-            MarketScan.Entry e = pool.entries.get(i);
-            long needed = minimumUnits(e, minTotal);
-            if (needed > e.quantity) continue;
-            int units = (int) needed;
-            long cost = needed * e.prices.buy;
-            if (cost > remaining || costs[i + 1][slots - minimum.size() - 1] > remaining - cost)
-                continue;
-            remaining -= cost;
-            minimum.put(e, units);
-            total += weight(e);
-            if (minimum.size() == slots) break;
-        }
-        if (minimum.size() < 2) return pool;
-        // Cap the allocation weight of an outlier at twice the average of its peers.
-        // Leave the original minimum quantities and redistribute any unused GP below.
-        double ceiling = Double.MAX_VALUE;
-        if (minimum.size() >= 4) {
-            double largest = minimum.keySet().stream().mapToDouble(SlotBook::weight).max().orElse(0);
-            ceiling = 2 * (total - largest) / (minimum.size() - 1);
-            total = 0;
-            for (MarketScan.Entry e : minimum.keySet()) total += Math.min(weight(e), ceiling);
-        }
-        // Redistribute unused shares when a quantity, liquidity or item cap binds.
-        // Each pass either exhausts a candidate or leaves only rounding remainders.
-        while (remaining > 0 && total > 0) {
-            long start = remaining;
-            double weights = total;
-            boolean capped = false;
-            for (Map.Entry<MarketScan.Entry, Integer> plan : minimum.entrySet()) {
-                MarketScan.Entry e = plan.getKey();
-                int room = e.quantity - plan.getValue();
-                if (room <= 0) continue;
-                long share = Math.min(remaining, (long) (start * Math.min(weight(e), ceiling) / weights));
-                int extra = (int) Math.min(room, share / e.prices.buy);
-                plan.setValue(plan.getValue() + extra);
-                remaining -= (long) extra * e.prices.buy;
-                if (extra == room) capped = true;
-            }
-            total = 0;
-            for (Map.Entry<MarketScan.Entry, Integer> plan : minimum.entrySet()) {
-                MarketScan.Entry e = plan.getKey();
-                if (plan.getValue() < e.quantity && remaining >= e.prices.buy) total += Math.min(weight(e), ceiling);
-            }
-            if (!capped && start == remaining) break;
-        }
-        MarketScan.Top top = new MarketScan.Top();
-        for (Map.Entry<MarketScan.Entry, Integer> plan : minimum.entrySet()) {
-            MarketScan.Entry e = plan.getKey();
-            long margin = e.profit / e.quantity;
-            int qty = plan.getValue();
-            int extra = (int) Math.min(e.quantity - qty, remaining / e.prices.buy);
-            qty += extra;
-            remaining -= (long) extra * e.prices.buy;
-            top.add(
-                    new MarketScan.Entry(
-                            e.quote,
-                            e.prices,
-                            qty,
-                            e.remaining,
-                            margin * qty,
-                            ranking.hourly(e.quote, margin, qty), ranking.cycleFactor(e.quote.id), e.signal));
-        }
-        return top.snapshot(pool.time, pool.scanned, pool.eligible, pool.filters);
-    }
-
-    private static double weight(MarketScan.Entry e) {
-        double roi = e.profit / ((double) e.quantity * e.prices.buy);
-        return Math.pow(
-                Math.max(1, e.hourly)
-                        * (1 + Math.min(1, roi))
-                        * Math.sqrt(Math.max(1, e.quote.analysis.liquidity)),
-                0.25);
+    static MarketScan allocate(MarketScan pool, int cash, int slots, long minTotal, Ranking ranking) {
+        return new PortfolioPlan(pool, cash, slots, minTotal, ranking, EMPTY,
+                new Concentration.Remaining(Concentration.OFF, cash, EMPTY),
+                PortfolioHistory.EMPTY, false).build();
     }
 }

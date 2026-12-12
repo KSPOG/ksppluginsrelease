@@ -27,9 +27,12 @@ final class Concentration {
                 used.merge(Research.category(t), Math.max(SlotBook.exposure(t), t.invested()), Long::sum);
         }
 
+        long groupRoom(String name) {
+            return Math.max(0, groupBudget - used.getOrDefault(Research.category(name), 0L));
+        }
+
         int cash(String name) {
-            long committed = used.isEmpty() ? 0 : used.getOrDefault(Research.category(name), 0L);
-            return (int) Math.max(0, Math.min(itemBudget, groupBudget - committed));
+            return (int) Math.min(itemBudget, groupRoom(name));
         }
     }
 
