@@ -142,6 +142,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         craftingStartXp = skillXp(Skill.CRAFTING);
         smithingStartXp = skillXp(Skill.SMITHING);
         lastCombatXpSampleAt = 0L;
+        coinsSampleAt = sampledCoins = 0L;
         skillProgressSampleAt = 0L;
         skillProgressMode = null;
         cachedSkillProgress = Collections.emptyList();
@@ -163,6 +164,12 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
                 return;
             }
             sampleActivity();
+            long sampleTime = System.currentTimeMillis();
+            if (sampleTime - coinsSampleAt >= 1_000L)
+            {
+                sampledCoins = geController.availableCoins();
+                coinsSampleAt = sampleTime;
+            }
             if (config.stopIfMembersWorld() && Rs2Player.isInMemberWorld())
             {
                 halt("F2P world required");
@@ -248,6 +255,16 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
 
             trackYield();
             if (method != null && method.wilderness() && wildernessSafety()) return;
+            if (method != null && SkillGoals.reached(config, method.skill, Rs2Player.getRealSkillLevel(method.skill)))
+            {
+                if (config.skillMode() == KspF2pGatheringProfitConfig.SkillMode.AUTO)
+                {
+                    effectiveMode = null;
+                    method = null;
+                }
+                status = "Skill goal reached";
+                return;
+            }
             if (method == null || (config.skillMode() != KspF2pGatheringProfitConfig.SkillMode.AUTO
                     && System.currentTimeMillis() - lastEval >= config.reevaluateMinutes() * 60_000L)) evaluate();
             if (method == null)
@@ -399,7 +416,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         {
             int processingGp = processingController.projectedProfitPerHour(processing);
             int estimatedXp = processing.recipe.estimatedXpPerHour();
-            double rating = score(processingGp, estimatedXp);
+            double rating = processingController.selectionScore(config, processing, processingGp, estimatedXp);
             if (rating > best)
             {
                 best = rating;
@@ -447,11 +464,11 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
 
         for (GatheringMethod candidate : GatheringMethod.values())
         {
-            int level = config.progressive()
-                    ? Rs2Player.getRealSkillLevel(candidate.skill)
-                    : startingLevel(candidate.skill);
+            int current = Rs2Player.getRealSkillLevel(candidate.skill);
+            int level = config.progressive() ? current : startingLevel(candidate.skill);
 
             if (!allowed(candidate)
+                    || SkillGoals.reached(config, candidate.skill, current)
                     || (candidate.wilderness() && config.avoidWilderness())
                     || level < candidate.level)
             {
@@ -1410,6 +1427,12 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     public String getGeStatus() { return geController.status(); }
     public long getGeQueuedValue() { return geController.queuedSaleValue(); }
     public long getAvailableCapital() { return geController.spendingBudget(config); }
+    private volatile long sampledCoins;
+    private long coinsSampleAt;
+    long observedCoins() { return sampledCoins; }
+    int batchAttempts() { return processingController.batchAttempts(); }
+    int plannedBatch() { return processingController.plannedBatch(); }
+    long estimatedInputs() { return processingController.estimatedInputs(); }
     public long getGeSpent() { return geController.spent(); }
     public long getGeReceived() { return geController.received(); }
 
@@ -1436,8 +1459,14 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     public String getLocation()
     {
         return isCombatMode() ? combatController.location()
-                : isProcessingMode() ? "Bank / furnace"
+                : isProcessingMode() ? productionLocation()
                 : KspF2pProfitLocationNames.gathering(location, method);
+    }
+    private String productionLocation()
+    {
+        ProcessingProfitMethod active = processingController.method();
+        if (active == null || active.recipe.station() == ProductionRecipe.Station.NONE) return "Bank";
+        return "Bank / " + active.recipe.station().name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ');
     }
     public String getGearHint() { return isCombatMode() ? combatController.gearHint() : "-"; }
     public EscapeState getEscape() { return escape; }
@@ -1455,9 +1484,10 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     {
         return isProcessingMode() ? processingController.grossOutputValue() : combatController.grossLootGp();
     }
-    public long getProcessingMargin() { return processingController.realizedMargin(); }
+    public long getProcessingMargin() { return processingController.estimatedMargin(); }
     public int getXpHour() { return isCombatMode() || isProcessingMode() ? 0 : xpHour; }
-    public int getFailures() { return isCombatMode() ? combatController.failures() : failures; }
+    public int getFailures() { return isCombatMode() ? combatController.failures()
+            : isProcessingMode() ? processingController.failures() : failures; }
     public int getHops() { return hops; }
     public int getGathered()
     {
@@ -1525,6 +1555,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         processingController.reset();
         geController.reset();
         effectiveMode = null;
+        coinsSampleAt = sampledCoins = 0L;
         skillProgressSampleAt = 0L;
         skillProgressMode = null;
         cachedSkillProgress = Collections.emptyList();

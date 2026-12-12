@@ -16,6 +16,7 @@ final class TrainingObjectiveScore
         double xp = Math.max(0, xpPerHour) / XP_REFERENCE;
         switch (objective)
         {
+            case CAPITAL_GROWTH:
             case MAX_GP: return gp;
             case MAX_XP: return xp;
             case GP_PRIORITY: return gp * 0.75 + xp * 0.25;
@@ -30,6 +31,17 @@ final class TrainingObjectiveScore
             default: throw new IllegalArgumentException("Unrecognized training objective " + objective);
         }
     }
+
+    // Discount GP/h by the replacement cost of one inventory, including owned inputs.
+    static double productionScore(Objective objective, int gp, int xp, int gpWeight, int xpWeight,
+                                  long batchCost)
+    {
+        double base = score(objective, gp, xp, gpWeight, xpWeight);
+        if (objective != Objective.CAPITAL_GROWTH) return base;
+        if (batchCost == Long.MAX_VALUE || gp <= 0) return Double.NEGATIVE_INFINITY;
+        return base / (1 + Math.max(0, batchCost) / GP_REFERENCE);
+    }
+
     static boolean prioritizesExperience(Objective objective, int gpWeight, int xpWeight)
     {
         return objective == Objective.MAX_XP || objective == Objective.XP_PRIORITY

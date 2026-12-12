@@ -1,4 +1,4 @@
-# KSP F2P Gathering Profit v0.0.25
+# KSP F2P Gathering Profit
 
 Profit-oriented F2P gathering, combat, Cooking, Crafting and Smithing for `KSPOG/ksppluginsrelease`.
 
@@ -549,3 +549,13 @@ and XP weight settings. Existing Balanced selections retain their saved
 weights. Profit only, Experience only, and the two priority presets also
 remain available. Combat uses the same scoring engine as gathering and
 processing, with the existing estimated XP model and supply restrictions.
+
+## Objectives and overlay on dev
+
+The six skill goals default to zero (disabled). A goal removes the skill from selection at the real level specified. Production checks again after depositing outputs, before restocking. It can finish the current inventory. A goal does not force AUTO to choose that skill.
+
+Capital growth divides projected GP per hour by (1 + replacement cost of one production inventory / 100,000 GP). It counts owned materials at the current buy quote, excludes tools already owned and rejects unavailable costs. Gathering and combat use their existing GP projections. This is a ranking heuristic.
+
+Observed coins include inventory and the last available bank snapshot, which can be stale or missing. A coin goal only displays progress. Spendable coins reflect the larger of the fixed and percentage reserves and the spending cap. Estimated production margin uses observed outputs and estimated costs of attempts, including failed iron smelts. It excludes sale tax and is not realized profit. GE collections are shown separately.
+
+Use the Overlay section to toggle financial, skill, production and activity details. Skill and capital settings keep their saved keys.
