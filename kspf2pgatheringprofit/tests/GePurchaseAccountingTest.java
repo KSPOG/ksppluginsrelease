@@ -4,6 +4,15 @@ public final class GePurchaseAccountingTest
 {
     public static void main(String[] args)
     {
+        check(!GePurchaseAccounting.plausibleReceipt(1000, 1));
+        check(GePurchaseAccounting.plausibleReceipt(1000, 980));
+        check(!GePurchaseAccounting.plausibleReceipt(1000, 1001));
+        check(!GePurchaseAccounting.plausibleReceipt(49, 48));
+        check(GePurchaseAccounting.validFill(10, 4, 50, 180, true, false));
+        check(!GePurchaseAccounting.validFill(10, 4, 50, 201, true, false));
+        check(!GePurchaseAccounting.validFill(10, 4, 50, 200, false, true));
+        check(GePurchaseAccounting.validFill(10, 0, 50, 0, false, false));
+        check(GePurchaseAccounting.validFill(2, 2, Integer.MAX_VALUE, 4000000000L, true, true));
         GePurchaseAccounting ledger = new GePurchaseAccounting();
         ledger.stage(450);
         check(ledger.confirmed() == 0);

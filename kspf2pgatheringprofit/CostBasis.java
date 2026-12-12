@@ -119,8 +119,7 @@ final class CostBasis
         Stock current = stock.get(item);
         long basis = remove(item, quantity, before);
         // Reject unrelated coin increases and receipts outside the supported tax range.
-        if (basis < 0 || consideration <= 0 || received > consideration
-                || received < consideration - consideration / 50)
+        if (basis < 0 || !GePurchaseAccounting.plausibleReceipt(consideration, received))
         {
             unknownSales = Math.addExact(unknownSales, quantity);
             return;

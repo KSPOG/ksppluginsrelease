@@ -174,7 +174,7 @@ final class GeCollectionJournal
         if (side == Side.BUY) basis.buy(item, filled, coins, before);
         else
         {
-            if (consideration >= coins && consideration - coins <= consideration / 50)
+            if (GePurchaseAccounting.plausibleReceipt(consideration, coins))
                 receiptDifference = Math.addExact(receiptDifference, consideration - coins);
             basis.sale(time, item, filled, coins, before, consideration);
         }

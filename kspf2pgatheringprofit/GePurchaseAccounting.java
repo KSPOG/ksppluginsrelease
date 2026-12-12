@@ -7,6 +7,19 @@ final class GePurchaseAccounting
     private long pendingCollection;
     private long pendingRecipeStock;
 
+    static boolean plausibleReceipt(long gross, long received)
+    {
+        return gross > 0 && received >= gross - gross / 50 && received <= gross;
+    }
+
+    static boolean validFill(int ordered, int filled, int limit, long amount, boolean buy, boolean complete)
+    {
+        if (ordered <= 0 || limit <= 0 || filled < 0 || filled > ordered || (complete && filled != ordered))
+            return false;
+        if (filled == 0) return amount == 0;
+        return amount >= filled && (!buy || amount <= (long) filled * limit);
+    }
+
     long confirmed() { return confirmed; }
 
     void stage(long filledCost)

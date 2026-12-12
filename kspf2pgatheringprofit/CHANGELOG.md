@@ -9,3 +9,7 @@ Verified with Source Loader 2.3.3 and Microbot 2.6.74. The in-game checklist in 
 ## 0.0.37 • Market risk screening
 
 Optional history screening now accounts for ingredient volatility as well as output volatility. Timed-out lookups no longer stall the queue. Future-dated cached quotes are rejected.
+
+## 0.0.38 • Verified trade accounting
+
+Added fill validation and consistent receipt checks across live accounting and journal replay. Small unrelated balance increases cannot confirm a larger sale. Interrupted trades still require manual reconciliation.
