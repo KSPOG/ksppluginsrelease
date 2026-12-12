@@ -77,6 +77,7 @@ public final class FlipperScript extends Script
     private long lastGrandExchangeAttempt;
     private long lastDecisionLogAt;
     private String lastDecisionState = "";
+    private boolean geInputShortcutDispatched;
     private static final long DECISION_LOG_INTERVAL_MS = 2_000L;
 
     @Inject
@@ -120,6 +121,11 @@ public final class FlipperScript extends Script
 
     private void tick()
     {
+        if (handleGeInputShortcut())
+        {
+            return;
+        }
+
         if (config.prepareInventory() && !inventoryPrepared)
         {
             Microbot.status = "Preparing GE inventory";
@@ -709,6 +715,84 @@ public final class FlipperScript extends Script
         return new Rs2NpcModel(npc).click(action);
     }
 
+    /**
+     * The GE quantity and price dialogues expose an E shortcut. Dispatch it once
+     * per distinct open dialogue, before the generic input guard can stall the
+     * follower. The client must be in GE offer setup and the chatbox must contain
+     * an exact known GE prompt; never send E to unrelated chatbox inputs.
+     */
+    private boolean handleGeInputShortcut()
+    {
+        GeInputPrompt prompt = readGeInputPrompt();
+        if (prompt == null)
+        {
+            geInputShortcutDispatched = false;
+            return false;
+        }
+
+        if (!actionReady())
+        {
+            return true;
+        }
+
+        if (!geInputShortcutDispatched)
+        {
+            geInputShortcutDispatched = true;
+            LOG.info("GE Flipper GE input shortcut | prompt={} key=VK_E", prompt);
+            Rs2Keyboard.keyPress(java.awt.event.KeyEvent.VK_E);
+            scheduleNextAction();
+            return true;
+        }
+
+        // If E is not accepted by this client/widget revision, preserve the
+        // established Copilot numeric-value pathway when a value is available.
+        CopilotPrompt copilotPrompt = readCopilotPrompt();
+        if (copilotPrompt != null)
+        {
+            applyCopilotPrompt(copilotPrompt);
+        }
+        else
+        {
+            Microbot.status = "Waiting for GE " + prompt + " input after E shortcut";
+            traceDecision("WAITING_GE_INPUT_AFTER_E_" + prompt);
+        }
+        return true;
+    }
+
+    private GeInputPrompt readGeInputPrompt()
+    {
+        return onClientThread(() ->
+        {
+            if (client.getVarcIntValue(VarClientID.MESLAYERMODE) != INPUT_OPEN_MODE
+                || !Rs2GrandExchange.isOfferScreenOpen())
+            {
+                return null;
+            }
+
+            Widget chatbox = client.getWidget(ComponentID.CHATBOX_CONTAINER);
+            if (chatbox == null)
+            {
+                return null;
+            }
+            for (Widget widget : descendants(chatbox))
+            {
+                String text = normalize(widget.getText()).toLowerCase(java.util.Locale.ROOT);
+                if (text.startsWith("set a price") || text.startsWith("set a price:"))
+                {
+                    return GeInputPrompt.PRICE;
+                }
+                if (text.startsWith("how many do you wish to buy")
+                    || text.startsWith("how many do you want to buy")
+                    || text.startsWith("how many do you wish to sell")
+                    || text.startsWith("how many do you want to sell"))
+                {
+                    return GeInputPrompt.QUANTITY;
+                }
+            }
+            return null;
+        }, null);
+    }
+
     private CopilotPrompt readCopilotPrompt()
     {
         return onClientThread(() ->
@@ -884,6 +968,7 @@ public final class FlipperScript extends Script
     public void shutdown()
     {
         inventoryPrepared = false;
+        geInputShortcutDispatched = false;
         nextActionAt = 0L;
         lastGrandExchangeAttempt = 0L;
         attemptedHighlights.clear();
@@ -1037,6 +1122,12 @@ public final class FlipperScript extends Script
             return value == null ? "" : value.replaceAll("<[^>]+>", "").trim();
         }
 
+    }
+
+    private enum GeInputPrompt
+    {
+        PRICE,
+        QUANTITY
     }
 
     private static final class CopilotPrompt
