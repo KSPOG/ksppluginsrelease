@@ -165,7 +165,8 @@ final class GeCollectionJournal
 
     private static void validate(long time, int item, int filled, int remaining, long coins) throws IOException
     {
-        if (time <= 0 || item <= 0 || filled <= 0 || remaining < 0 || coins <= 0)
+        if (time <= 0 || item <= 0 || filled <= 0 || remaining < 0
+                || (long) filled + remaining > Integer.MAX_VALUE || coins <= 0)
             throw new IOException("Invalid collection data");
     }
 
@@ -189,6 +190,12 @@ final class GeCollectionJournal
     {
         if (seen.contains(id)) return;
         validate(time, item, filled, remaining, coins);
+        // Reject non-replayable trades before changing the durable file.
+        if (id == null || side == null || before < -1 || consideration < 0
+                || coins > Long.MAX_VALUE - (side == Side.BUY ? purchases : receipts)
+                || (side == Side.SALE_RECEIPT && GePurchaseAccounting.plausibleReceipt(consideration, coins)
+                    && consideration - coins > Long.MAX_VALUE - receiptDifference))
+            throw new IOException("Invalid collection or overflowing total");
         write(id, id + "," + time + "," + side + "," + item + "," + filled + "," + remaining
                 + "," + coins + "," + before + "," + consideration);
         add(side, coins, remaining);

@@ -281,7 +281,11 @@ public class KspF2pGatheringProfitOverlay extends OverlayPanel
                 line("Price trend", String.format("%+.1f%%", market.trend * 100));
             }
             ProcessingProfitMethod recipe = script.currentProduction();
-            if (script.estimatedBurns()) line("Burn model", "Threshold estimate");
+            if (script.estimatedBurns())
+            {
+                long samples = script.yieldSamples();
+                line("Burn model", samples >= 20 ? "Measured (" + samples + ")" : "Threshold estimate");
+            }
             if (recipe != null && recipe.recipe.station() == ProductionRecipe.Station.TANNER)
                 line("Fee per hide", gp(recipe.recipe.feePerAttempt()));
             GeCollectionJournal journal = script.history().journal();

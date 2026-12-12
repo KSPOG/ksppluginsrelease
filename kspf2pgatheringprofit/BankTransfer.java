@@ -9,8 +9,9 @@ final class BankTransfer
     private final int before;
     private final long target;
     private final long started;
+    private final int epoch;
 
-    BankTransfer(int item, int before, int withdrawal, long started)
+    BankTransfer(int item, int before, int withdrawal, long started, int epoch)
     {
         if (item <= 0 || before < 0 || withdrawal < 0)
             throw new IllegalArgumentException("Invalid bank transfer");
@@ -19,11 +20,13 @@ final class BankTransfer
         // Zero denotes deposit-all for this item.
         target = withdrawal == 0 ? 0 : (long) before + withdrawal;
         this.started = started;
+        this.epoch = epoch;
     }
 
-    Result observe(int current, long now)
+    Result observe(int current, long now, int liveEpoch)
     {
-        if (current == target) return Result.COMPLETE;
+        // Inventory and bank container updates can arrive on different ticks.
+        if (current == target && liveEpoch > epoch && liveEpoch > 0) return Result.COMPLETE;
         if (current < Math.min(before, target) || current > Math.max(before, target)
                 || now < started || now - started >= 12000)
             return Result.REVIEW;

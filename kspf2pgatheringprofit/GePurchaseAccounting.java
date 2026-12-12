@@ -5,7 +5,11 @@ final class GePurchaseAccounting
 {
     private volatile long confirmed;
     private long pendingCollection;
-    private long pendingRecipeStock;
+
+    static boolean purchasedStock(int before, int filled, long present)
+    {
+        return before >= 0 && filled > 0 && present == (long) before + filled;
+    }
 
     static boolean returnedStock(int before, int sold, int remaining, long present)
     {
@@ -35,25 +39,15 @@ final class GePurchaseAccounting
         pendingCollection = filledCost;
     }
 
-    long acknowledgeCollection(boolean recipeTrip)
+    long acknowledgeCollection()
     {
         long cost = pendingCollection;
+        confirmed = Math.addExact(confirmed, cost);
         pendingCollection = 0;
-        if (recipeTrip) pendingRecipeStock += cost;
-        else confirmed += cost;
         return cost;
     }
 
-    void confirmRecipeStock()
-    {
-        confirmed += pendingRecipeStock;
-        pendingRecipeStock = 0;
-    }
-
-    void clearUnconfirmed()
-    {
-        pendingCollection = pendingRecipeStock = 0;
-    }
+    void clearUnconfirmed() { pendingCollection = 0; }
 
     void reset()
     {

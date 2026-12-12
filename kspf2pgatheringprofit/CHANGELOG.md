@@ -43,3 +43,7 @@ Recipe selection reuses skill and stock readings within one decision. Retained a
 - Reserve a coin slot when needed and confirm the entire Tan All batch before counting the output.
 - Check collection results even when the API fails to acknowledge a click. Use slot-specific collection when any other slot is occupied. Verify unsold stock before relisting.
 - Retained 91 recipes and 72 settings. Early salmon and redberry pie rates remain estimates.
+
+## 0.0.45 • Cooking estimates, restock recovery and bank confirmation
+
+Early salmon and redberry pie projections use observed yields after 20 reconciled attempts at the same level. The existing opt-in and owned-stock restrictions remain. Each recipe purchase now requires an exact stock increase before accounting or repricing. Saved history retains verified purchases across interrupted restocks and rejects invalid quantities and overflowing cash totals before writing. Production and GE transfers wait for both the requested inventory count and a fresh bank update.

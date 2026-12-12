@@ -40,7 +40,11 @@ final class KspF2pProcessingController
     private boolean sellPendingDeposit;
     private long nextActionAt, lastProgressAt, lastPickAt;
     private long bankAttemptAt, nextBankDiagnosticAt;
-    private int lastBurnt;
+    private int lastBurnt, startBurnt, batchLevel;
+    private final RangeYield yieldModel = new RangeYield();
+    private volatile long yieldSamples;
+
+    long yieldSamples() { return yieldSamples; }
     private GeCollectionJournal batchJournal;
     private int firstBefore, secondBefore, threadBefore, outputBefore;
     private int recordedAttempts, recordedOutputs, recordedThread;
@@ -76,7 +80,7 @@ final class KspF2pProcessingController
     private double success(ProcessingProfitMethod recipe)
     {
         return recipe.productionType == ProcessingProfitMethod.ProductionType.COOKING
-                ? RangeChance.success(recipe, cookingLevel, allowBurns) : recipe.recipe.successProbability();
+                ? yieldModel.estimate(recipe, cookingLevel, allowBurns) : recipe.recipe.successProbability();
     }
 
     int projectedXpPerHour(ProcessingProfitMethod recipe)
@@ -127,6 +131,7 @@ final class KspF2pProcessingController
         screen = enabled;
         marketHistory.poll(enabled);
         ProcessingProfitMethod active = method;
+        yieldSamples = active == null ? 0 : yieldModel.samples(active, cookingLevel);
         currentMarket = enabled && active != null ? marketHistory.lookup(active.outputId) : null;
         if (currentMarket != null) sampleMarket(active);
         else buySeconds = saleSeconds = -1;
@@ -147,6 +152,9 @@ final class KspF2pProcessingController
     void start(KspF2pProfitGe ge)
     {
         batchJournal = null;
+        yieldModel.clear();
+        yieldSamples = 0;
+        batchLevel = 0;
         recordedAttempts = recordedOutputs = recordedThread = 0;
         this.ge = ge;
         screen = false;
@@ -366,6 +374,8 @@ final class KspF2pProcessingController
         if (method != null && unsoldProduced > 0 && ge != null)
             LOG.info("KSP processing method change | previous={} unbankedOutputs={}", method, unsoldProduced);
         method = next;
+        batchLevel = 0;
+        yieldSamples = 0;
         plannedBatch = batchAttempts = 0;
         buySeconds = saleSeconds = -1;
         marketSampleAt = 0L;
@@ -451,7 +461,7 @@ final class KspF2pProcessingController
         var preferredBank = tanning ? TanningProduction.BANK : spinning ? WoolSpinningProduction.BANK : rangeCooking ? FishRangeProduction.BANK : null;
         if (transfer != null)
         {
-            BankTransfer.Result result = transfer.observe(Rs2Inventory.itemQuantity(transfer.item), now);
+            BankTransfer.Result result = transfer.observe(Rs2Inventory.itemQuantity(transfer.item), now, Rs2Bank.getBankLiveEpoch());
             if (result != BankTransfer.Result.COMPLETE)
             {
                 bankActionBlocked = result == BankTransfer.Result.REVIEW;
@@ -463,7 +473,9 @@ final class KspF2pProcessingController
         }
         confirmDepositedOutputs();
         int burntId = BakedFood.burntId(recipe.firstId);
-        int burnt = burntId == 0 ? 0 : Rs2Inventory.itemQuantity(burntId);
+        int burnt = recipe == ProcessingProfitMethod.COOK_SALMON && (batchLevel > 0 || estimatedBurns())
+                ? Rs2Inventory.itemQuantity("Burnt fish", true)
+                : burntId == 0 ? 0 : Rs2Inventory.itemQuantity(burntId);
         boolean unexpectedBurn = burnt > lastBurnt && lastProgressAt > 0 && !Rs2Bank.isOpen();
         lastBurnt = burnt;
         int produced = Rs2Inventory.itemQuantity(recipe.outputId);
@@ -560,6 +572,9 @@ final class KspF2pProcessingController
         {
             // Bank travel and withdrawal are not processing stalls. Restart
             // the production watchdog only after the next actual click.
+            if (inventoryApproved && batchLevel > 0 && !Rs2Bank.isOpen() && remaining == 0)
+                yieldModel.observe(recipe, batchLevel, cookingLevel, recordedAttempts, recordedOutputs, burnt - startBurnt);
+            batchLevel = 0;
             closeInventory();
             productionClickAt = lastConfirmedProductionAt = 0;
             awaitingProductionWidget = productionStarted = awaitingAnvilQuantity = jewelleryMakeAll = false;
@@ -778,6 +793,8 @@ final class KspF2pProcessingController
             }
             policy.commit(projection.getAsInt(), recipe.unitsHour, held);
             inventoryApproved = true;
+            batchLevel = estimatedBurns() ? cookingLevel : 0;
+            startBurnt = burnt;
             batchJournal = ge == null ? null : ge.history.journal();
             if (batchJournal != null)
             {
@@ -982,7 +999,7 @@ final class KspF2pProcessingController
     private void trackBankAction(int itemId, int withdrawal)
     {
         transfer = new BankTransfer(itemId, Rs2Inventory.itemQuantity(itemId), withdrawal,
-                System.currentTimeMillis());
+                System.currentTimeMillis(), Rs2Bank.getBankLiveEpoch());
     }
 
     boolean awaitingAction()
