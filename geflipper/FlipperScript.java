@@ -243,6 +243,35 @@ public final class FlipperScript extends Script
                         || Rs2Widget.isWidgetVisible(InterfaceID.Trademain.ACCEPT)
                         || Rs2Widget.isWidgetVisible(InterfaceID.Tradeconfirm.TRADE2ACCEPT))
                     return;
+                overlayStatus = "Waiting for GE offers - closing exchange";
+                Rs2GrandExchange.closeExchange();
+                if (!sleepUntil(() -> !Rs2GrandExchange.isOpen(), 3000))
+                {
+                    waiting.reset();
+                    scheduleNextAction();
+                    LOG.warn("GE Flipper logout cancelled: exchange interface did not close");
+                    return;
+                }
+                if (!config.smartWaiting() || !Microbot.isLoggedIn()
+                        || Rs2Combat.inCombat() || Rs2Bank.isOpen()
+                        || Microbot.pauseAllScripts.get() || isChatboxInputOpen()
+                        || Rs2Widget.isWidgetVisible(InterfaceID.Trademain.ACCEPT)
+                        || Rs2Widget.isWidgetVisible(InterfaceID.Tradeconfirm.TRADE2ACCEPT))
+                {
+                    waiting.reset();
+                    return;
+                }
+                // A fill may have arrived while closing the interface.
+                boolean stillReady = onClientThread(() ->
+                {
+                    waiting.observe(client.getGrandExchangeOffers(), System.currentTimeMillis());
+                    return waiting.ready(System.currentTimeMillis(), config.waitOfferAgeMinutes());
+                }, false);
+                if (!stillReady || Rs2GrandExchange.isOpen())
+                {
+                    waiting.reset();
+                    return;
+                }
                 overlayStatus = "Waiting for GE offers - logging out";
                 logoutRequestedAt = System.currentTimeMillis();
                 LOG.info("GE Flipper requesting logout for unchanged pending offers");
