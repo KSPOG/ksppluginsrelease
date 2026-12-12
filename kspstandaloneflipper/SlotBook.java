@@ -36,6 +36,8 @@ final class SlotBook {
 
     static long exposure(Trade t) {
         if (t.finished()) return 0;
+        if (t.receiptPhase == Trade.Phase.COLLECT_BUY && t.phase == Trade.Phase.REVIEW)
+            return (long) t.requested * t.buy;
         if (t.buying()
                 || t.phase == Trade.Phase.COLLECT_BUY
                 || (t.phase == Trade.Phase.REVIEW && t.purchased == 0))
@@ -85,13 +87,14 @@ final class SlotBook {
 
     // Keep room for each verified inventory position to return to the GE.
     int entrySlots(int free, int capacity) {
-        long held = open.stream().filter(t -> t.phase == Trade.Phase.HELD).count();
+        long held =
+                open.stream().filter(t -> t.phase == Trade.Phase.HELD || t.stockReview()).count();
         return Math.max(0, Math.min(capacity - open.size(), free - (int) held));
     }
 
     boolean safeForEntry(StandaloneFlipperScript.View v) {
         for (Trade t : open) {
-            if (t.phase == Trade.Phase.HELD) {
+            if (t.phase == Trade.Phase.HELD || t.stockReview()) {
                 if (t.outstanding() <= 0
                         || v.inventory.getOrDefault(t.item, 0) != t.outstanding()
                         || v.occupied.contains(t.item)) return false;
@@ -110,7 +113,9 @@ final class SlotBook {
     boolean stable(StandaloneFlipperScript.View v) {
         return v != null
                 && !open.isEmpty()
-                && open.stream().noneMatch(t -> t.phase == Trade.Phase.HELD)
+                && open.stream()
+                        .noneMatch(
+                                t -> t.phase == Trade.Phase.HELD || t.phase == Trade.Phase.REVIEW)
                 && safeForEntry(v);
     }
 
@@ -167,7 +172,12 @@ final class SlotBook {
             boolean cancel,
             boolean deferred) {
         if (t.phase == Trade.Phase.BUY_INTENT || t.phase == Trade.Phase.SELL_INTENT) return 0;
-        if (t.phase == Trade.Phase.REVIEW) return 7;
+        if (t.phase == Trade.Phase.REVIEW) {
+            if (t.stockReview()
+                    && v.inventory.getOrDefault(t.item, 0) == t.outstanding()
+                    && !v.occupied.contains(t.item)) return Integer.MAX_VALUE;
+            return 7;
+        }
         if (t.phase == Trade.Phase.HELD) {
             if (v.inventory.getOrDefault(t.item, 0) != t.outstanding()
                     || v.occupied.contains(t.item)) return v.spaces < 2 ? 1 : 3;
@@ -182,7 +192,7 @@ final class SlotBook {
                         || "CANCELLED_SELL".equals(offer.state);
         if (terminal) {
             if (!t.terminal.isEmpty() && deferred) return Integer.MAX_VALUE;
-            return v.spaces >= 2 ? 1 : 5;
+            return canCollect(offer, v) ? 1 : 5;
         }
         if (!SessionPolicy.same(t, offer)
                 || v.inventory.containsKey(t.item)
@@ -193,19 +203,59 @@ final class SlotBook {
         return Integer.MAX_VALUE;
     }
 
+    // A fully sold offer returns only GP. Do not wait for two empty item slots
+    // when the receipt fits the inventory coin stack.
+    static boolean canCollect(Trade.Offer offer, StandaloneFlipperScript.View v) {
+        if (offer == null) return false;
+        if (!"SOLD".equals(offer.state)) return v.spaces >= 2;
+        return offer.filled == offer.quantity
+                && offer.value > 0
+                && offer.value <= Integer.MAX_VALUE - v.coins
+                && (v.coins > 0 || v.spaces > 0);
+    }
+
+    private static long minimumUnits(MarketScan.Entry e, long minTotal) {
+        long margin = e.profit / e.quantity;
+        return Math.max(1, (minTotal + margin - 1) / margin);
+    }
+
+    // Cheapest cost of filling k slots from the remaining ranked candidates.
+    private static long[][] minimumCosts(List<MarketScan.Entry> entries, int slots, long minTotal) {
+        long[][] costs = new long[entries.size() + 1][slots + 1];
+        Arrays.fill(costs[entries.size()], 1, slots + 1, Long.MAX_VALUE);
+        for (int i = entries.size() - 1; i >= 0; i--) {
+            MarketScan.Entry e = entries.get(i);
+            long units = minimumUnits(e, minTotal);
+            for (int k = 1; k <= slots; k++) {
+                long rest = costs[i + 1][k - 1];
+                costs[i][k] = costs[i + 1][k];
+                if (units <= e.quantity && rest <= Integer.MAX_VALUE)
+                    costs[i][k] = Math.min(costs[i][k], rest + units * e.prices.buy);
+            }
+        }
+        return costs;
+    }
+
     // Fund the minimum viable quantity first. Only the highest ranked order is dispatched.
     // Recompute the plan after its debit so GP is never promised twice.
     static MarketScan allocate(
             MarketScan pool, int cash, int slots, long minTotal, Ranking ranking) {
         if (slots < 2 || pool.entries.size() < 2) return pool;
+        slots = Math.min(slots, pool.entries.size());
+        long[][] costs = minimumCosts(pool.entries, slots, minTotal);
+        while (slots > 1 && costs[0][slots] > cash) slots--;
+        if (slots == 1) return pool;
         long remaining = cash;
         double total = 0;
         Map<MarketScan.Entry, Integer> minimum = new LinkedHashMap<>();
-        for (MarketScan.Entry e : pool.entries) {
-            long margin = e.profit / e.quantity;
-            int units = (int) Math.max(1, (minTotal + margin - 1) / margin);
-            long cost = (long) units * e.prices.buy;
-            if (units > e.quantity || cost > remaining) continue;
+        for (int i = 0; i < pool.entries.size(); i++) {
+            MarketScan.Entry e = pool.entries.get(i);
+            long needed = minimumUnits(e, minTotal);
+            if (needed > e.quantity) continue;
+            int units = (int) needed;
+            long cost = needed * e.prices.buy;
+            if (cost > remaining || costs[i + 1][slots - minimum.size() - 1] > remaining - cost)
+                continue;
             remaining -= cost;
             minimum.put(e, units);
             total += weight(e);

@@ -196,7 +196,8 @@ final class History {
             SlotBook.exposure(t),
             t.buyReprices,
             t.reprices,
-            t.reason
+            t.reason,
+            t.diagnostic()
         };
     }
 
@@ -304,7 +305,13 @@ final class History {
                     committed.setText(
                             positions.length
                                     + " open transactions     Committed GP "
-                                    + book.reserved);
+                                    + book.reserved
+                                    + "     Reviews "
+                                    + book.open.stream()
+                                            .filter(t -> t.phase == Trade.Phase.REVIEW)
+                                            .count()
+                                    + "     Pending collections "
+                                    + book.open.stream().filter(Trade::collecting).count());
                 });
     }
 
@@ -491,14 +498,15 @@ final class History {
                         "Committed GP",
                         "Rebids",
                         "Resales",
-                        "Review");
+                        "Review",
+                        "Recovery / accounting");
         JTable slots = new JTable(managed);
         slots.setAutoCreateRowSorter(true);
         slots.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         for (int i = 0; i < managed.getColumnCount(); i++)
             slots.getColumnModel()
                     .getColumn(i)
-                    .setPreferredWidth(i == 11 ? 350 : i == 1 ? 190 : i == 2 || i == 8 ? 140 : 85);
+                    .setPreferredWidth(i >= 11 ? 350 : i == 1 ? 190 : i == 2 || i == 8 ? 140 : 85);
         JPanel live = new JPanel(new BorderLayout());
         committed = new JLabel();
         live.add(committed, BorderLayout.NORTH);

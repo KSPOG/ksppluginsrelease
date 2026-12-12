@@ -3,14 +3,57 @@ package net.runelite.client.plugins.microbot.kspstandaloneflipper;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Properties;
 import java.util.Set;
+import java.util.TreeSet;
 
-/** Session-only evidence. Never rebase a persisted submission or collection balance. */
+/** Only verified debit evidence survives a restart. Replacement permissions stay session-local. */
 final class RebidLedger {
     private final Set<String> debits = new HashSet<>();
     private final Map<Integer, Trade> eligible = new HashMap<>();
     private long balance = -1;
     private int world;
+
+    RebidLedger copy() {
+        RebidLedger result = new RebidLedger();
+        result.debits.addAll(debits);
+        result.eligible.putAll(eligible);
+        result.balance = balance;
+        result.world = world;
+        return result;
+    }
+
+    // Include the movement and its open debit IDs in the same checksummed row as the trade.
+    void checkpoint(Properties row) {
+        if (world <= 0 || balance < 0) return;
+        row.setProperty("gpWorld", Integer.toString(world));
+        row.setProperty("gpBalance", Long.toString(balance));
+        row.setProperty("gpDebits", String.join(",", new TreeSet<>(debits)));
+    }
+
+    boolean restore(Properties row, SlotBook positions, int currentWorld, long gp) {
+        clear();
+        world = currentWorld;
+        if (world <= 0 || !Integer.toString(world).equals(row.getProperty("gpWorld"))) return false;
+        long expected = gp;
+        // A crash between dispatch and reconciliation leaves the prior GP balance on disk.
+        for (Trade t : positions.open) {
+            if (t.collecting()) expected = t.coinsBefore;
+            if (t.phase == Trade.Phase.BUY_INTENT) expected = t.submissionCoins;
+        }
+        if (expected < 0 || !Long.toString(expected).equals(row.getProperty("gpBalance")))
+            return false;
+        Set<String> valid = new HashSet<>();
+        for (Trade t : positions.open) {
+            if ((t.phase == Trade.Phase.BUYING || t.phase == Trade.Phase.COLLECT_BUY)
+                    && t.dispatched
+                    && t.submissionCoins >= (long) t.buy * t.requested) valid.add(t.id);
+        }
+        for (String id : row.getProperty("gpDebits", "").split(","))
+            if (valid.contains(id)) debits.add(id);
+        balance = expected;
+        return !debits.isEmpty();
+    }
 
     void clear() {
         debits.clear();
@@ -56,9 +99,9 @@ final class RebidLedger {
         debits.add(t.id);
     }
 
-    // Only called after settlement and the durable journal write.
+    // Called on a staged copy after settlement, before the atomic journal write.
     boolean settled(Trade t, long gp, int limit) {
-        if (t.phase == Trade.Phase.REVIEW) {
+        if (t.phase == Trade.Phase.REVIEW && !t.stockReview()) {
             clear();
             return false;
         }
