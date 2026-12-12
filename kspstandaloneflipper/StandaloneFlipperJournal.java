@@ -296,7 +296,10 @@ final class StandaloneFlipperJournal {
         ReceiptRecovery receipts = new ReceiptRecovery();
         long funding = 0;
         OfferRecovery offers = new OfferRecovery();
+        Properties prior = new Properties();
         for (Properties row : rows(data)) {
+            verifyTransfer(prior, row);
+            prior = row;
             if ("BANK_CONFIRMED".equals(row.getProperty("state")) && row.containsKey("amount"))
                 funding = Math.addExact(funding, Integer.parseInt(row.getProperty("amount")));
             if (!row.containsKey("trade")) continue;
@@ -558,6 +561,18 @@ final class StandaloneFlipperJournal {
         }
     }
 
+    private static void verifyTransfer(Properties previous, Properties next) throws IOException {
+        boolean pending = "BANK_PENDING".equals(previous.getProperty("state"));
+        String state = next.getProperty("state");
+        if (!pending && !("BANK_CONFIRMED".equals(state) && next.containsKey("amount"))) return;
+        if (!pending || !("BANK_CONFIRMED".equals(state) || "BANK_UNCHANGED".equals(state))
+                || next.containsKey("trade")) throw new IOException("Unpaired bank receipt");
+        for (String key : new String[]{"inventory", "bank", "amount", "deadline"}) {
+            if (!previous.containsKey(key) || !previous.get(key).equals(next.get(key)))
+                throw new IOException("Mismatched withdrawal " + key);
+        }
+    }
+
     private void write(Properties observation, Properties expected) throws IOException {
         if (observation.getProperty("state") == null)
             throw new IOException("Observation requires state");
@@ -568,6 +583,7 @@ final class StandaloneFlipperJournal {
         if (expected != null && !current.equals(expected))
             throw new IOException("Journal changed by another instance");
         if (current.equals(observation)) return;
+        verifyTransfer(current, observation);
         int size = Integer.parseInt(p.getProperty("count"));
         checkAppend(p, size, observation);
         if (size > 0 && size % 256 == 0) p = compact(p, System.currentTimeMillis());

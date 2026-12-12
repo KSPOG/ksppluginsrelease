@@ -150,6 +150,7 @@ public final class StandaloneFlipperScript extends Script {
         long ticket = workers.start();
         if (ticket == 0) return false;
         currentTicket = ticket;
+        retryStart = 0;
         try {
             mainScheduledFuture =
                     scheduledExecutorService.scheduleWithFixedDelay(
@@ -166,7 +167,20 @@ public final class StandaloneFlipperScript extends Script {
         try {
             synchronized (this) {
                 if (ticket != currentTicket) return;
-                if (!running) initialize();
+                if (!running) {
+                    if (retryStart != 0 && System.nanoTime() - retryStart < 0) return;
+                    try {
+                        initialize();
+                        retryStart = 0;
+                    } catch (RuntimeException failure) {
+                        running = false;
+                        if (market != null) market.close();
+                        retryStart = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+                        status = "Initialization failed - retry in 30s";
+                        LOG.warn("Standalone Flipper | initialization failed", failure);
+                        return;
+                    }
+                }
             }
             long cpu = cpuTime();
             long start = System.nanoTime();
@@ -196,7 +210,7 @@ public final class StandaloneFlipperScript extends Script {
         }
     }
 
-    private long currentTicket, cpuNanos;
+    private long currentTicket, cpuNanos, retryStart;
 
     private void initialize() {
         running = true;
@@ -557,7 +571,6 @@ public final class StandaloneFlipperScript extends Script {
         String name = view.name;
         account = name;
         journal = new StandaloneFlipperJournal(name);
-        research.lossLimit = journal.dailyLimit();
         research.restore(journal);
         StandaloneFlipperJournal.Snapshot restored =
                 journal.startup(limits, System.currentTimeMillis());
@@ -913,6 +926,21 @@ public final class StandaloneFlipperScript extends Script {
         last = next;
     }
 
+    // Only reachable before withdrawX. A false API result still needs receipt reconciliation.
+    private boolean cancelUnsentFunding(long now) throws java.io.IOException {
+        Properties next = transfer.snapshot("BANK_UNCHANGED");
+        next.setProperty("dispatch", "NOT_SENT");
+        journal.save(next, last);
+        last = next;
+        journalStatus = journal.integrity();
+        transfer = null;
+        funded = true;
+        funding.completed(now);
+        recoveryStatus = "Funding cancelled before dispatch - conditions changed";
+        report(recoveryStatus);
+        return true;
+    }
+
     private boolean fund(View v, long now) throws java.io.IOException {
         if (transfer != null) {
             if (!bankReady(v, now)) return true;
@@ -1000,6 +1028,10 @@ public final class StandaloneFlipperScript extends Script {
             report("Need inventory space before banking");
             return true;
         }
+        if (fundingPolicy.capitalAuto && market.quotes().isEmpty()) {
+            report("Waiting for usable quotes before funding");
+            return true;
+        }
         if (!bankReady(v, now)) return true;
         int amount = (int) Math.min(needed, v.bank);
         if (amount == 0) {
@@ -1029,17 +1061,26 @@ public final class StandaloneFlipperScript extends Script {
                 || v.bankEpoch != check.bankEpoch || check.bankEpoch != Rs2Bank.getBankLiveEpoch()
                 || !sessionAllowed()
                 || !config.fundFromBank()
-                || !Rs2Bank.isOpen()) return true;
+                || !Rs2Bank.isOpen()) return cancelUnsentFunding(now);
+        AdaptivePolicy latest = policy(book);
         if (SessionPolicy.effectiveInvalid(config) != null
-                || research.paused() || !research.verifyCaps() || policy(book).pauseSeconds > 0
-                || (policy(book).capitalAuto && market.risk.market.percent == 0)
+                || !research.verifyEntry() || latest.pauseSeconds > 0
+                || latest.capitalAuto != fundingPolicy.capitalAuto
+                || (latest.capitalAuto && (latest.protection.model != fundingPolicy.protection.model
+                        || market.quotes().isEmpty()))
                 || amount
                         != SessionPolicy.topUp(
                                 check.coins,
                                 check.bank,
                                 config.budget(),
                                 fundingCap(),
-                                config.reserve())) return true;
+                                config.reserve())) {
+            // The account and open bank were verified above. Close only this funding session.
+            cancelUnsentFunding(now);
+            closingBank = true;
+            bankDeadline = now + 15000;
+            return true;
+        }
         boolean sent = Rs2Bank.withdrawX(ItemID.COINS, amount);
         LOG.info("Standalone Flipper | bank GP requested={} dispatched={}", amount, sent);
         nextAction = System.currentTimeMillis() + 1000;
@@ -1363,6 +1404,7 @@ public final class StandaloneFlipperScript extends Script {
             panel.discovery.publish(market.automated.snapshot, ranking, market.status());
             panel.strategies.publish(market.tape.strategies);
             panel.publishExecution(execution, now, ExecutionModel.active(book.open));
+            panel.publishSettings(research.lossLimit, research.caps, research.limitStatus());
             panel.publishRisk(policy(book), book, now);
         }
         ResearchPanel.Request request = showing && !history.dismissed() && panel != null
@@ -1981,7 +2023,7 @@ public final class StandaloneFlipperScript extends Script {
         persist();
         // Re-run the same eligibility rules after the durable write, including live config changes.
         if (SessionPolicy.effectiveInvalid(config) != null
-                || !research.verifyCaps()
+                || !research.verifyEntry()
                 || !matches(pick, choose(System.currentTimeMillis(), before))
                 || !unchanged(v, active, 0, before)
                 || book.reserved > policy(before).budget
@@ -2632,9 +2674,7 @@ public final class StandaloneFlipperScript extends Script {
             Trade refunded = refunds.get(q.id);
             boolean rebid = refunded != null;
             // Keep repricing and exits independent of simulated strategy results.
-            ResearchSignal signal = rebid ? normal : normal.adapt(strategies, q, now, p, r.pricing);
-            if (signal != normal && execution.rollback(q, r.pricing, signal.validatedOffset, now))
-                signal = normal;
+            ResearchSignal signal = normal.forEntry(strategies, execution, q, now, p, r.pricing, rebid);
             MarketAnalysis.Prices prices = signal == normal ? prior : signal.prices(q, base);
             if (rebid
                     ? refunded.buyReprices >= retryLimit()
@@ -2711,7 +2751,7 @@ public final class StandaloneFlipperScript extends Script {
         MarketScan result =
                 new PortfolioPlan(top.snapshot(now, scanned, eligible, filters), cash,
                         positions.entrySlots(freeSlots, capacity), p.minTotal, ranking, positions, caps,
-                        market.tape.portfolio, p.capitalAuto).build();
+                        market.tape.portfolio, p.capitalAuto, p.protection).build();
         StandaloneFlipperConfig.Pricing strategy =
                 result.best() == null
                         ? (p.marketAuto ? p.profile : config.pricingStrategy())
@@ -2762,10 +2802,16 @@ public final class StandaloneFlipperScript extends Script {
         if (!workers.stop()) return;
         currentTicket = 0;
         running = false;
-        logoutTitle.clear();
-        history.close();
-        super.shutdown();
-        if (market != null) market.close();
+        try {
+            logoutTitle.clear();
+            history.close();
+        } finally {
+            try {
+                super.shutdown();
+            } finally {
+                if (market != null) market.close();
+            }
+        }
         scan = MarketScan.EMPTY;
         nextLogoutCheck = 0;
         status = "Stopped";
