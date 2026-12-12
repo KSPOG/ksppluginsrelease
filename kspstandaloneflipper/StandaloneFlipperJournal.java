@@ -21,6 +21,97 @@ import java.util.UUID;
 /** Account snapshots retain trade outcomes and purchase timing across compaction. */
 final class StandaloneFlipperJournal {
     private final Path file;
+    private volatile String integrity = "Not checked";
+    private boolean recovered;
+
+    String integrity() {
+        return integrity;
+    }
+
+    private Path side(String suffix) {
+        return file.resolveSibling(file.getFileName() + suffix);
+    }
+
+    private Properties head(Properties data) {
+        Properties p = new Properties();
+        p.setProperty("account", file.getFileName().toString());
+        p.setProperty("commit", data.getProperty("checksum"));
+        p.setProperty("count", data.getProperty("count"));
+        p.setProperty("checksum", digest(p));
+        return p;
+    }
+
+    private void verifyHead(Properties data) throws IOException {
+        if (!"3".equals(data.getProperty("schema"))
+                || !file.getFileName().toString().equals(data.getProperty("account"))
+                || !digest(data).equals(data.getProperty("checksum"))
+                || !head(data).equals(read(side(".head"))))
+            throw new IOException("Account or committed checksum mismatch");
+        count(data);
+    }
+
+    // Only the startup path may repair a primary. Ordinary reads and writes fail closed.
+    synchronized Snapshot startup(BuyLimits limits, long now) throws IOException {
+        recovered = false;
+        Files.createDirectories(file.getParent());
+        try (FileChannel channel = FileChannel.open(side(".lock"),
+                    StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+                java.nio.channels.FileLock lock = channel.tryLock()) {
+            if (lock == null) throw new IOException("Journal busy");
+            if (Files.notExists(side(".head"))) {
+                Properties data = ledger();
+                if (data.containsKey("account") || Files.exists(side(".mirror")))
+                    throw new IOException("Commit receipt missing");
+                Snapshot state = replay(data, limits, now);
+                integrity = data.getProperty("count").equals("0") ? "New journal"
+                        : "Legacy / " + data.getProperty("count") + " records";
+                return state;
+            }
+            Properties data;
+            try {
+                data = read(file);
+                verifyHead(data);
+            } catch (IOException damaged) {
+                try {
+                    data = read(side(".mirror"));
+                    verifyHead(data);
+                    Snapshot verified = replay(data, new BuyLimits(), now);
+                    new SlotBook(verified.trades.values());
+                    if ("BANK_PENDING".equals(verified.last.getProperty("state"))) {
+                        if (verified.trades.values().stream().anyMatch(t -> !t.finished()))
+                            throw new IOException("Conflicting bank transfer");
+                        SessionPolicy.Withdrawal.restore(verified.last);
+                    }
+                } catch (IOException | RuntimeException invalid) {
+                    throw new IOException("Primary invalid and no verified current mirror", invalid);
+                }
+                if (Files.exists(file)) Files.copy(file, side(".damaged-" + UUID.randomUUID()));
+                atomicWrite(file, data);
+                verifyHead(read(file));
+                recovered = true;
+            }
+            Snapshot state = replay(data, limits, now);
+            if (!recovered) {
+                try {
+                    verifyHead(read(side(".mirror")));
+                } catch (IOException damaged) {
+                    atomicWrite(side(".mirror"), data);
+                    verifyHead(read(side(".mirror")));
+                }
+            }
+            describe(data);
+            return state;
+        } catch (IOException | RuntimeException failure) {
+            integrity = "Blocked / " + (failure instanceof IOException
+                    ? failure.getMessage() : "Invalid journal records or lock conflict");
+            throw new IOException(integrity, failure);
+        }
+    }
+
+    private void describe(Properties data) {
+        integrity = (recovered ? "Restored verified mirror" : "Verified")
+                + " / " + data.getProperty("count") + " records";
+    }
 
     StandaloneFlipperJournal(String account) {
         this(
@@ -96,7 +187,10 @@ final class StandaloneFlipperJournal {
     }
 
     synchronized Snapshot restore(BuyLimits limits, long now) throws IOException {
-        Properties data = ledger();
+        return replay(ledger(), limits, now);
+    }
+
+    private static Snapshot replay(Properties data, BuyLimits limits, long now) throws IOException {
         Map<String, Trade> trades = new LinkedHashMap<>();
         ReceiptRecovery receipts = new ReceiptRecovery();
         long funding = 0;
@@ -182,7 +276,10 @@ final class StandaloneFlipperJournal {
         int size = Integer.parseInt(p.getProperty("count"));
         if (size != rows.size()) throw new IOException("Record count mismatch");
         Properties[] result = new Properties[size];
-        for (int i = 0; i < size; i++) result[i] = rows.get(Integer.toString(i));
+        for (int i = 0; i < size; i++) {
+            result[i] = rows.get(Integer.toString(i));
+            if (result[i] == null) throw new IOException("Missing journal record " + i);
+        }
         return result;
     }
 
@@ -253,7 +350,7 @@ final class StandaloneFlipperJournal {
 
     private Properties ledger() throws IOException {
         if (Files.notExists(file)) {
-            if (Files.exists(backup()))
+            if (Files.exists(backup()) || Files.exists(side(".head")) || Files.exists(side(".mirror")))
                 throw new IOException("Primary journal missing; backup requires review");
             Properties empty = new Properties();
             empty.setProperty("schema", "2");
@@ -261,6 +358,10 @@ final class StandaloneFlipperJournal {
             return empty;
         }
         Properties p = read(file);
+        if (p.containsKey("account") || Files.exists(side(".head"))) {
+            verifyHead(p);
+            return p;
+        }
         if (p.getProperty("schema") == null) {
             if (p.getProperty("state") == null || p.getProperty("itemId") == null)
                 throw new IOException("Unrecognized legacy journal");
@@ -328,6 +429,8 @@ final class StandaloneFlipperJournal {
         if (observation.getProperty("state") == null)
             throw new IOException("Observation requires state");
         Properties p = ledger();
+        if (!p.containsKey("account") && (Files.exists(side(".head")) || Files.exists(side(".mirror"))))
+            throw new IOException("Unverified journal generation");
         Properties current = latest(p);
         if (expected != null && !current.equals(expected))
             throw new IOException("Journal changed by another instance");
@@ -336,6 +439,7 @@ final class StandaloneFlipperJournal {
         if (size > 0 && size % 256 == 0) p = compact(p, System.currentTimeMillis());
         append(p, observation);
         p.setProperty("schema", "3");
+        p.setProperty("account", file.getFileName().toString());
         p.setProperty("checksum", digest(p));
         Files.createDirectories(file.getParent());
         if (Files.exists(file)) {
@@ -347,7 +451,12 @@ final class StandaloneFlipperJournal {
                 Files.deleteIfExists(tmp);
             }
         }
+        // The small receipt is the commit point. Before it changes, the old primary
+        // is authoritative. Afterwards, only the matching generation may be restored.
+        atomicWrite(side(".mirror"), p);
+        atomicWrite(side(".head"), head(p));
         atomicWrite(file, p);
+        describe(p);
     }
 
     private static void atomicWrite(Path target, Properties p) throws IOException {

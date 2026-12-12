@@ -58,6 +58,14 @@ public final class CompatibilityTest {
         assert hook.getReturnType() == void.class;
         assert GrandExchangeOffer.class.getMethod("getSpent").getReturnType() == long.class;
         assert GrandExchangeOffer.class.getMethod("getPrice").getReturnType() == long.class;
+        for (String action : new String[] {"walkToGrandExchange", "openExchange", "isOfferScreenOpen"})
+            assert Rs2GrandExchange.class.getMethod(action).getReturnType() == boolean.class;
+        Class<?> bank = net.runelite.client.plugins.microbot.util.bank.Rs2Bank.class;
+        assert bank.getMethod("getBankLiveEpoch").getReturnType() == int.class;
+        for (String action : new String[] {"hasWithdrawAsNote", "isBankPinWidgetVisible", "openBank"})
+            assert bank.getMethod(action).getReturnType() == boolean.class;
+        assert net.runelite.client.plugins.microbot.util.bank.enums.BankLocation.class
+                .getMethod("getWorldPoint").getReturnType() == net.runelite.api.coords.WorldPoint.class;
         assert Rs2GrandExchange.class
                         .getMethod("collectOffer", GrandExchangeSlots.class, boolean.class)
                         .getReturnType()

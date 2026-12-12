@@ -88,7 +88,7 @@ Open **Managed slots** to follow active offers and **Transactions** to inspect c
 
 ![In-game overlay](images/overlay.webp)
 
-The overlay is the quickest way to see what the plugin is doing. The screenshots show an earlier layout. In v2.8.0, scroll horizontally in wide tables to see the new columns.
+The overlay is the quickest way to see what the plugin is doing. The overlay shows up to four positions. Open **Managed slots** for the full list. Performance and Decisions show the v3.0.0 dashboard with simulated data. The other screenshots show earlier versions. In v3.0.0, scroll horizontally in wide tables to see the new columns.
 
 | Field | How to use it |
 | --- | --- |
@@ -114,7 +114,7 @@ Enable **Open dashboard and history** in Statistics to open the dashboard. Closi
 
 ### Performance — check actual results
 
-![Performance dashboard](images/performance.webp)
+![Performance dashboard](images/performance-v3.png)
 
 **1. Check what you can spend.** Read the six figures above the period table.
 
@@ -162,7 +162,25 @@ Select this tab to see each active position, requested/bought/sold quantities, b
 
 ### Decisions — understand why the plugin is waiting
 
-![Decisions](images/decisions.png)
+![Decisions](images/decisions-v3.png)
+
+### Check journal health after a restart
+
+Open **Decisions** and find **Journal integrity**. The record count includes historical
+observations, so it can exceed the number of trades.
+
+- **New journal** or **Legacy** means the account has no mirrored save yet. If history
+  unexpectedly looks empty, stop and check the account and client directory.
+- **Verified** means the saved account and checksum matched the commit receipt.
+- **Restored verified mirror** means the primary was repaired. Check **Managed slots**
+  against the exchange before changing offers. Recovery alone never proves a sale.
+- **Blocked** or a journal error on the overlay means trading stopped. Close the plugin
+  in every client, copy the entire `~/.runelite/ksp/standalone-flipper/` folder to a
+  safe location, and retain the log. On Windows start at `%USERPROFILE%\.runelite\ksp\standalone-flipper`.
+  Preserve the primary, `.mirror`, `.head`, `.bak` and any `.damaged-*` files.
+  Never rename an old backup over the primary. If a single-client restart still fails,
+  keep trading paused and report the error privately.
+
 
 Check this tab when a purchase is not being made or the effective settings differ from saved values. It shows the current capital allocation, reserve, item cap, pricing logic, market filters, timing thresholds, scan rejection counts and top candidate.
 

@@ -56,7 +56,9 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
                 script.availableCoins() < 0 ? "Waiting for inventory" : gp(script.availableCoins()),
                 Color.WHITE);
         title("CAPITAL & RECOVERY", Color.LIGHT_GRAY);
-        wrapped(script.recoveryStatus(), Color.WHITE);
+        String journal = script.journalStatus();
+        wrapped("Journal • " + journal, journal.startsWith("Verified") ? Color.LIGHT_GRAY : Color.ORANGE);
+        if (!journal.equals(script.recoveryStatus())) wrapped(script.recoveryStatus(), Color.WHITE);
         line(
                 "Available to trade",
                 script.availableCoins() < 0 ? "-" : gp(script.capital()),
@@ -77,7 +79,12 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
         Trade trade = positions.open.size() == 1 ? positions.open.get(0) : null;
         if (positions.open.size() > 1) {
             title("MANAGED TRANSACTIONS", Color.LIGHT_GRAY);
+            int shown = 0;
             for (Trade t : positions.open) {
+                if (shown++ == 4) {
+                    wrapped("+" + (positions.open.size() - 4) + " more in Managed slots", Color.LIGHT_GRAY);
+                    break;
+                }
                 String name = t.name.length() > 15 ? t.name.substring(0, 14) + "…" : t.name;
                 String slot = t.phase == Trade.Phase.HELD ? "–" : Integer.toString(t.slot + 1);
                 line(

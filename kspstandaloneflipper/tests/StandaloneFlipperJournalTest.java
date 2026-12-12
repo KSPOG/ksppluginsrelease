@@ -36,6 +36,10 @@ public final class StandaloneFlipperJournalTest {
             throw new AssertionError("tamper accepted");
         } catch (java.io.IOException expected) {
         }
+        // A pre-mirror installation has no commit receipt for this account.
+        Path legacy = Files.createTempDirectory("legacy-flipper-test");
+        a = new StandaloneFlipperJournal(legacy, "Alice");
+        file = legacy.resolve(file.getFileName());
         Files.writeString(file, "itemId=42\nstate=BOUGHT\n");
         assert "LEGACY_REVIEW".equals(a.load().getProperty("certainty"));
         Files.writeString(file, "schema=2\ncount=9\n");

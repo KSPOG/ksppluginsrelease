@@ -207,7 +207,32 @@ final class History {
                 trades, snapshotGeneration == epoch ? cached : null);
         cached = snapshot;
         snapshotGeneration = epoch;
-        Object[][] data = {
+        // Fills may arrive every tick. Refresh the historical windows on settlement,
+        // a new review or the clock interval, independently of live balances.
+        if (periodEpoch != epoch || periodsDue <= now || periodCount != lifetime.count
+                || periodReviews != lifetime.reviews || periodRecovered != lifetime.recovered
+                || periodSales != lifetime.bankSales) {
+            periodEpoch = epoch;
+            periodsDue = now + 30000;
+            periodCount = lifetime.count;
+            periodReviews = lifetime.reviews;
+            periodRecovered = lifetime.recovered;
+            periodSales = lifetime.bankSales;
+            periodData = periods(trades, session, lifetime, now);
+        }
+        Object[][] data = periodData;
+        post(epoch, () -> {
+            if (frame == null) return;
+            refreshRows(periods, data);
+            profits.render(snapshot, session, seconds);
+        });
+    }
+
+    private long periodEpoch = -1, periodsDue, periodCount, periodReviews, periodRecovered, periodSales;
+    private Object[][] periodData;
+
+    static Object[][] periods(Collection<Trade> trades, Stats session, Stats lifetime, long now) {
+        return new Object[][] {
             metrics("Session", session),
             metrics("24 hours", new Stats(trades, now - 86400000L)),
             metrics("7 days", new Stats(trades, now - 604800000L)),
@@ -220,12 +245,6 @@ final class History {
             metrics("F2P", new Stats(trades, 0, "F2P")),
             metrics("Unknown", new Stats(trades, 0, "Unknown"))
         };
-        post(epoch,
-                () -> {
-                    if (frame == null) return;
-                    refreshRows(periods, data);
-                    profits.render(snapshot, session, seconds);
-                });
     }
 
     void opportunities(MarketScan scan, StandaloneFlipperConfig.Pricing strategy, String evidence) {
@@ -569,7 +588,7 @@ final class History {
     }
 
     private void create() {
-        frame = new JFrame("KSP • Standalone GE Flipper");
+        frame = new JFrame("KSP • Standalone GE Flipper " + StandaloneFlipperPlugin.VERSION);
         frame.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
         frame.addWindowListener(new java.awt.event.WindowAdapter() {
             @Override
@@ -577,6 +596,13 @@ final class History {
                 if (event.getWindow() == frame) dismiss();
             }
         });
+        frame.setContentPane(content());
+        frame.setSize(1160, 710);
+        frame.setMinimumSize(new java.awt.Dimension(970, 625));
+        frame.setVisible(true);
+    }
+
+    JPanel content() {
         model =
                 new DefaultTableModel(HEAD, 0) {
                     private static final long serialVersionUID = 1L;
@@ -756,7 +782,7 @@ final class History {
                         "Recovered", "In review", "Forecast GP", "Matched GP", "Bank sale GP");
         JTable dashboard = new JTable(periods);
         ProfitDashboard.format(dashboard, 6, 7, 8, 9);
-        dashboard.setRowHeight(32);
+        dashboard.setRowHeight(28);
         int[] widths = {92, 56, 56, 68, 144, 144, 134, 105, 108, 141};
         for (int i = 0; i < widths.length; i++) {
             javax.swing.table.TableColumn column = dashboard.getColumnModel().getColumn(i);
@@ -766,7 +792,7 @@ final class History {
         for (int i = widths.length; i < periods.getColumnCount(); i++)
             dashboard.getColumnModel().getColumn(i).setPreferredWidth(i == 12 || i == 13 ? 255 : 140);
         dashboard.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
-        dashboard.setPreferredScrollableViewportSize(new java.awt.Dimension(960, 128));
+        dashboard.setPreferredScrollableViewportSize(new java.awt.Dimension(960, 140));
         opportunities =
                 readOnly(
                         "Item",
@@ -880,11 +906,10 @@ final class History {
         itemPanel.add(itemCsv, BorderLayout.SOUTH);
         tabs.addTab("Item performance", itemPanel);
         tabs.addTab("Bank stock", stockPanel());
-        frame.add(tabs);
-        frame.add(profits.header, BorderLayout.NORTH);
-        frame.setSize(1160, 710);
-        frame.setMinimumSize(new java.awt.Dimension(970, 625));
-        frame.setVisible(true);
+        JPanel root = new JPanel(new BorderLayout());
+        root.add(tabs);
+        root.add(profits.header, BorderLayout.NORTH);
+        return root;
     }
 
     void dismiss() {

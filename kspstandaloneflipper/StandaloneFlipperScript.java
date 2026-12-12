@@ -223,6 +223,8 @@ public final class StandaloneFlipperScript extends Script {
         session = lifetime = new History.Stats(Collections.emptyList(), 0);
         availableCoins = -1;
         bankCoins = -1;
+        journalStatus = "Waiting for account";
+        resultsChanged = true;
         recoveryStatus = "Waiting for account";
         startedAt = System.nanoTime();
         previousStatus = "";
@@ -456,6 +458,13 @@ public final class StandaloneFlipperScript extends Script {
                 .orElse(null);
     }
 
+    private boolean resultsChanged;
+    private volatile String journalStatus = "Waiting for account";
+
+    String journalStatus() {
+        return journalStatus;
+    }
+
     private void publish() {
         book = new SlotBook(trades.values(), automaticReview.isolated);
         comparisons.clear();
@@ -468,23 +477,28 @@ public final class StandaloneFlipperScript extends Script {
             long until = t.cooldownUntil(staleMinutes);
             if (until > 0) cooldown.merge(t.item, until, Math::max);
         }
-        ranking = new Ranking(trades.values());
+        // Open fills change reservations, not the ranking of settled items.
+        if (resultsChanged) {
+            ranking = new Ranking(trades.values());
+            growth = ranking.growthLabel();
+            resultsChanged = false;
+        }
         if (ranking.pauseSeconds(System.currentTimeMillis()) > 0 && policy(book).capitalAuto) {
             scan = MarketScan.EMPTY;
             if (showing) history.clearOpportunities("Loss protection - new buys paused");
         }
-        growth = ranking.growthLabel();
         lifetime = new History.Stats(trades.values(), 0);
         session = new History.Stats(trades.values(), sessionStart);
+        boolean previouslyShowing = showing;
         showing = config.showHistory();
-        if (showing && running) {
+        if (showing && running && !history.dismissed()) {
             history.update(trades.values(), ranking, book, () -> running);
             history.rate(session, runtimeSeconds(), book, availableCoins, capital());
             history.dashboard(
                     trades.values(), session, lifetime, System.currentTimeMillis(), runtimeSeconds());
             nextDashboard = System.currentTimeMillis() + 30000;
             nextTable = 0;
-        } else history.close();
+        } else if (previouslyShowing && !showing) history.close();
     }
 
     // A sibling may have settled after the last update of the surviving offer.
@@ -504,7 +518,9 @@ public final class StandaloneFlipperScript extends Script {
         account = name;
         journal = new StandaloneFlipperJournal(name);
         StandaloneFlipperJournal.Snapshot restored =
-                journal.restore(limits, System.currentTimeMillis());
+                journal.startup(limits, System.currentTimeMillis());
+        journalStatus = journal.integrity();
+        LOG.info("Standalone Flipper | journal={}", journalStatus);
         last = restored.last;
         confirmedFunding = restored.confirmedFunding;
         returningOffer = restored.offers;
@@ -584,6 +600,7 @@ public final class StandaloneFlipperScript extends Script {
             orphan.group().checkpoint(next, book, active, reviewWorld);
         ReceiptRecovery receipts = lateReceipt.stage(previous, active, next);
         journal.save(next, last);
+        journalStatus = journal.integrity();
         lateReceipt = receipts;
         refunds = staged;
         last = next;
@@ -600,6 +617,7 @@ public final class StandaloneFlipperScript extends Script {
                 active.proceeds,
                 active.reason);
         recoveryStatus = active.phase == Trade.Phase.REVIEW ? active.reason : active.phase.name();
+        if (active.phase == Trade.Phase.COMPLETE) resultsChanged = true;
         if (active.finished()) {
             if (previous != null && previous.phase == Trade.Phase.REVIEW && book.open.size() == 1
                     && transfer == null && active.phase == Trade.Phase.ARCHIVED) {
@@ -845,6 +863,7 @@ public final class StandaloneFlipperScript extends Script {
     private void saveTransfer(String state) throws java.io.IOException {
         Properties next = transfer.snapshot(state);
         journal.save(next, last);
+        journalStatus = journal.integrity();
         last = next;
     }
 
@@ -1360,6 +1379,7 @@ public final class StandaloneFlipperScript extends Script {
                 scan = MarketScan.EMPTY;
                 transactionState = "Account changed";
                 freeInventory = tradeableStacks = occupiedSlots = freeSlots = ownedSlots = 0;
+                journalStatus = "Account changed";
                 recoveryStatus = "Account changed";
                 report("Account changed - restart required");
                 return;
@@ -1426,6 +1446,8 @@ public final class StandaloneFlipperScript extends Script {
             if (showing && !history.dismissed() && invalid == null && now >= nextDecisions) {
                 AdaptivePolicy p = policy(book);
                 java.util.List<Object[]> rows = p.decisions(scan, book.reserved);
+                rows.add(new Object[] {"Journal integrity", journalStatus,
+                        "Account and checksum verified at startup and commit. Previous backup is inspection only."});
                 rows.add(new Object[] {"Capital utilization", book.utilization(availableCoins),
                         "Managed exposure / (inventory GP + managed exposure), excluding unverified bids"});
                 rows.add(new Object[] {"Verified bank funding", confirmedFunding + " GP",
@@ -1494,7 +1516,11 @@ public final class StandaloneFlipperScript extends Script {
             logoutTitle.clear();
             rest.clear();
             blocked = true;
-            recoveryStatus = "Client or ledger failure";
+            if (ex instanceof java.io.IOException) {
+                journalStatus = journal != null && journal.integrity().startsWith("Blocked")
+                        ? journal.integrity() : "Journal I/O failed - inspect log";
+                recoveryStatus = journalStatus;
+            } else recoveryStatus = "Client or ledger failure";
             if (showing) history.feedback(recoveryStatus);
             report("Trading stopped - check log");
             if (System.currentTimeMillis() >= nextErrorLog) {

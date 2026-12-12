@@ -1,0 +1,40 @@
+name: Standalone Flipper regression and packaging
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev]
+    paths:
+      - 'kspstandaloneflipper/**'
+      - 'kspsupport/**'
+      - '.github/workflows/standalone-flipper.yml'
+permissions:
+  contents: read
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/dev' && (github.event_name == 'workflow_dispatch' || vars.KSP_FLIPPER_CI == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Fetch private dependencies
+        env:
+          MICROBOT_URL: ${{ secrets.KSP_MICROBOT_URL }}
+          LOADER_URL: ${{ secrets.KSP_SOURCE_LOADER_URL }}
+        run: |
+          curl -fsSL --proto '=https' --proto-redir '=https' "$MICROBOT_URL" -o "$RUNNER_TEMP/microbot.jar"
+          curl -fsSL --proto '=https' --proto-redir '=https' "$LOADER_URL" -o "$RUNNER_TEMP/loader.jar"
+      - name: Validate dependencies, compile for Java 11, test and package
+        run: |
+          python3 kspstandaloneflipper/tools/validate.py --microbot "$RUNNER_TEMP/microbot.jar" \
+            --loader "$RUNNER_TEMP/loader.jar" --out "$RUNNER_TEMP/dist"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: standalone-flipper
+          path: ${{ runner.temp }}/dist/*
+          if-no-files-found: error
