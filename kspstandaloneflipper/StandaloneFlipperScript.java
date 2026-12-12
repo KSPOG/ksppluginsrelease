@@ -3,20 +3,31 @@ package net.runelite.client.plugins.microbot.kspstandaloneflipper;
 import com.google.inject.Inject;
 
 import net.runelite.api.Client;
+import net.runelite.api.GameState;
 import net.runelite.api.GrandExchangeOffer;
 import net.runelite.api.GrandExchangeOfferState;
 import net.runelite.api.Item;
 import net.runelite.api.ItemContainer;
+import net.runelite.api.MenuAction;
 import net.runelite.api.WorldType;
+import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.ItemID;
+import net.runelite.api.gameval.VarClientID;
+import net.runelite.api.widgets.Widget;
+import net.runelite.client.config.ConfigProfile;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.Script;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
+import net.runelite.client.plugins.microbot.util.combat.Rs2Combat;
 import net.runelite.client.plugins.microbot.util.grandexchange.GrandExchangeAction;
 import net.runelite.client.plugins.microbot.util.grandexchange.GrandExchangeRequest;
 import net.runelite.client.plugins.microbot.util.grandexchange.GrandExchangeSlots;
 import net.runelite.client.plugins.microbot.util.grandexchange.Rs2GrandExchange;
+import net.runelite.client.plugins.microbot.util.menu.NewMenuEntry;
+import net.runelite.client.plugins.microbot.util.player.Rs2Player;
+import net.runelite.client.plugins.microbot.util.security.LoginManager;
+import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -130,6 +141,17 @@ public final class StandaloneFlipperScript extends Script {
         active = null;
         blocked = false;
         cooldown.clear();
+        rest.clear();
+        nextAction = onlineSince = bankDeadline = 0;
+        transfer = null;
+        funded = closingBank = showing = false;
+        openingEpoch = -1;
+        sessionAction = "Monitoring";
+        display = null;
+        session = lifetime = new History.Stats(Collections.emptyList(), 0);
+        availableCoins = -1;
+        bankCoins = -1;
+        recoveryStatus = "Waiting for account";
         startedAt = System.nanoTime();
         previousStatus = "";
         nextStatusLog = nextScanLog = nextErrorLog = 0;
@@ -146,6 +168,16 @@ public final class StandaloneFlipperScript extends Script {
                 config.maxQuantity(),
                 config.allowMembers(),
                 config.excludedIds());
+        LOG.info(
+                "Standalone Flipper | bankFunding={} reserve={} cancelStale={} staleMin={}"
+                        + " smartWaiting={} onlineMin={} restMin={}",
+                config.fundFromBank(),
+                config.reserve(),
+                config.abortStale(),
+                config.staleMinutes(),
+                config.smartWaiting(),
+                config.waitMinutes(),
+                config.restMinutes());
         market = new StandaloneFlipperMarket();
         market.start();
         mainScheduledFuture =
@@ -202,7 +234,7 @@ public final class StandaloneFlipperScript extends Script {
 
     private static final class View {
         String name;
-        int capacity, spaces;
+        int capacity, spaces, tradeable;
         long coins, bank = -1;
         Map<Integer, Long> bankItems = new HashMap<>();
         Map<Integer, Integer> inventory = new HashMap<>();
@@ -232,11 +264,14 @@ public final class StandaloneFlipperScript extends Script {
                                 int id = item.getId();
                                 if (id == ItemID.COINS) v.coins += item.getQuantity();
                                 net.runelite.api.ItemComposition def = client.getItemDefinition(id);
+                                if (id != ItemID.COINS && def.isGeTradeable()) v.tradeable++;
                                 if (def.getNote() != -1) id = def.getLinkedNoteId();
                                 v.inventory.merge(id, item.getQuantity(), Math::addExact);
                             }
                             ItemContainer bank = client.getItemContainer(InventoryID.BANK);
-                            if (bank != null && Rs2Bank.isOpen()) {
+                            if (bank != null
+                                    && Rs2Bank.isOpen()
+                                    && Rs2Bank.getBankLiveEpoch() > 0) {
                                 v.bank = 0;
                                 for (Item i : bank.getItems())
                                     if (i != null && i.getId() > 0) {
@@ -269,6 +304,11 @@ public final class StandaloneFlipperScript extends Script {
     private void publish() {
         display = active == null ? null : Trade.read(active.snapshot());
         for (Trade t : trades.values()) {
+            if (t.phase == Trade.Phase.CANCELLED && t.purchased == 0)
+                cooldown.merge(
+                        t.item,
+                        t.updated + SessionPolicy.minutes(config.staleMinutes()),
+                        Math::max);
             if (t.boughtAt > 0) cooldown.merge(t.item, t.boughtAt + 14400000L, Math::max);
         }
         ranking = new Ranking(trades.values());
@@ -323,7 +363,17 @@ public final class StandaloneFlipperScript extends Script {
                 active.proceeds,
                 active.reason);
         recoveryStatus = active.phase == Trade.Phase.REVIEW ? active.reason : active.phase.name();
-        if (active.finished()) active = null;
+        if (active.finished()) {
+            LOG.info(
+                    "Standalone Flipper | settled transaction={} status={} net={} tax={}"
+                            + " outstanding={}",
+                    active.id,
+                    active.phase,
+                    active.phase == Trade.Phase.COMPLETE ? Long.toString(active.net()) : "excluded",
+                    active.tax < 0 ? "unknown" : Long.toString(active.tax),
+                    active.outstanding());
+            active = null;
+        }
         publish();
     }
 
@@ -331,6 +381,337 @@ public final class StandaloneFlipperScript extends Script {
         active.review(why);
         persist();
         report("Review - " + why);
+    }
+
+    private final SessionPolicy.Rest rest = new SessionPolicy.Rest();
+    private SessionPolicy.Withdrawal transfer;
+    private boolean funded, closingBank;
+    private long onlineSince, bankDeadline;
+    private int openingEpoch = -1;
+    volatile int freeInventory, tradeableStacks;
+    volatile String sessionAction = "Monitoring";
+
+    String sessionLine() {
+        if (rest.phase == SessionPolicy.Rest.Phase.ONLINE) return sessionAction;
+        return rest.phase
+                + " "
+                + Math.max(0, (rest.deadline - System.currentTimeMillis()) / 1000)
+                + "s";
+    }
+
+    private boolean sessionAllowed() {
+        return running
+                && config.execute()
+                && !blocked
+                && !Microbot.pauseAllScripts.get()
+                && !Thread.currentThread().isInterrupted();
+    }
+
+    private boolean unsafeInterface() {
+        return Rs2Combat.inCombat()
+                || Rs2Widget.isWidgetVisible(30474266)
+                || Rs2Widget.isWidgetVisible(InterfaceID.Trademain.ACCEPT)
+                || Rs2Widget.isWidgetVisible(InterfaceID.Tradeconfirm.TRADE2ACCEPT)
+                || Rs2GrandExchange.isOfferScreenOpen()
+                || Microbot.getClientThread()
+                        .runOnClientThreadOptional(
+                                () ->
+                                        client.getVarcIntValue(VarClientID.MESLAYERMODE) == 7
+                                                || client.isMenuOpen())
+                        .orElse(true);
+    }
+
+    private boolean fund(View v, long now) {
+        if (transfer != null) {
+            SessionPolicy.Receipt receipt = transfer.check(v.coins, v.bank, now);
+            if (receipt == SessionPolicy.Receipt.PENDING) {
+                report("Verifying GP transfer");
+                return true;
+            }
+            LOG.info("Standalone Flipper | bank receipt={} amount={}", receipt, transfer.amount);
+            transfer = null;
+            if (receipt == SessionPolicy.Receipt.MISMATCH) {
+                blocked = true;
+                recoveryStatus = "Unconfirmed GP transfer";
+                return true;
+            }
+            funded = true;
+            closingBank = true;
+            bankDeadline = now + 15000;
+        }
+        if (closingBank && !config.fundFromBank()) closingBank = false;
+        if (closingBank) {
+            if (!Rs2Bank.isOpen()) {
+                closingBank = false;
+                sessionAction = "Funded";
+                return false;
+            }
+            if (now >= bankDeadline) {
+                report("Close bank to continue");
+                return true;
+            }
+            Rs2Bank.closeBank();
+            nextAction = now + 3000;
+            return true;
+        }
+        if (funded || !config.fundFromBank()) {
+            if (Rs2Bank.isOpen()) {
+                report("Close bank to continue");
+                return true;
+            }
+            return false;
+        }
+        int needed =
+                SessionPolicy.topUp(
+                        v.coins,
+                        Integer.MAX_VALUE,
+                        config.budget(),
+                        config.itemCap(),
+                        config.reserve());
+        if (needed == 0) {
+            funded = true;
+            if (Rs2Bank.isOpen()) {
+                report("Close bank to continue");
+                return true;
+            }
+            return false;
+        }
+        sessionAction = "Funding";
+        if (v.spaces < (v.coins == 0 ? 3 : 2)) {
+            report("Need inventory space before banking");
+            return true;
+        }
+        if (unsafeInterface()) {
+            report("Waiting for safe banking");
+            return true;
+        }
+        if (bankDeadline == 0) bankDeadline = now + 45000;
+        if (now >= bankDeadline) {
+            report("Bank unavailable - restart or disable funding");
+            return true;
+        }
+        if (Rs2GrandExchange.isOpen()) {
+            Rs2GrandExchange.closeExchange();
+            nextAction = now + 2000;
+            return true;
+        }
+        if (!Rs2Bank.isOpen()) {
+            report("Opening bank for GP");
+            openingEpoch = Rs2Bank.getBankLiveEpoch();
+            Rs2Bank.openBank();
+            nextAction = System.currentTimeMillis() + 3000;
+            return true;
+        }
+        if (v.bank < 0 || !Rs2Bank.verifyBankMirrorAfterOpen(openingEpoch < 0, openingEpoch)) {
+            report("Waiting for bank balance");
+            return true;
+        }
+        int amount = (int) Math.min(needed, v.bank);
+        if (amount == 0) {
+            funded = true;
+            closingBank = true;
+            report("No bank GP available");
+            return true;
+        }
+        View check = snapshot();
+        if (check == null
+                || !account.equals(check.name)
+                || v.coins != check.coins
+                || v.bank != check.bank
+                || !sessionAllowed()
+                || !config.fundFromBank()
+                || !Rs2Bank.isOpen()) return true;
+        transfer = new SessionPolicy.Withdrawal(v.coins, v.bank, amount, now);
+        boolean sent = Rs2Bank.withdrawX(ItemID.COINS, amount);
+        LOG.info("Standalone Flipper | bank GP requested={} dispatched={}", amount, sent);
+        nextAction = System.currentTimeMillis() + 1000;
+        return true;
+    }
+
+    private boolean stillOwned(Trade t) {
+        View check = snapshot();
+        if (check == null
+                || !account.equals(check.name)
+                || check.inventory.containsKey(t.item)
+                || !SessionPolicy.same(t, check.offers.get(t.slot))) return false;
+        for (Trade.Offer o : check.offers.values())
+            if (o.item == t.item && o.slot != t.slot) return false;
+        return true;
+    }
+
+    private void abort(Trade t, long now) throws java.io.IOException {
+        if (unsafeInterface() || Rs2Bank.isOpen() || !open() || !ready()) return;
+        // Microbot's high-level abort helpers also collect unrelated offers.
+        java.awt.Rectangle bounds =
+                Microbot.getClientThread()
+                        .runOnClientThreadOptional(
+                                () -> {
+                                    Widget root =
+                                            client.getWidget(InterfaceID.GE_OFFERS, 7 + t.slot);
+                                    if (root == null
+                                            || root.isHidden()
+                                            || root.getChild(19) == null
+                                            || !t.name.equalsIgnoreCase(
+                                                    root.getChild(19).getText())) return null;
+                                    Widget action = root.getChild(2);
+                                    if (action == null
+                                            || action.getActions() == null
+                                            || action.getActions().length < 2
+                                            || !"Abort offer"
+                                                    .equalsIgnoreCase(action.getActions()[1]))
+                                        return null;
+                                    return root.getBounds();
+                                })
+                        .orElse(null);
+        if (bounds == null || bounds.isEmpty()) {
+            report("Abort unavailable - inspect slot");
+            return;
+        }
+        if (!stillOwned(t) || !ready() || !config.abortStale()) return;
+        t.abortAt = now;
+        persist();
+        if (!stillOwned(t) || !ready() || !config.abortStale()) return;
+        NewMenuEntry entry =
+                new NewMenuEntry()
+                        .option("Abort offer")
+                        .target("")
+                        .identifier(2)
+                        .type(MenuAction.CC_OP)
+                        .param0(2)
+                        .param1((InterfaceID.GE_OFFERS << 16) | (7 + t.slot))
+                        .itemId(-1)
+                        .forceLeftClick(false);
+        Microbot.doInvoke(entry, bounds);
+        LOG.info("Standalone Flipper | abort requested transaction={} slot={}", t.id, t.slot);
+        nextAction = now + 2000;
+    }
+
+    private void monitor(Trade t, long now) throws java.io.IOException {
+        SessionPolicy.Action action =
+                SessionPolicy.decide(
+                        t,
+                        now,
+                        onlineSince,
+                        config.abortStale(),
+                        config.staleMinutes(),
+                        config.smartWaiting(),
+                        config.waitMinutes());
+        sessionAction = action.name();
+        switch (action) {
+            case REVIEW:
+                review("Abort unconfirmed - inspect slot");
+                return;
+            case CONFIRM_ABORT:
+                report("Awaiting cancellation");
+                return;
+            case ABORT:
+                report("Stale offer - checking slot");
+                abort(t, now);
+                return;
+            case STALE:
+                report("Stale - inspect " + t.name);
+                return;
+            case LOGOUT:
+                if (unsafeInterface() || Rs2Bank.isOpen()) {
+                    report("Waiting for safe logout");
+                    return;
+                }
+                Long profile = profileId();
+                if (profile == null) {
+                    report("Waiting online - no login profile");
+                    return;
+                }
+                if (Rs2GrandExchange.isOpen()) {
+                    report("Closing GE before logout");
+                    Rs2GrandExchange.closeExchange();
+                    nextAction = now + 2000;
+                    return;
+                }
+                int world =
+                        Microbot.getClientThread()
+                                .runOnClientThreadOptional(client::getWorld)
+                                .orElse(0);
+                if (world <= 0
+                        || !stillOwned(t)
+                        || !sessionAllowed()
+                        || !config.smartWaiting()
+                        || !profile.equals(profileId())
+                        || Rs2GrandExchange.isOpen()
+                        || Rs2Bank.isOpen()
+                        || unsafeInterface()
+                        || !Microbot.isLoggedIn()) return;
+                rest.start(profile, world, System.currentTimeMillis());
+                report("Requesting logout");
+                Rs2Player.logout();
+                return;
+            default:
+                report("Waiting for " + t.phase + " " + t.name);
+        }
+    }
+
+    private Long profileId() {
+        ConfigProfile profile = LoginManager.getActiveProfile();
+        return profile == null ? null : profile.getId();
+    }
+
+    private boolean atLoginScreen() {
+        return Microbot.getClientThread()
+                .runOnClientThreadOptional(() -> client.getGameState() == GameState.LOGIN_SCREEN)
+                .orElse(false);
+    }
+
+    private void offline(long now) {
+        onlineSince = 0;
+        if (!sessionAllowed() || !config.smartWaiting()) rest.clear();
+        if (rest.phase == SessionPolicy.Rest.Phase.ONLINE) {
+            report("Waiting for login");
+            return;
+        }
+        if (!rest.profile.equals(profileId())) {
+            rest.clear();
+            report("Profile changed - return cancelled");
+            return;
+        }
+        if (rest.phase == SessionPolicy.Rest.Phase.REQUESTED) {
+            if (!atLoginScreen() && now <= rest.deadline) return;
+            rest.offline(now, config.restMinutes());
+        }
+        if (rest.phase == SessionPolicy.Rest.Phase.OFFLINE) {
+            report("Smart wait - offline");
+            if (now < rest.deadline) return;
+            if (!rest.canReturn(profileId(), now)) {
+                rest.clear();
+                report("Manual login required");
+                return;
+            }
+            if (!atLoginScreen() || LoginManager.isLoginAttemptActive()) return;
+            int index =
+                    Microbot.getClientThread()
+                            .runOnClientThreadOptional(client::getLoginIndex)
+                            .orElse(-1);
+            if (index < 0 || index == 4 || index == 14 || index == 34) {
+                rest.clear();
+                return;
+            }
+            rest.phase = SessionPolicy.Rest.Phase.RETURNING;
+            rest.deadline = now + 60000;
+            report("Returning to original world");
+            ConfigProfile expected = LoginManager.getActiveProfile();
+            if (!sessionAllowed()
+                    || !config.smartWaiting()
+                    || expected == null
+                    || !rest.profile.equals(expected.getId())
+                    || !LoginManager.login(expected, rest.world)) {
+                rest.clear();
+                report("Return skipped - manual login required");
+            }
+        } else if (rest.phase == SessionPolicy.Rest.Phase.RETURNING) {
+            if (now > rest.deadline || !rest.profile.equals(profileId())) rest.clear();
+            else if (Rs2Widget.isWidgetVisible(InterfaceID.WelcomeScreen.PLAY)) {
+                rest.clear();
+                Rs2Widget.clickWidget(InterfaceID.WelcomeScreen.PLAY);
+            }
+        } else report("Waiting for login");
     }
 
     private void safeTick() {
@@ -345,8 +726,27 @@ public final class StandaloneFlipperScript extends Script {
                     history.close();
                     showing = false;
                 }
-                report("Waiting for login");
+                offline(System.currentTimeMillis());
                 return;
+            }
+            long tickTime = System.currentTimeMillis();
+            if (onlineSince == 0) onlineSince = tickTime;
+            if (rest.phase == SessionPolicy.Rest.Phase.RETURNING
+                    && sessionAllowed()
+                    && config.smartWaiting()
+                    && rest.profile.equals(profileId())
+                    && Rs2Widget.isWidgetVisible(InterfaceID.WelcomeScreen.PLAY)) {
+                rest.clear();
+                Rs2Widget.clickWidget(InterfaceID.WelcomeScreen.PLAY);
+                return;
+            }
+            if (rest.phase == SessionPolicy.Rest.Phase.REQUESTED
+                    && tickTime < rest.deadline
+                    && sessionAllowed()
+                    && config.smartWaiting()) return;
+            if (rest.phase != SessionPolicy.Rest.Phase.ONLINE) {
+                rest.clear();
+                onlineSince = tickTime;
             }
             View v = snapshot();
             if (v == null) {
@@ -360,6 +760,11 @@ public final class StandaloneFlipperScript extends Script {
                 lifetime = session = new History.Stats(Collections.emptyList(), 0);
                 availableCoins = -1;
                 bankCoins = -1;
+                recommendation = "-";
+                explanation = "";
+                expectedProfit = candidateQuantity = candidateBuy = candidateSell = 0;
+                freeInventory = tradeableStacks = occupiedSlots = freeSlots = ownedSlots = 0;
+                recoveryStatus = "Account changed";
                 report("Account changed - restart required");
                 return;
             }
@@ -367,6 +772,8 @@ public final class StandaloneFlipperScript extends Script {
             if (showing != config.showHistory() && !blocked) publish();
             availableCoins = (int) Math.min(Integer.MAX_VALUE, v.coins);
             bankCoins = v.bank;
+            freeInventory = v.spaces;
+            tradeableStacks = v.tradeable;
             occupiedItemIds = v.occupied;
             inventoryIds = v.inventory.keySet();
             occupiedSlots = v.offers.size();
@@ -374,6 +781,7 @@ public final class StandaloneFlipperScript extends Script {
             for (int slot : v.offers.keySet()) if (slot < v.capacity) freeSlots--;
             ownedSlots = 0;
             if (Microbot.pauseAllScripts.get()) {
+                onlineSince = tickTime;
                 report("Paused");
                 return;
             }
@@ -398,6 +806,8 @@ public final class StandaloneFlipperScript extends Script {
                 return;
             }
             if (!config.execute()) {
+                sessionAction = "Scan only";
+                onlineSince = tickTime;
                 choose(now);
                 report("Scan only - offers disabled");
                 return;
@@ -407,8 +817,16 @@ public final class StandaloneFlipperScript extends Script {
                 return;
             }
             if (now < nextAction || !super.run() || !running) return;
-            if (active != null) reconcile(v, now);
-            else begin(v, now);
+            if (active != null) {
+                if (Rs2Bank.isOpen()) {
+                    report("Close bank for offer reconciliation");
+                    return;
+                }
+                reconcile(v, now);
+            } else if (!fund(v, now)) {
+                sessionAction = "Scanning";
+                begin(v, now);
+            }
         } catch (Exception ex) {
             blocked = true;
             recoveryStatus = "Client or ledger failure";
@@ -485,6 +903,7 @@ public final class StandaloneFlipperScript extends Script {
     private void reconcile(View v, long now) throws java.io.IOException {
         Trade t = active;
         if (t.phase == Trade.Phase.REVIEW) {
+            sessionAction = "Review";
             report("Review - " + t.reason);
             return;
         }
@@ -536,6 +955,7 @@ public final class StandaloneFlipperScript extends Script {
                     || slot.ordinal() >= v.capacity
                     || v.offers.containsKey(slot.ordinal())) return;
             t.slot = slot.ordinal();
+            t.abortAt = 0;
             t.phase = Trade.Phase.SELL_INTENT;
             t.terminal = "";
             persist();
@@ -582,13 +1002,10 @@ public final class StandaloneFlipperScript extends Script {
         }
         ownedSlots = 1;
         if (t.terminal.isEmpty()) {
-            report(
-                    (now - t.updated > 900000 ? "Stale - inspect " : "Waiting for ")
-                            + t.phase
-                            + " "
-                            + t.name);
+            monitor(t, now);
             return;
         }
+        sessionAction = "Settlement";
         if (v.spaces < 2) {
             report("Need two inventory spaces");
             return;
@@ -743,6 +1160,7 @@ public final class StandaloneFlipperScript extends Script {
 
     @Override
     public void shutdown() {
+        if (!running) return;
         running = false;
         history.close();
         super.shutdown();

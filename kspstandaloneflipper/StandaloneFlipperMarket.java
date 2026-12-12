@@ -91,6 +91,20 @@ final class StandaloneFlipperMarket implements AutoCloseable {
         return System.currentTimeMillis() - updated <= 180000 ? quotes.get(id) : null;
     }
 
+    interface Source {
+        JsonElement fetch(String path) throws Exception;
+    }
+
+    private final Source source;
+
+    StandaloneFlipperMarket() {
+        this.source = this::fetch;
+    }
+
+    StandaloneFlipperMarket(Source source) {
+        this.source = source;
+    }
+
     private JsonElement fetch(String path) throws Exception {
         marketStatus = "Downloading " + path;
         long started = System.nanoTime();
@@ -98,7 +112,9 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                 HttpRequest.newBuilder(URI.create(BASE + path))
                         .header(
                                 "User-Agent",
-                                "KSP-Standalone-Flipper/1.0 (github.com/KSPOG/ksppluginsrelease)")
+                                "KSP-Standalone-Flipper/"
+                                        + StandaloneFlipperPlugin.VERSION
+                                        + " (github.com/KSPOG/ksppluginsrelease)")
                         .timeout(Duration.ofSeconds(12))
                         .GET()
                         .build();
@@ -141,18 +157,25 @@ final class StandaloneFlipperMarket implements AutoCloseable {
         return data;
     }
 
-    private void refresh() {
+    void refresh() {
+        if (executor.isShutdown()) return;
         try {
             long now = System.currentTimeMillis();
             if (mapping == null || now - mappingAt > 21600000) {
-                mapping = fetch("mapping").getAsJsonArray();
+                mapping = source.fetch("mapping").getAsJsonArray();
                 mappingAt = now;
             }
-            JsonObject latest = fetch("latest").getAsJsonObject().getAsJsonObject("data");
+            JsonObject latest = source.fetch("latest").getAsJsonObject().getAsJsonObject("data");
             JsonObject hourly =
-                    bucket(fetch("1h").getAsJsonObject(), System.currentTimeMillis() / 1000, 3600);
+                    bucket(
+                            source.fetch("1h").getAsJsonObject(),
+                            System.currentTimeMillis() / 1000,
+                            3600);
             JsonObject recent =
-                    bucket(fetch("5m").getAsJsonObject(), System.currentTimeMillis() / 1000, 300);
+                    bucket(
+                            source.fetch("5m").getAsJsonObject(),
+                            System.currentTimeMillis() / 1000,
+                            300);
             Map<Integer, Quote> next = new HashMap<>();
             for (JsonElement e : mapping) {
                 JsonObject m = e.getAsJsonObject();
@@ -208,6 +231,7 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                                 hourlyMargin));
             }
             if (next.isEmpty()) throw new IllegalStateException("Empty market snapshot");
+            if (executor.isShutdown()) return;
             quotes = Collections.unmodifiableMap(next);
             updated = System.currentTimeMillis();
             marketStatus = "Ready";
@@ -236,5 +260,8 @@ final class StandaloneFlipperMarket implements AutoCloseable {
     @Override
     public void close() {
         executor.shutdownNow();
+        quotes = Collections.emptyMap();
+        updated = 0;
+        marketStatus = "Stopped";
     }
 }
