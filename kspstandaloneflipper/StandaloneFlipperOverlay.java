@@ -13,19 +13,21 @@ import net.runelite.client.ui.overlay.components.LineComponent;
 public final class StandaloneFlipperOverlay extends OverlayPanel
 {
     private static final Color ACCENT = new Color(184, 247, 4);
-    private final StandaloneFlipperScript script;
+    private final StandaloneFlipperPlugin plugin;
 
     @Inject
-    StandaloneFlipperOverlay(StandaloneFlipperPlugin plugin, StandaloneFlipperScript script)
+    StandaloneFlipperOverlay(StandaloneFlipperPlugin plugin)
     {
         super(plugin);
-        this.script = script;
+        this.plugin = plugin;
         setPosition(OverlayPosition.TOP_LEFT);
     }
 
     @Override
     public Dimension render(Graphics2D graphics)
     {
+        StandaloneFlipperScript script = plugin.getScript();
+        if (script == null) return null;
         panelComponent.getChildren().clear();
         panelComponent.setPreferredSize(new Dimension(275, 0));
         title("KSP Standalone GE Flipper", ACCENT);
@@ -37,7 +39,7 @@ public final class StandaloneFlipperOverlay extends OverlayPanel
                 script.executionEnabled() ? ACCENT : Color.ORANGE);
         title("ACTIVITY", Color.LIGHT_GRAY);
         wrapped(script.status(), Color.WHITE);
-        line("Active GE offers", script.executionEnabled() ? script.occupiedSlots() + " / 1" : "-", Color.WHITE);
+        line("Active GE offers", script.occupiedSlots() + " (max owned: 1)", Color.WHITE);
         line("Inventory coins", gp(script.availableCoins()), Color.WHITE);
         title("MARKET", Color.LIGHT_GRAY);
         wrapped(script.marketStatus(), Color.WHITE);
