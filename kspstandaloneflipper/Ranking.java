@@ -60,11 +60,23 @@ final class Ranking {
 
     private final Map<Integer, Performance> results = new HashMap<>();
     private long baseline, growth;
+    private long latestLoss, latestWin;
+
+    boolean defensive() {
+        return latestLoss > latestWin;
+    }
+
+    int performance(int item) {
+        Performance p = results.get(item);
+        return p == null ? 75 : p.allocationPercent();
+    }
 
     // The account ledger supplies one latest snapshot per trade in submission order.
     Ranking(Collection<Trade> trades) {
         for (Trade trade : trades) {
             if (trade.phase != Trade.Phase.COMPLETE) continue;
+            if (trade.net() < 0) latestLoss = Math.max(latestLoss, trade.updated);
+            if (trade.net() > 0) latestWin = Math.max(latestWin, trade.updated);
             results.computeIfAbsent(trade.item, key -> new Performance()).add(trade);
             if (baseline == 0 && trade.openingCapital > 0) baseline = trade.openingCapital;
             if (baseline > 0) growth += trade.net();

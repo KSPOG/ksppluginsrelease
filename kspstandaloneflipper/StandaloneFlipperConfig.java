@@ -7,19 +7,84 @@ public interface StandaloneFlipperConfig extends Config {
     @ConfigSection(name = "General", description = "General settings", position = 0)
     String generalSection = "general";
 
-    @ConfigSection(name = "Capital", description = "Capital settings", position = 1)
+    @ConfigSection(
+            name = "Advanced capital",
+            description = "Manual limits and bank funding target",
+            closedByDefault = true,
+            position = 1)
     String capitalSection = "capital";
 
-    @ConfigSection(name = "Market", description = "Market settings", position = 2)
+    @ConfigSection(
+            name = "Advanced market",
+            description = "Manual quote filters and pricing",
+            closedByDefault = true,
+            position = 2)
     String marketSection = "market";
 
     @ConfigSection(name = "Statistics", description = "Statistics settings", position = 3)
     String statisticsSection = "statistics";
 
     @ConfigItem(
+            keyName = "automatic",
+            name = "Automatic configuration",
+            description =
+                    "Calculate limits from inventory GP, managed positions and market data. Disable"
+                        + " to use every manual setting.",
+            position = 0,
+            section = generalSection)
+    default boolean automatic() {
+        return true;
+    }
+
+    @ConfigItem(
+            keyName = "riskProfile",
+            name = "Risk profile",
+            description =
+                    "Sets automatic reserve, exposure, filters, pricing and stale timing. Never"
+                        + " raises your loss limit.",
+            position = 1,
+            section = generalSection)
+    default Pricing riskProfile() {
+        return Pricing.BALANCED;
+    }
+
+    @ConfigItem(
+            keyName = "manualCapital",
+            name = "Use manual capital settings",
+            description = "Override automatic budget, reserve, item cap and maximum quantity.",
+            position = 0,
+            section = capitalSection)
+    default boolean manualCapital() {
+        return false;
+    }
+
+    @ConfigItem(
+            keyName = "manualMarket",
+            name = "Use manual market settings",
+            description = "Override automatic thresholds, pricing, freshness and crash protection.",
+            position = 0,
+            section = marketSection)
+    default boolean manualMarket() {
+        return false;
+    }
+
+    @ConfigItem(
+            keyName = "manualTiming",
+            name = "Use manual timing",
+            description =
+                    "Override automatic stale, online and offline minutes. Action switches and loss"
+                        + " limits always apply.",
+            position = 16,
+            section = sessionSection)
+    default boolean manualTiming() {
+        return false;
+    }
+
+    @ConfigItem(
             keyName = "budget",
             name = "Total trading budget GP",
-            description = "Combined capital cap for all managed offers and stock",
+            description =
+                    "Manual trading cap. Also bounds optional bank funding in automatic mode.",
             position = 1,
             section = capitalSection)
     default int budget() {
@@ -89,7 +154,7 @@ public interface StandaloneFlipperConfig extends Config {
     @ConfigItem(
             keyName = "reserve",
             name = "GP reserve",
-            description = "GP reserve",
+            description = "Manual reserve. Also used for the optional bank funding target.",
             position = 8,
             section = capitalSection)
     default int reserve() {
