@@ -36,7 +36,7 @@ final class PortfolioPlan {
             entry = e;
             category = Research.category(e.quote.name);
             price = e.prices.buy;
-            long margin = e.profit / e.quantity;
+            long margin = e.eligibleMargin;
             minimum = (int) Math.max(1, (profitFloor + margin - 1) / margin);
             cost = (long) minimum * price;
             limit = Math.min(e.quantity, cap / price);
@@ -59,7 +59,7 @@ final class PortfolioPlan {
             long margin = entry.profit / entry.quantity;
             return new Entry(entry.quote, entry.prices, units, entry.remaining, margin * units,
                     ranking.hourly(entry.quote, margin, units), ranking.cycleFactor(entry.quote.id),
-                    entry.signal, factors());
+                    entry.signal, factors(), entry.eligibleMargin);
         }
     }
 
@@ -80,7 +80,7 @@ final class PortfolioPlan {
         this.history = auto ? history : PortfolioHistory.EMPTY;
         double target = Math.max(1, free / (double) Math.max(1, slots));
         for (Entry e : pool.entries) {
-            if (e.quantity <= 0 || e.prices.buy <= 0 || e.profit < Math.max(minTotal, e.quantity)) continue;
+            if (e.quantity <= 0 || e.eligibleMargin <= 0 || e.prices.buy <= 0 || e.profit < Math.max(minTotal, e.quantity)) continue;
             // Compare one percent of slower-side hourly turnover with one equal-weight slot.
             double turnover = e.prices.buy * (double) e.quote.analysis.liquidity;
             double flow = auto ? Math.max(.60, Math.min(1, Math.sqrt(turnover / (100 * target)))) : 1;

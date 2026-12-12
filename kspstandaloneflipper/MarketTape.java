@@ -37,6 +37,7 @@ final class MarketTape {
 
     private long written = -1;
     volatile PortfolioHistory portfolio = PortfolioHistory.EMPTY;
+    volatile StrategyBook strategies = StrategyBook.EMPTY;
 
     private void index(Collection<StandaloneFlipperMarket.Quote> quotes, long now) {
         Set<Integer> ids = new HashSet<>();
@@ -44,7 +45,9 @@ final class MarketTape {
                 q.analysis.liquidity).reversed().thenComparingInt(q -> q.id))
                 .limit(4096).forEach(q -> ids.add(q.id));
         try {
-            portfolio = new PortfolioHistory(read(ids, now, PortfolioHistory.HOURS), now);
+            Window window = read(ids, now, PortfolioHistory.HOURS);
+            portfolio = new PortfolioHistory(window, now);
+            strategies = StrategyBook.update(dir, quotes, window, now);
         } catch (InterruptedException stopped) {
             Thread.currentThread().interrupt();
         }

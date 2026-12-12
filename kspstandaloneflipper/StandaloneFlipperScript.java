@@ -1335,8 +1335,10 @@ public final class StandaloneFlipperScript extends Script {
         research.refresh(trades.values(), now, false);
         research.sample(now, v.coins, v.freshBank ? v.bank : -1, book.managedExposure);
         ResearchPanel panel = history.research;
-        if (showing && panel != null && !history.dismissed())
+        if (showing && panel != null && !history.dismissed()) {
             panel.discovery.publish(market.automated.snapshot, ranking, market.status());
+            panel.strategies.publish(market.tape.strategies);
+        }
         ResearchPanel.Request request = showing && !history.dismissed() && panel != null
                 ? panel.pending.getAndSet(null) : null;
         if (request != null) {
@@ -2529,6 +2531,7 @@ public final class StandaloneFlipperScript extends Script {
                 marginRejected = 0,
                 unaffordable = 0;
         AutoResearch.Snapshot observations = market.automated.snapshot;
+        StrategyBook strategies = market.tape.strategies;
         for (StandaloneFlipperMarket.Quote q : market.quotes()) {
             scanned++;
             AdaptivePolicy.Rules r = p.rules(q);
@@ -2567,10 +2570,13 @@ public final class StandaloneFlipperScript extends Script {
                 continue;
             }
             MarketAnalysis.Prices base = q.analysis.prices(q.low, q.high, r.pricing);
-            ResearchSignal signal = ResearchSignal.evaluate(observations.profiles.get(q.id), q, now, p);
-            MarketAnalysis.Prices prices = signal.prices(q, base);
+            ResearchSignal normal = ResearchSignal.evaluate(observations.profiles.get(q.id), q, now, p);
+            MarketAnalysis.Prices prior = normal.prices(q, base);
             Trade refunded = refunds.get(q.id);
             boolean rebid = refunded != null;
+            // Keep repricing and exits independent of simulated strategy results.
+            ResearchSignal signal = rebid ? normal : normal.adapt(strategies, q, now, p, r.pricing);
+            MarketAnalysis.Prices prices = signal == normal ? prior : signal.prices(q, base);
             if (rebid
                     ? refunded.buyReprices >= retryLimit()
                             || !refunded.matchesRebid(q, base.buy, now)
@@ -2581,7 +2587,8 @@ public final class StandaloneFlipperScript extends Script {
             }
             long margin = StandaloneFlipperStrategy.margin(prices.buy, prices.sell);
             long baseline = StandaloneFlipperStrategy.margin(base.buy, base.sell);
-            if (Math.min(baseline, margin) < Math.max(1, r.margin)) {
+            long priorMargin = StandaloneFlipperStrategy.margin(prior.buy, prior.sell);
+            if (Math.min(priorMargin, Math.min(baseline, margin)) < Math.max(1, r.margin)) {
                 marginRejected++;
                 continue;
             }
@@ -2596,12 +2603,18 @@ public final class StandaloneFlipperScript extends Script {
             if (rebid) qty = Math.min(qty, refunded.requested);
             int categoryCash = caps.cash(q.name);
             int ceiling = categoryCash / prices.buy;
+            if (signal != normal) {
+                // A wider spread may not rescue an ineligible order or increase its quantity.
+                int priorCash = Math.min(categoryCash, Math.min(cash, normal.allocation(r.allocation)));
+                qty = Math.min(qty, priorCash / prior.buy);
+            }
             if (qty > ceiling) {
                 concentration++;
                 qty = ceiling;
             }
             long profit = margin * qty;
             if (qty <= 0 || profit < p.minTotal || margin * 10000L < (long) r.roi * prices.buy
+                    || priorMargin * qty < p.minTotal || priorMargin * 10000L < (long) r.roi * prior.buy
                     || baseline * 10000L < (long) r.roi * base.buy
                     || baseline * Math.min(qty, Math.min(categoryCash, Math.min(cash, r.allocation))
                             / base.buy) < p.minTotal) {
@@ -2611,7 +2624,8 @@ public final class StandaloneFlipperScript extends Script {
             eligible++;
             double rank = ranking.hourly(q, margin, qty);
             top.add(new MarketScan.Entry(q, prices, qty, remaining, profit, rank,
-                    ranking.cycleFactor(q.id), signal));
+                    ranking.cycleFactor(q.id), signal, PortfolioPlan.Factors.NEUTRAL,
+                    signal == normal ? margin : Math.min(baseline, priorMargin)));
         }
         if (simulate) return top.snapshot(now, scanned, eligible, "").best();
         String filters =

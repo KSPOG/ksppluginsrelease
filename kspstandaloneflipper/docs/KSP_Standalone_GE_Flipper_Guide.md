@@ -392,7 +392,30 @@ before intervening. Avoid moving GP during verification.
    If a balance or quantity differs, check GE history and bank stock before any manual
    action. The plugin keeps uncertain exposure reserved. Never archive solely to clear a slot.
 
-## Use Research in 4.1.0
+## Use Research in 4.2.0
+
+### Compare strategies automatically
+
+1. Start the plugin and open **Research → Strategy evaluation**. No item list or
+   paper balance is required. Leave **Execute offers** off to observe only.
+   Closing the dashboard, turning execution on, Smart Logout and REVIEW all leave
+   the public market worker running while the plugin stays active.
+2. Sort **Hours** to check progress. A missing hour breaks the consecutive series.
+   The plugin uses existing saved observations after a restart. It tracks up to
+   256 liquid items each hour, so a particular item may be absent.
+3. At 48 hours, compare the two profile rows. The three GP columns show combined
+   risk-adjusted test scores after fees and loss penalties. **100%** is the normal
+   step. With a normal 8 GP step, **75%** moves 6 GP inside each side of the
+   spread and **125%** moves 10 GP. These scores are virtual.
+4. Sort **Passes** and read **Evaluation**. A validated setting needs three
+   successful tests and the same training choice each time. Even 3 passes can
+   leave pricing unchanged if the training choices differed. Enter the item ID
+   and click **Refresh report** to inspect training choices and closed cycles.
+5. Check **Decisions → Historical research** for the selected candidate's validated
+   target and effective offsets. The adjustment is capped at ten percentage points
+   and may round to zero GP. Manual market settings, Conservative pricing, weak or
+   stale data and defensive mode keep the existing pricing. Research alone never
+   places an offer. Use **Performance** to check actual settled profits.
 
 ### Check how research affects offers
 

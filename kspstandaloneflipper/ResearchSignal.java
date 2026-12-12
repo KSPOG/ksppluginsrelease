@@ -1,15 +1,24 @@
 package net.runelite.client.plugins.microbot.kspstandaloneflipper;
 
 import java.util.Locale;
+import net.runelite.client.plugins.microbot.kspstandaloneflipper.StandaloneFlipperConfig.Pricing;
 import static net.runelite.client.plugins.microbot.kspstandaloneflipper.StandaloneFlipperStrategy.*;
 
-/** A bounded adjustment to a live candidate. Neither virtual cash nor virtual fills are inputs. */
+/** Public evidence adjusts existing candidates. No strategy result can create an order. */
 final class ResearchSignal {
     static final ResearchSignal NONE = new ResearchSignal(0, 0, 1, 1, 1);
     final long samples;
     final double quality, duration, sizing, pricing;
 
+    final int validatedOffset;
+
     private ResearchSignal(long samples, double quality, double duration, double sizing, double pricing) {
+        this(samples, quality, duration, sizing, pricing, 100);
+    }
+
+    private ResearchSignal(long samples, double quality, double duration, double sizing, double pricing,
+            int validatedOffset) {
+        this.validatedOffset = validatedOffset;
         this.samples = samples;
         this.quality = quality;
         this.duration = duration;
@@ -53,6 +62,24 @@ final class ResearchSignal {
                 policy.marketAuto ? 1 + .25 * quality : 1);
     }
 
+    ResearchSignal adapt(StrategyBook book, StandaloneFlipperMarket.Quote q, long now,
+            AdaptivePolicy policy, Pricing profile) {
+        if (samples < 12 || !policy.marketAuto || policy.defensive || quality <= 0
+                || q.confidence < 60 || q.analysis.fiveMinuteOnly || q.history.weak()
+                || q.analysis.trend != MarketAnalysis.Trend.FLAT || profile == Pricing.CONSERVATIVE)
+            return this;
+        StrategyBook.Item item = book.items.get(q.id);
+        if (item == null || !q.name.equals(item.name) || q.members != item.members
+                || now < item.last || now - item.last >= 90 * 60000L
+                || Math.min(q.lowTime, q.highTime) < item.last / 1000) return this;
+        StrategyEvaluation test = item.result(profile);
+        if (test == null || test.selected == StrategyEvaluation.BASE) return this;
+        int target = StrategyEvaluation.offset(test.selected);
+        // Keep the existing 0.75–1.25 envelope. Move at most ten percentage points.
+        double shift = Math.max(-.10, Math.min(.10, .4 * (target / 100.0 - pricing)));
+        return new ResearchSignal(samples, quality, duration, sizing, pricing + shift, target);
+    }
+
     MarketAnalysis.Prices prices(StandaloneFlipperMarket.Quote q, MarketAnalysis.Prices base) {
         if (pricing == 1) return base;
         // Scale only the offsets already permitted by the trend and risk profile.
@@ -72,6 +99,7 @@ final class ResearchSignal {
     String explain() {
         return samples == 0 ? "Research neutral" : String.format(Locale.ROOT,
                 "Research n=%d • score %+.1f%% • time ×%.2f • capital ×%.2f • offsets ×%.2f",
-                samples, quality * 20, duration, sizing, pricing);
+                samples, quality * 20, duration, sizing, pricing)
+                + (validatedOffset == 100 ? "" : " • validated target " + validatedOffset + "%");
     }
 }
