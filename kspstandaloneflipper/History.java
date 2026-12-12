@@ -34,8 +34,18 @@ final class History {
         "Outstanding",
         "State",
         "Review",
-        "Transaction"
+        "Transaction",
+        "Avg paid",
+        "Avg received",
+        "Gross if known"
     };
+    private final java.util.concurrent.atomic.AtomicReference<String> request =
+            new java.util.concurrent.atomic.AtomicReference<>();
+
+    String takeRequest() {
+        return request.getAndSet(null);
+    }
+
     private JFrame frame;
     private DefaultTableModel model;
     private JLabel summary;
@@ -84,7 +94,10 @@ final class History {
             t.outstanding(),
             t.phase.name(),
             t.reason,
-            t.id
+            t.id,
+            t.purchased == 0 ? null : (double) t.cost / t.purchased,
+            t.sold == 0 || t.proceeds == 0 ? null : (double) t.proceeds / t.sold,
+            done && t.tax >= 0 ? t.net() + t.tax : null
         };
     }
 
@@ -127,7 +140,7 @@ final class History {
                 String.format(
                         Locale.ROOT,
                         "Session %d GP    24h %d    7d %d    Lifetime %d    Cost %d    Received %d "
-                            + "   Wins/losses %d/%d    Mean %d GP",
+                                + "   Wins/losses %d/%d    Mean %d GP",
                         new Stats(trades, start).net,
                         new Stats(trades, now - 86400000L).net,
                         new Stats(trades, now - 604800000L).net,
@@ -165,7 +178,7 @@ final class History {
             table.getColumnModel()
                     .getColumn(i)
                     .setPreferredWidth(i == 0 || i == 2 || i >= 16 ? 245 : 110);
-            if (i != 0 && i != 2 && i < 16)
+            if ((i != 0 && i != 2 && i < 16) || i > 18)
                 sorter.setComparator(
                         i,
                         (a, b) ->
@@ -184,6 +197,29 @@ final class History {
         bar.add(new JLabel("Filter + Enter"));
         bar.add(filter);
         bar.add(save);
+        JButton archive = new JButton("Archive reviewed trade");
+        archive.addActionListener(
+                e -> {
+                    int row = table.getSelectedRow();
+                    if (row < 0
+                            || !"REVIEW"
+                                    .equals(
+                                            model.getValueAt(
+                                                    table.convertRowIndexToModel(row), 16))) {
+                        JOptionPane.showMessageDialog(frame, "Select a REVIEW row.");
+                        return;
+                    }
+                    String id = model.getValueAt(table.convertRowIndexToModel(row), 18).toString();
+                    if (JOptionPane.showConfirmDialog(
+                                    frame,
+                                    "Confirm manual settlement. Use scan mode with the bank open"
+                                        + " and no matching stock or offers. This excludes the"
+                                        + " trade from profit.",
+                                    "Archive review",
+                                    JOptionPane.YES_NO_OPTION)
+                            == JOptionPane.YES_OPTION) request.set(id);
+                });
+        bar.add(archive);
         frame.add(bar, BorderLayout.NORTH);
         frame.add(new JScrollPane(table));
         summary = new JLabel();
@@ -193,6 +229,7 @@ final class History {
     }
 
     void close() {
+        request.set(null);
         SwingUtilities.invokeLater(
                 () -> {
                     if (frame != null) frame.dispose();

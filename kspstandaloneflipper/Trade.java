@@ -17,6 +17,7 @@ final class Trade {
         COLLECT_SELL,
         COMPLETE,
         CANCELLED,
+        ARCHIVED,
         REVIEW
     }
 
@@ -55,7 +56,20 @@ final class Trade {
     }
 
     boolean finished() {
-        return phase == Phase.COMPLETE || phase == Phase.CANCELLED;
+        return phase == Phase.COMPLETE || phase == Phase.CANCELLED || phase == Phase.ARCHIVED;
+    }
+
+    boolean archive(
+            String selectedId, boolean automatic, boolean offered, int inventory, long bank) {
+        if (phase != Phase.REVIEW
+                || !id.equals(selectedId)
+                || automatic
+                || offered
+                || inventory != 0
+                || bank != 0) return false;
+        phase = Phase.ARCHIVED;
+        reason = "Manually resolved, excluded from profit. " + reason;
+        return true;
     }
 
     boolean buying() {

@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 1.0.8
+# KSP Standalone GE Flipper 1.1.0
 
 Start near a GE clerk with inventory coins and two empty inventory spaces. Scan mode is the default.
 Enable **Execute offers** for one managed order at a time. Avoid changing offers, coins or stock while
@@ -62,3 +62,15 @@ historical trend scoring, automatic bank withdrawals and a guided review workflo
 
 1.0.5 added intent logging, backups and observation IDs. 1.0.4 added account snapshots.
 1.0.3 isolated unrelated slots. 1.0.1 added diagnostics. Initial release introduced standalone scanning.
+
+**1.1.0 • market ranking and review controls**
+
+The 1.0.9–1.1.0 update ranks expected batch profit using five-minute and hourly after-fee
+margins, price deviation and prior completed net GP per unit. The weights are heuristics.
+The overlay shows the reference margins and prior results. A question mark means missing evidence.
+The ranking score never enters reported profit. Unchanged offers get a warning after 15 minutes.
+
+To archive a current REVIEW trade after independently resolving it, switch to scan mode, open
+the bank, select the history row and use **Archive reviewed trade**. The account must have no
+matching GE offers or matching stock in the bank or inventory. This preserves the record and
+excludes it from profit. Legacy snapshots still require separate manual review.

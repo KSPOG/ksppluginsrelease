@@ -106,6 +106,7 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
         line("Eligible candidates", number(script.eligibleCount()), ACCENT);
         title("RECOMMENDED FLIP", Color.LIGHT_GRAY);
         wrapped(script.recommendation(), ACCENT);
+        wrapped(script.explanation, Color.LIGHT_GRAY);
         line("Buy / unit", gp(script.candidateBuy()), Color.WHITE);
         line("Sell / unit", gp(script.candidateSell()), Color.WHITE);
         line("Quantity", number(script.candidateQuantity()), Color.WHITE);

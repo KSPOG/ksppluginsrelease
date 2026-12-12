@@ -84,6 +84,14 @@ public final class TradeTest {
         t.settle(3, 794);
         assert t.phase == Trade.Phase.REVIEW && t.outstanding() == 3 && t.proceeds == 294;
         assert new History.Stats(Collections.singleton(t), 0).count == 0;
+        assert !t.archive("unrelated", false, false, 0, 0);
+        assert !t.archive(t.id, true, false, 0, 0);
+        assert !t.archive(t.id, false, true, 0, 0);
+        assert !t.archive(t.id, false, false, 1, 0);
+        assert !t.archive(t.id, false, false, 0, 1);
+        assert t.archive(t.id, false, false, 0, 0);
+        assert Trade.read(t.snapshot()).finished();
+        assert new History.Stats(Collections.singleton(t), 0).count == 0;
         assert History.csv(new Object[] {"=cmd", "a,b"}).equals("\"'=cmd\",\"a,b\"\r\n");
         assert StandaloneFlipperStrategy.tax(49) == 0 && StandaloneFlipperStrategy.tax(50) == 1;
         assert StandaloneFlipperStrategy.tax(Integer.MAX_VALUE) == 5000000;
