@@ -14,7 +14,27 @@ final class Ranking {
         double timedNet, timedHours;
         long timedCount, forecasts, forecastNet, actualNet, forecastMinutes, actualMinutes;
 
-        // Populated in settlement order. Compute the median once per ranking rebuild.
+        // Populated in settlement order during journal replay.
+        private final double[] returns = new double[32];
+        private final long[] settledAt = new long[32];
+        private int nextReturn;
+
+        // Equal weight per closed position. Shrink the downside-adjusted mean toward neutral.
+        double riskWeight(long now) {
+            int n = 0;
+            double sum = 0, downside = 0;
+            for (int i = 0; i < returns.length; i++) {
+                if (settledAt[i] <= 0 || settledAt[i] > now || now - settledAt[i] >= 30 * Research.DAY)
+                    continue;
+                n++;
+                sum += returns[i];
+                if (returns[i] < 0) downside += returns[i] * returns[i];
+            }
+            if (n < 4) return 1;
+            double adjusted = sum / n - Math.sqrt(downside / n);
+            return 1 + Math.max(-.35, Math.min(.15, adjusted * 5)) * n / (n + 8.0);
+        }
+
         private final double[] recentCycles = new double[32];
         private int index, size;
         private double factor = Double.NaN;
@@ -32,6 +52,13 @@ final class Ranking {
 
         void add(Trade t) {
             name = t.name;
+            if (t.phase == Trade.Phase.COMPLETE && t.bankUnits == 0 && !t.recovered
+                    && t.dispatched && t.purchased > 0 && t.purchased == t.sold && t.cost > 0
+                    && t.proceeds > 0 && t.created > 0 && t.updated > t.created) {
+                returns[nextReturn] = Math.max(-.25, Math.min(.25, t.net() / (double) t.cost));
+                settledAt[nextReturn] = t.updated;
+                nextReturn = (nextReturn + 1) % returns.length;
+            }
             if (t.created > 0 && t.updated > t.created) {
                 timedHours += Math.max(60000L, t.updated - t.created) / 3600000.0;
                 timedNet += t.net();
@@ -156,6 +183,11 @@ final class Ranking {
     String drawdownLabel() {
         return baseline == 0 ? "Awaiting baseline"
                 : String.format(java.util.Locale.ROOT, "%,d GP (%.2f%%)", drawdown(), drawdownPct());
+    }
+
+    double riskWeight(int item, long now) {
+        Performance p = results.get(item);
+        return p == null ? 1 : p.riskWeight(now);
     }
 
     long settlements(int item) {

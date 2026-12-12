@@ -250,6 +250,7 @@ final class AdaptivePolicy {
         if (e != null) {
             StandaloneFlipperMarket.Quote q = e.quote;
             Rules r = rules(q);
+            rows.add(new Object[] {"Portfolio weights", q.name, e.factors.explain()});
             rows.add(new Object[] {"Historical research", q.name, e.signal.explain()});
             rows.add(new Object[] {"Estimated fills", "Buy " + e.fillSeconds(true) + " s / sell "
                     + e.fillSeconds(false) + " s", "Flow estimate for " + e.quantity

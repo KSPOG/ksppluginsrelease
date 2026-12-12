@@ -192,11 +192,34 @@ If available GP falls while inventory GP stays the same, check **Realized drawdo
 
 After three losses in a row across any items, automatic capital management pauses new buys and fresh bank funding for 30 minutes. Check the remaining seconds in **Decisions**. Leave the plugin running to manage existing offers. Restarting keeps the timer. Another consecutive loss restarts it. Manual capital settings bypass these portfolio controls.
 
+### Check portfolio allocation in 4.1.0
+
+1. Open **Decisions** and find **Portfolio exposure**. This includes unresolved
+   reservations and the cost of unsold units. If a sale has already recovered the
+   original cost but 3,000 GP of stock remains, that stock still uses 3,000 GP of
+   your risk budget.
+2. Check **Portfolio weights** for the leading candidate. A value of ×1.00 is neutral.
+   **Return** rewards consistent settled results and discounts losses. **Liquidity**
+   limits the size of orders that may take longer to fill. **Diversification** reduces
+   exposure to items whose prices have moved together.
+3. Check **Last scan** for planned slots and unallocated GP. With only one entry slot,
+   the rows are alternatives. When more slots are free the planner shares available GP
+   across several orders. It checks the plan again after each submission.
+4. To restrict a category, use **Research → Category % → Apply caps**. For example,
+   a 40% rune limit on 100,000 GP leaves 15,000 GP for all new rune bids combined
+   if existing rune positions already use 25,000 GP.
+5. Turn on manual capital settings if you want to disable automatic portfolio weighting.
+   Hard caps and reservations still apply. The plugin can leave GP idle if a whole
+   profitable order will not fit.
+
+Correlation needs at least 12 matched hourly changes. On a new installation the
+diversification multiplier can stay neutral until the archive has sufficient data.
+
 ### Opportunities — inspect potential trades
 
 ![Opportunities](images/opportunities.png)
 
-This read-only table lists up to 25 eligible candidates ranked by adjusted estimated GP/hour with members priority when enabled on a members world. Compare proposed buy and sell prices, quantity, net GP, flow floor, remaining locally tracked buy limit and trend. Sorting the displayed columns does not change the plugin's selection order. Estimates are not guarantees of price, volume or completion time.
+This read-only table lists up to 25 eligible candidates ranked by estimated GP/hour and portfolio weights with members priority when enabled on a members world. Compare proposed buy and sell prices, quantity, net GP, flow floor, remaining locally tracked buy limit and trend. Sorting the displayed columns does not change the plugin's selection order. Estimates are not guarantees of price, volume or completion time.
 
 Compare **Est. minutes** for the full buy and sell cycle. Check **5m samples** before relying on **History trend** or **Stability %**. Those need three completed intervals after startup. Stability near 100% means the after-tax spread stayed similar across samples. **Confidence** summarizes data quality and market risk. A score of 80 does not mean an 80% chance of profit.
 
@@ -369,7 +392,7 @@ before intervening. Avoid moving GP during verification.
    If a balance or quantity differs, check GE history and bank stock before any manual
    action. The plugin keeps uncertain exposure reserved. Never archive solely to clear a slot.
 
-## Use Research in 4.0.0
+## Use Research in 4.1.0
 
 ### Check how research affects offers
 

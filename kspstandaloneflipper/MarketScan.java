@@ -14,6 +14,7 @@ final class MarketScan {
         final long profit;
         final double hourly, cycleFactor;
         final ResearchSignal signal;
+        final PortfolioPlan.Factors factors;
 
         Entry(
                 StandaloneFlipperMarket.Quote quote,
@@ -33,6 +34,14 @@ final class MarketScan {
         Entry(StandaloneFlipperMarket.Quote quote, MarketAnalysis.Prices prices,
                 int quantity, int remaining, long profit, double hourly, double cycleFactor,
                 ResearchSignal signal) {
+            this(quote, prices, quantity, remaining, profit, hourly, cycleFactor, signal,
+                    PortfolioPlan.Factors.NEUTRAL);
+        }
+
+        Entry(StandaloneFlipperMarket.Quote quote, MarketAnalysis.Prices prices,
+                int quantity, int remaining, long profit, double hourly, double cycleFactor,
+                ResearchSignal signal, PortfolioPlan.Factors factors) {
+            this.factors = factors;
             this.signal = signal;
             this.cycleFactor = cycleFactor * signal.duration;
             this.quote = quote;
@@ -75,7 +84,7 @@ final class MarketScan {
     private static final Comparator<Entry> ORDER =
             // The scanner has already removed members items on F2P or when disabled.
             Comparator.comparing((Entry e) -> !e.quote.members)
-                    .thenComparing(Comparator.comparingDouble((Entry e) -> e.hourly).reversed())
+                    .thenComparing(Comparator.comparingDouble((Entry e) -> e.hourly * e.factors.score()).reversed())
                     .thenComparingInt(e -> e.quote.id);
 
     static final class Top {

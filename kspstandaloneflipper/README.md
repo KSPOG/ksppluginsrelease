@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 4.0.0
+# KSP Standalone GE Flipper 4.1.0
 
 [Illustrated user guide](docs/KSP_Standalone_GE_Flipper_Guide.md) · Setup, settings, overlay and dashboard screenshots
 
@@ -114,8 +114,9 @@ other plugins and limits shared across different item IDs are outside its scope.
 
 The effective budget caps total committed GP across all slots. Open buys reserve
 the full bid until collection. Held and selling positions reserve cost less collected
-proceeds, floored at zero. Spendable GP is the smaller of inventory after reserve and
-remaining budget. The item cap still applies independently. The planner funds minimum
+proceeds, floored at zero. For new bids, the budget and category checks use the greater
+of that reservation and the cost of unsold units. Spendable GP is the smaller of inventory
+after reserve and remaining risk budget. The item cap still applies independently. The planner funds minimum
 viable quantities for as many eligible slots as the ranked shortlist can afford, weights extra GP by estimated hourly profit, ROI and liquidity,
 redistributes unused shares from capped items, then rescans after each submission.
 When planning four or more orders, the strongest allocation weight is limited to twice
@@ -506,6 +507,44 @@ Invalid active capital, quantity, pricing, loss and exclusion settings pause new
 funding. Correct the setting shown in the status. Pending transfers and owned offers
 continue to reconcile. The scanner rechecks eligibility after saving an intent.
 
+## Portfolio optimization in 4.1.0
+
+The planner evaluates the eligible shortlist of up to 25 items. It reserves minimum
+profitable orders before distributing the rest. On a members world with members items
+enabled, the first choice favors eligible members items. Among feasible combinations
+it prefers wider slot coverage, then compares adjusted GP/hour. The displayed GP/hour
+remains the execution estimate. **Decisions → Portfolio weights** shows the extra
+multipliers used to select and size the order.
+
+- **Return** uses the latest 32 verified full sales per item in settlement order.
+  At least four must be within 30 days. Bank sales, recovered positions, partial sales
+  and unconfirmed transactions do not qualify. Each return is net GP divided by cost,
+  clipped to ±25%. Subtract the root mean square of negative returns across the sample
+  from mean return, multiply by five and bound the result to −35% through +15%. The
+  adjustment is weighted by n/(n+8). Positive evidence raises priority and relative
+  weight while existing quantity and capital ceilings still apply.
+- **Liquidity** compares 1% of the slower side's hourly turnover at the bid price with
+  available GP divided by open entry slots. The square root of that ratio is bounded
+  to 0.60–1.00. A smaller value reduces the preferred position size.
+- **Diversification** uses up to 48 hourly returns from the local public archive.
+  Once an hour the market worker indexes up to 4,096 items by liquidity. Only pairs
+  with at least 12 aligned returns from adjacent UTC hours, nonzero variation and
+  evidence in the current or previous hour can qualify. Gaps stay missing.
+  A positive correlation of at least 0.80 reduces the weight by half the correlation,
+  scaled by the open position's exposure up to one equal share of available GP.
+  For previously selected bids in the same plan the full reduction applies.
+  The strongest overlap applies once. Missing or stale evidence is neutral.
+- **Limits** apply across the entire plan. Two bids in one category share the same
+  remaining category GP. Extra GP from a capped order is redistributed where whole
+  units fit. Risk reductions preserve the minimum viable quantity within hard limits.
+  Manual capital settings disable the three new multipliers. Existing reserves, user
+  caps, buy limits and pending exposure still apply. The plan submits at most one bid
+  before recalculating. It never forces a sale to rebalance the portfolio.
+
+Automatic research and account paper experiments continue on the market worker.
+The new score uses observed prices and verified settlements. Virtual returns do not
+count as account performance. No new configuration keys or journal fields are required.
+
 ## Adaptive trading and continuous research in 4.0.0
 
 **Decisions → Historical research** explains the top candidate's adjustments. Open
@@ -543,7 +582,7 @@ Members-first sorting and F2P fallback stay in effect.
 ## Automatic public research
 
 Start the plugin and open **Research → Automatic research** to see progress.
-[Read the illustrated walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-400).
+[Read the illustrated walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-410).
 
 - **Discovery** runs on the existing public market worker in scan and execution modes,
   even with the dashboard closed. A successful hourly-backed feed refresh supplies up
@@ -611,9 +650,9 @@ Closed history remains available for reporting and export.
 - The report worker caches chart ranges and up to 1,538 extrema-preserving indices per
   line. Tab repaints reuse those indices. Settlement totals retain full precision.
 
-## Research and portfolio controls (M6–M10, v4.0.0)
+## Research and portfolio controls (M6–M10, v4.1.0)
 
-See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-400).
+See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-410).
 The 32 existing config keys are unchanged. The optional profile field in a trade is absent
 in older journals. Analysis runs on demand outside the game thread.
 
@@ -683,9 +722,9 @@ to build on relevant pushes to dev. Manual dispatch also requires the dev ref.
 Pull requests never receive dependency URLs through this workflow.
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 61 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 65 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 4.0.0 is a development build
+profile return and hot unload require in-client validation. Version 4.1.0 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -693,7 +732,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 4.0.0 |
+| Area | Existing flipper | Standalone 4.1.0 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 32 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |

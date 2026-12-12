@@ -1543,6 +1543,9 @@ public final class StandaloneFlipperScript extends Script {
             if (showing && !history.dismissed() && invalid == null && now >= nextDecisions) {
                 AdaptivePolicy p = policy(book);
                 java.util.List<Object[]> rows = p.decisions(scan, book.reserved);
+                rows.add(new Object[] {"Portfolio exposure", book.riskExposure + " GP",
+                        "Includes outstanding stock at cost and unresolved reservations. Free trading GP "
+                                + p.cash});
                 rows.add(new Object[] {"Manual experiment", research.paperStatus(),
                         "Virtual only • sampled on fresh market updates independently of execution"});
                 rows.add(new Object[] {"Concentration", research.capStatus(), "Percentage of managed trading budget • new bids only"});
@@ -2632,12 +2635,9 @@ public final class StandaloneFlipperScript extends Script {
                         + " | capital/ROI "
                         + unaffordable;
         MarketScan result =
-                SlotBook.allocate(
-                        top.snapshot(now, scanned, eligible, filters),
-                        cash,
-                        positions.entrySlots(freeSlots, capacity),
-                        p.minTotal,
-                        ranking);
+                new PortfolioPlan(top.snapshot(now, scanned, eligible, filters), cash,
+                        positions.entrySlots(freeSlots, capacity), p.minTotal, ranking, positions, caps,
+                        market.tape.portfolio, p.capitalAuto).build();
         StandaloneFlipperConfig.Pricing strategy =
                 result.best() == null
                         ? (p.marketAuto ? p.profile : config.pricingStrategy())
