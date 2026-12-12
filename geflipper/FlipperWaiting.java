@@ -1,7 +1,6 @@
 package net.runelite.client.plugins.microbot.geflipper;
 
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.Locale;
 import javax.swing.SwingUtilities;
 import net.runelite.api.GrandExchangeOffer;
@@ -49,11 +48,9 @@ final class FlipperWaiting
             && now - unchangedSince >= TimeUnit.MINUTES.toMillis(Math.max(1, Math.min(180, minutes)));
     }
 
-    void begin(long now, int minimum, int maximum)
+    void begin(long now)
     {
-        int low = Math.max(1, Math.min(180, Math.min(minimum, maximum)));
-        int high = Math.max(low, Math.min(180, Math.max(minimum, maximum)));
-        endsAt = now + TimeUnit.MINUTES.toMillis(ThreadLocalRandom.current().nextInt(low, high + 1));
+        endsAt = now + TimeUnit.MINUTES.toMillis(30);
         waiting = true;
     }
 
