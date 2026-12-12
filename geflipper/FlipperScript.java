@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.runelite.api.Client;
+import net.runelite.api.GameState;
 import net.runelite.api.Menu;
 import net.runelite.api.MenuAction;
 import net.runelite.api.MenuEntry;
@@ -31,6 +32,7 @@ import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.Script;
 import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
+import net.runelite.client.plugins.microbot.util.security.LoginManager;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
 import net.runelite.client.plugins.microbot.util.combat.Rs2Combat;
 import net.runelite.client.plugins.microbot.util.grandexchange.Rs2GrandExchange;
@@ -83,6 +85,9 @@ public final class FlipperScript extends Script
     private final FlipperWaiting waiting = new FlipperWaiting();
     private long logoutRequestedAt;
     private long lastTitleUpdate;
+    private long nextLoginAttemptAt;
+    private int returnWorld;
+    private Object returnProfile;
     private boolean changedBankNoteMode;
 
     String getOverlayStatus() { return overlayStatus; }
@@ -121,6 +126,8 @@ public final class FlipperScript extends Script
             {
                 if (waiting.isWaiting() || logoutRequestedAt != 0) waiting.reset();
                 logoutRequestedAt = 0;
+                returnProfile = null;
+                nextLoginAttemptAt = 0;
             }
             if (logoutRequestedAt != 0)
             {
@@ -143,13 +150,18 @@ public final class FlipperScript extends Script
             }
             if (waiting.isWaiting())
             {
-                if (Microbot.isLoggedIn())
+                if (Microbot.isLoggedIn() && client.getGameState() == GameState.LOGGED_IN
+                        && client.getLocalPlayer() != null
+                        && !Rs2Widget.isWidgetVisible(InterfaceID.WelcomeScreen.PLAY))
                 {
                     waiting.reset();
+                    returnProfile = null;
+                    nextLoginAttemptAt = 0;
                     LOG.info("GE Flipper returned online; resuming offer monitoring");
                 }
                 else
                 {
+                    if (waiting.expired(now)) resumeAfterWaiting(now);
                     overlayStatus = waiting.status();
                     if (now - lastTitleUpdate >= 1000)
                     {
@@ -178,6 +190,27 @@ public final class FlipperScript extends Script
             }
             LOG.error("GE Flipper tick failed", ex);
         }
+    }
+
+    private void resumeAfterWaiting(long now)
+    {
+        if (now < nextLoginAttemptAt || Microbot.pauseAllScripts.get()) return;
+        nextLoginAttemptAt = now + 10_000L;
+        if (returnProfile == null || !returnProfile.equals(LoginManager.getActiveProfile()))
+        {
+            LOG.warn("GE Flipper return requires the original active login profile");
+            return;
+        }
+        if (Rs2Widget.isWidgetVisible(InterfaceID.WelcomeScreen.PLAY))
+        {
+            Rs2Widget.clickWidget(InterfaceID.WelcomeScreen.PLAY);
+            return;
+        }
+        if (client.getGameState() != GameState.LOGIN_SCREEN || LoginManager.isLoginAttemptActive()) return;
+        int index = client.getLoginIndex();
+        if (index == 4 || index == 14 || index == 34) return;
+        LOG.info("GE Flipper waiting period ended; requesting login to world {}", returnWorld);
+        LoginManager.login(returnWorld);
     }
 
     private void tick()
@@ -272,6 +305,15 @@ public final class FlipperScript extends Script
                     waiting.reset();
                     return;
                 }
+                returnProfile = LoginManager.getActiveProfile();
+                if (returnProfile == null)
+                {
+                    waiting.reset();
+                    LOG.warn("GE Flipper wait cancelled: no active login profile");
+                    return;
+                }
+                returnWorld = client.getWorld();
+                nextLoginAttemptAt = 0;
                 overlayStatus = "Waiting for GE offers - logging out";
                 logoutRequestedAt = System.currentTimeMillis();
                 LOG.info("GE Flipper requesting logout for unchanged pending offers");

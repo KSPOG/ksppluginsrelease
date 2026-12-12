@@ -61,7 +61,7 @@ final class FlipperWaiting
     {
         if (!waiting) return "";
         long remaining = Math.max(0, (endsAt - System.currentTimeMillis() + 999) / 1000);
-        if (remaining == 0) return "GE wait complete - log in";
+        if (remaining == 0) return "GE wait complete - returning online";
         return reason + " | " + String.format(Locale.ROOT, "%02d:%02d", remaining / 60, remaining % 60);
     }
 
