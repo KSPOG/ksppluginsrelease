@@ -30,6 +30,7 @@ public final class CompatibilityTest {
                     ReceiptRecovery.class,
                     ReviewEvidence.class,
                     AutomaticReview.class,
+                    ExchangeReturn.class,
                     History.class,
                     ProfitDashboard.class,
                     Ranking.class,

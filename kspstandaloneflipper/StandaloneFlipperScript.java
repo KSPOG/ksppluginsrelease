@@ -100,7 +100,12 @@ public final class StandaloneFlipperScript extends Script {
     }
 
     private void report(String value) {
+        report(value, 0);
+    }
+
+    private void report(String value, long checkAt) {
         if (!running) return;
+        nextLogoutCheck = checkAt;
         status = value;
         long now = System.currentTimeMillis();
         if (!value.equals(previousStatus) || now >= nextStatusLog) {
@@ -127,7 +132,11 @@ public final class StandaloneFlipperScript extends Script {
     }
 
     String status() {
-        return status;
+        long deadline = nextLogoutCheck;
+        if (deadline == 0 || !config.smartWaiting() || !config.execute()) return status;
+        long now = System.currentTimeMillis();
+        return status + (now >= deadline ? " - logout check due"
+                : " - next logout check " + SessionPolicy.countdown(deadline, now));
     }
 
     private final SessionPolicy.Workers workers = new SessionPolicy.Workers();
@@ -183,7 +192,8 @@ public final class StandaloneFlipperScript extends Script {
         growth = "";
         ranking = new Ranking(Collections.emptyList());
         rest.clear();
-        nextAction = onlineSince = bankDeadline = 0;
+        nextAction = onlineSince = bankDeadline = nextLogoutCheck = 0;
+        exchangeReturn.clear();
         nearIdle = false;
         offlineReason = "Waiting for login";
         transfer = null;
@@ -538,6 +548,8 @@ public final class StandaloneFlipperScript extends Script {
     private boolean funded, closingBank, nearIdle;
     private String offlineReason;
     private long onlineSince, bankDeadline;
+    private volatile long nextLogoutCheck;
+    private final ExchangeReturn exchangeReturn = new ExchangeReturn();
     private int openingEpoch = -1;
     volatile int freeInventory, tradeableStacks;
     volatile String sessionAction = "Monitoring";
@@ -811,15 +823,11 @@ public final class StandaloneFlipperScript extends Script {
     }
 
     private void monitor(Trade t, long now) throws java.io.IOException {
+        boolean smart = config.smartWaiting() && !exchangeReturn.pending();
+        int delay = policy(book).waitMinutes;
+        long checkAt = SessionPolicy.checkAt(book, onlineSince, delay);
         SessionPolicy.Action action =
-                SessionPolicy.decide(
-                        t,
-                        now,
-                        onlineSince,
-                        config.abortStale(),
-                        staleMinutes(t),
-                        config.smartWaiting(),
-                        policy(book).waitMinutes);
+                SessionPolicy.decideAt(t, now, config.abortStale(), staleMinutes(t), smart, checkAt);
         sessionAction = action.name();
         switch (action) {
             case REVIEW:
@@ -836,6 +844,7 @@ public final class StandaloneFlipperScript extends Script {
                 report("Stale - inspect " + t.name);
                 return;
             case LOGOUT:
+                sessionAction = "Logout check";
                 SessionPolicy.Wait wait = marketWait(now);
                 if (wait.millis == 0) {
                     stayOnline(wait.reason);
@@ -847,7 +856,7 @@ public final class StandaloneFlipperScript extends Script {
                 }
                 Long profile = profileId();
                 if (profile == null) {
-                    report("Waiting online - no login profile");
+                    stayOnline("No active login profile");
                     return;
                 }
                 String blocker = loginBlocker();
@@ -886,12 +895,18 @@ public final class StandaloneFlipperScript extends Script {
                 LOG.info(
                         "Standalone Flipper | smart wait offers={} limiting={} seconds={}",
                         book.open.size(), wait.reason, wait.millis / 1000);
+                sessionAction = "Logging out";
                 report("Requesting logout");
                 Rs2Player.logout();
                 return;
             default:
-                report("Waiting for " + t.phase + " " + t.name
-                        + (config.smartWaiting() ? " - online wait " + policy(book).waitMinutes + " min" : ""));
+                if (exchangeReturn.pending()) {
+                    sessionAction = "Checking offers";
+                    report(exchangeReturn.reason);
+                } else {
+                    sessionAction = "Monitoring";
+                    report("Waiting for " + t.phase + " " + t.name, smart ? checkAt : 0);
+                }
         }
     }
 
@@ -901,6 +916,7 @@ public final class StandaloneFlipperScript extends Script {
     }
 
     private void manualLogin(String reason) {
+        exchangeReturn.clear();
         rest.clear();
         offlineReason = reason + " - manual login required";
         report(offlineReason);
@@ -918,6 +934,12 @@ public final class StandaloneFlipperScript extends Script {
         onlineSince = 0;
         GameState state = client.getGameState();
         if (rest.phase == SessionPolicy.Rest.Phase.ONLINE) {
+            if (exchangeReturn.pending() && (state == GameState.LOGIN_SCREEN
+                    || state == GameState.LOGIN_SCREEN_AUTHENTICATOR
+                    || state == GameState.HOPPING || state == GameState.CONNECTION_LOST)) {
+                manualLogin("GE return interrupted");
+                return;
+            }
             if (transitioned) {
                 offlineReason = SessionPolicy.unplanned(state, nearIdle);
                 LOG.info("Standalone Flipper | unexpected offline state={} nearIdle={} lastStatus={}",
@@ -946,6 +968,8 @@ public final class StandaloneFlipperScript extends Script {
             else if (Rs2Widget.isWidgetVisible(InterfaceID.WelcomeScreen.PLAY)
                     && !LoginManager.inputHeld()) {
                 rest.clear();
+                sessionAction = "Returning to GE";
+                report("Waiting for welcome screen to close");
                 Rs2Widget.clickWidget(InterfaceID.WelcomeScreen.PLAY);
             }
             return;
@@ -993,6 +1017,8 @@ public final class StandaloneFlipperScript extends Script {
             manualLogin("Smart return cancelled");
             return;
         }
+        // The welcome screen can clear Rest before the world is fully loaded.
+        exchangeReturn.start(rest.profile, rest.world);
         if (!LoginManager.login(expected, rest.world))
             manualLogin("Login refused " + LoginManager.lastRefusal());
     }
@@ -1026,7 +1052,9 @@ public final class StandaloneFlipperScript extends Script {
             }
             logoutTitle.clear();
             long tickTime = System.currentTimeMillis();
-            if (onlineSince == 0) {
+            if (exchangeReturn.pending() && (!config.smartWaiting() || !config.execute()))
+                exchangeReturn.clear();
+            if (onlineSince == 0 && !exchangeReturn.pending()) {
                 onlineSince = tickTime;
                 nearIdle = false;
             }
@@ -1038,6 +1066,8 @@ public final class StandaloneFlipperScript extends Script {
                     && !LoginManager.inputHeld()
                     && Rs2Widget.isWidgetVisible(InterfaceID.WelcomeScreen.PLAY)) {
                 rest.clear();
+                sessionAction = "Returning to GE";
+                report("Waiting for welcome screen to close");
                 Rs2Widget.clickWidget(InterfaceID.WelcomeScreen.PLAY);
                 return;
             }
@@ -1050,11 +1080,12 @@ public final class StandaloneFlipperScript extends Script {
                 if (rest.phase == SessionPolicy.Rest.Phase.REQUESTED)
                     report("Logout unconfirmed - restarting online wait");
                 rest.clear();
-                onlineSince = tickTime;
+                if (!exchangeReturn.pending()) onlineSince = tickTime;
             }
             View v = snapshot();
             if (!running) return;
             if (v == null) {
+                if (exchangeReturn.pending()) sessionAction = "Returning to GE";
                 lateReceipt.clear();
                 refunds.clear();
                 orphan = null;
@@ -1106,7 +1137,8 @@ public final class StandaloneFlipperScript extends Script {
                 if (showing && scan.time != 0) history.clearOpportunities("Paused");
                 scan = MarketScan.EMPTY;
                 nextTable = 0;
-                onlineSince = tickTime;
+                if (!exchangeReturn.pending()) onlineSince = tickTime;
+                sessionAction = "Paused";
                 report("Paused");
                 return;
             }
@@ -1173,7 +1205,12 @@ public final class StandaloneFlipperScript extends Script {
                     && now >= nextTable
                     && (!book.open.isEmpty() || transfer != null || freeSlots <= 0 || v.spaces < 2))
                 choose(now);
-            if (now < nextAction || !super.run() || !running) return;
+            if (now < nextAction || !running) return;
+            if (!super.run()) {
+                if (exchangeReturn.pending()) report("Waiting for Microbot to resume GE return");
+                return;
+            }
+            if (exchangeReturn.pending() && returning(v, now)) return;
             drive(v, now, invalid == null);
         } catch (Exception ex) {
             logoutTitle.clear();
@@ -1186,6 +1223,47 @@ public final class StandaloneFlipperScript extends Script {
                 nextErrorLog = System.currentTimeMillis() + 30000;
                 LOG.error("Standalone Flipper | recovery failure", ex);
             }
+        }
+    }
+
+    private boolean returning(View v, long now) {
+        sessionAction = "Returning to GE";
+        String blocker = loginBlocker();
+        if (client.getGameState() != GameState.LOGGED_IN
+                || Rs2Widget.isWidgetVisible(InterfaceID.WelcomeScreen.PLAY))
+            blocker = "Waiting for login to finish";
+        else if (blocker == null) {
+            if (v.historyOpen) blocker = "Close GE history to check offers";
+            else if (Rs2Bank.isOpen()) blocker = "Close bank to return to GE";
+            else if (unsafeInterface()) blocker = "Waiting for combat, menu or offer setup to end";
+        }
+        ExchangeReturn.Step step = exchangeReturn.advance(profileId(), v, book, now,
+                Rs2GrandExchange.isOpen(), blocker);
+        switch (step) {
+            case OPEN:
+                report(exchangeReturn.reason);
+                if (sessionAllowed() && config.smartWaiting() && Microbot.isLoggedIn()
+                        && loginBlocker() == null && exchangeReturn.matches(profileId(), client.getWorld())) {
+                    Rs2GrandExchange.openExchange();
+                    nextAction = System.currentTimeMillis() + 2000;
+                }
+                return true;
+            case WAIT:
+                report(exchangeReturn.reason);
+                return true;
+            case RECONCILE:
+                sessionAction = "Checking offers";
+                report(exchangeReturn.reason);
+                return false;
+            case RESUME:
+                onlineSince = now;
+                nearIdle = false;
+                sessionAction = "Monitoring";
+                LOG.info("Standalone Flipper | GE return checked positions={} owned={} world={}",
+                        book.open.size(), ownedSlots, v.world);
+                return false;
+            default:
+                return false;
         }
     }
 
@@ -2002,6 +2080,7 @@ public final class StandaloneFlipperScript extends Script {
         super.shutdown();
         if (market != null) market.close();
         scan = MarketScan.EMPTY;
+        nextLogoutCheck = 0;
         status = "Stopped";
         LOG.info(
                 "Standalone Flipper | stopped transaction={} market={}",

@@ -159,6 +159,18 @@ final class SessionPolicy {
         return Math.min(1440, Math.max(1, n)) * 60000L;
     }
 
+    static long checkAt(SlotBook positions, long onlineSince, int delay) {
+        long latest = onlineSince;
+        for (Trade position : positions.open) latest = Math.max(latest, position.updated);
+        return latest + minutes(delay);
+    }
+
+    static String countdown(long deadline, long now) {
+        long millis = Math.max(0, deadline - now);
+        long seconds = millis / 1000 + (millis % 1000 == 0 ? 0 : 1);
+        return String.format(java.util.Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60);
+    }
+
     static Action decide(
             Trade t,
             long now,
@@ -167,11 +179,17 @@ final class SessionPolicy {
             int staleMinutes,
             boolean smart,
             int delay) {
+        return decideAt(t, now, cancel, staleMinutes, smart,
+                Math.max(t.updated, onlineSince) + minutes(delay));
+    }
+
+    static Action decideAt(Trade t, long now, boolean cancel, int staleMinutes,
+            boolean smart, long checkAt) {
         if ((t.phase != Trade.Phase.BUYING && t.phase != Trade.Phase.SELLING)
                 || !t.terminal.isEmpty()) return Action.MONITOR;
         if (t.abortAt > 0) return now - t.abortAt >= 15000 ? Action.REVIEW : Action.CONFIRM_ABORT;
         if (now - t.updated >= minutes(staleMinutes)) return cancel ? Action.ABORT : Action.STALE;
-        if (smart && now - Math.max(t.updated, onlineSince) >= minutes(delay)) return Action.LOGOUT;
+        if (smart && now >= checkAt) return Action.LOGOUT;
         return Action.MONITOR;
     }
 
