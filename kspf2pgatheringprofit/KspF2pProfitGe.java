@@ -91,12 +91,22 @@ final class KspF2pProfitGe
     private volatile long received, queuedSaleValue;
 
     private int collectionRemaining;
+    private final Map<ProcessingProfitMethod, Long> limitRetry = new HashMap<>();
+
+    boolean waitingForLimit(ProcessingProfitMethod recipe)
+    {
+        return System.currentTimeMillis() < limitRetry.getOrDefault(recipe, 0L);
+    }
+
+    private final GeInputLimits inputLimits = new GeInputLimits();
     final GeHistory history = new GeHistory();
 
     void start()
     {
         sales.clear();
         market.clear();
+        inputLimits.clear();
+        limitRetry.clear();
         pending = preparing = null;
         restockRecipe = null;
         restockUnits = 0;
@@ -136,6 +146,8 @@ final class KspF2pProfitGe
         purchaseAccounting.clearUnconfirmed();
         sales.clear();
         market.clear();
+        inputLimits.clear();
+        limitRetry.clear();
         pending = preparing = null;
         restockRecipe = null;
         restockUnits = 0;
@@ -323,21 +335,24 @@ final class KspF2pProfitGe
     private int affordableUnits(ProcessingProfitMethod recipe, KspF2pGatheringProfitConfig config)
     {
         long budget = Math.min((long) Integer.MAX_VALUE, spendingBudget(config));
-        // At least one primary ingredient is consumed per unit. Even at
-        // one GP per ingredient, owned primary stock plus the budget is an
-        // upper bound. Bound both ingredient quantities to the int API.
-        long primaryStock = (long) Rs2Inventory.itemQuantity(recipe.firstId)
-                + bankCount(recipe.firstId);
-        long upper = (primaryStock + budget) / recipe.firstAmount;
+        // A single snapshot keeps the binary search consistent and avoids scanning
+        // bank containers and looking up the same prices at each midpoint.
+        Map<Integer, Long> owned = new HashMap<>();
+        Map<Integer, Integer> prices = new HashMap<>();
+        for (int id : recipe.recipe.requirementsFor(1).keySet()) owned.put(id, ownedQuantity(id));
+        long upper = (owned.get(recipe.firstId) + budget) / recipe.firstAmount;
         int maxRatio = Math.max(recipe.firstAmount, recipe.secondAmount);
         int low = 0, high = (int) Math.min(upper, Integer.MAX_VALUE / maxRatio);
+        high = ProductionPolicy.restockLimit(high, config.maxRestockUnits());
         while (low < high)
         {
             int mid = low + (int) (((long) high - low + 1) / 2);
-            if (recipeCost(recipe, mid) <= budget) low = mid;
+            long cost = recipe.recipe.acquisitionCost(mid, owned::get,
+                    id -> prices.computeIfAbsent(id, key -> quote(key, true)));
+            if (cost <= budget) low = mid;
             else high = mid - 1;
         }
-        return ProductionPolicy.restockLimit(low, config.maxRestockUnits());
+        return low;
     }
 
     static Set<Integer> protectedInputIds(ProcessingProfitMethod recipe)
@@ -492,6 +507,7 @@ final class KspF2pProfitGe
             if (collectionWasBuy)
             {
                 long cost = purchaseAccounting.acknowledgeCollection(recipeTrip);
+                inputLimits.purchase(collectionPendingItemId, collectionQuantity, System.currentTimeMillis());
                 history.collect(GeCollectionJournal.Side.BUY, collectionPendingItemId,
                         collectionQuantity, collectionRemaining, cost, recipeTrip);
                 if (recipeTrip)
@@ -650,6 +666,20 @@ final class KspF2pProfitGe
         }
         status = "Recalculating available capital";
         int affordable = affordableUnits(recipe, config);
+        if (config.marketScreen() && affordable >= minimumPurchaseUnits(config))
+        {
+            Map<Integer, Long> owned = new HashMap<>();
+            for (int id : recipe.recipe.requirementsFor(1).keySet()) owned.put(id, ownedQuantity(id));
+            affordable = inputLimits.constrain(recipe.recipe, affordable, owned, System.currentTimeMillis());
+            if (affordable < minimumPurchaseUnits(config))
+            {
+                restockRecipe = null;
+                restockUnits = 0;
+                limitRetry.put(recipe, System.currentTimeMillis() + 300_000L);
+                status = "GE input limit unavailable or below minimum";
+                return true;
+            }
+        }
         if (restockRecipe == null)
         {
             restockUnits = affordable;

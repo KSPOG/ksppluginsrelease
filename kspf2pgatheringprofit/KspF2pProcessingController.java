@@ -225,7 +225,9 @@ final class KspF2pProcessingController
             int level = Rs2Player.getRealSkillLevel(candidate.skill);
             if (level < candidate.minimumSelectionLevel || SkillGoals.reached(config, candidate.skill, level)) continue;
             boolean manual = config.processingTarget() != KspF2pGatheringProfitConfig.ProcessingTarget.AUTO;
-            boolean unfunded = !manual && !hasStock(candidate) && (ge == null || !ge.canFund(candidate, config));
+            boolean needsInputs = !manual && !hasStock(candidate);
+            if (needsInputs && config.marketScreen() && ge != null && ge.waitingForLimit(candidate)) continue;
+            boolean unfunded = needsInputs && (ge == null || !ge.canFund(candidate, config));
             if (unfunded && (!config.geAutoTrade() || !config.geAutoBuy() || !config.geAutoSell()
                     || !Rs2Bank.isOpen() || needsFunding)) continue;
 
@@ -478,7 +480,7 @@ final class KspF2pProcessingController
             if (projection.getAsInt() >= 0 && ge != null && ge.ensureRecipe(recipe, config))
             {
                 status = ge.status();
-                if (status.startsWith("Insufficient capital")
+                if ((status.startsWith("Insufficient capital") || config.marketScreen() && ge.waitingForLimit(recipe))
                         && config.processingTarget() == KspF2pGatheringProfitConfig.ProcessingTarget.AUTO)
                     choose(null);
                 return;

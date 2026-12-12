@@ -603,3 +603,5 @@ The test does not start a client or place trades. Live verification still needs 
 - Added optional cycle-based estimates and repeatable loader checks.
 
 The plugin descriptor remains at 0.0.35 pending release validation.
+
+With market screening enabled, production restocks also check Microbot's per-item four-hour trade limits. Each missing input can reduce the batch, including tools and thread. The plugin accounts for its own collected buy quantities over the preceding four hours in this session. It cannot see purchases before startup, manual purchases or buys by other plugins. If a limit is missing or too low for the minimum batch, automatic recipe selection skips that restock for five minutes. Already owned materials remain usable.
