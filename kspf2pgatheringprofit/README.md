@@ -556,7 +556,7 @@ The six skill goals default to zero (disabled). A goal removes the skill from se
 
 Capital growth divides projected GP per hour by (1 + replacement cost of one production inventory / 100,000 GP). It counts owned materials at the current buy quote, excludes tools already owned and rejects unavailable costs. Gathering and combat use their existing GP projections. This is a ranking heuristic.
 
-Observed coins include inventory and the last available bank snapshot, which can be stale or missing. A coin goal only displays progress. Spendable coins reflect the larger of the fixed and percentage reserves and the spending cap. Estimated production margin uses observed outputs and estimated costs of attempts, including failed iron smelts. It excludes sale tax and is not realized profit. GE collections are shown separately.
+Observed coins include inventory and the last available bank snapshot, which can be stale or missing. A coin goal displays progress and can optionally protect that balance. Spendable coins reflect the larger of the fixed and percentage reserves and the spending cap. Estimated production margin uses observed outputs and estimated costs of attempts, including failed iron smelts. It excludes sale tax and is not realized profit. GE collections are shown separately.
 
 Use the Overlay section to toggle financial, skill, production and activity details. Skill and capital settings keep their saved keys.
 
@@ -621,3 +621,10 @@ Bring prepared uncooked pizza or uncooked cake. These two inputs are never order
 With **Save GE history**, the local journal also stores completed batch results and pace samples by recipe or gathering method and site. A gathering window includes at least a minute of sampled activity with positive yield. Banking and travel count toward elapsed time. Long scheduler gaps are excluded. No player name or movement trace is recorded.
 
 **Use observed activity speed** adjusts gathering GP and XP projections and production scores after three samples. Automatic locations favor a measured faster site over a measured slower one. Unobserved sites keep their baseline, and older samples stop influencing selection after an hour. The production overlay can show historical attempts, successes and failures for the selected recipe.
+
+## AUTO and capital choices
+
+- **Configured** keeps the saved combat and processing toggles. **Gathering only** and **Processing only** override them when Skill is AUTO. **Skill goals only** considers the six supported skills with a configured, unfinished goal. A fixed skill stays independent of this scope.
+- **Prioritize unfinished goals** ranks an eligible unfinished goal ahead of methods without a goal. The selected objective breaks ties within each group. The overlay estimates time remaining from skill-specific gains after one minute of session time.
+- **Owned processing inputs only** disables processing purchases and automatic capital recovery. It does not turn off sales of generated outputs or supply purchases for unrelated activities.
+- **Protect coin goal** adds the coin goal to the minimum balance calculation. **Reinvest per restock** limits each new plan to a percentage of the balance after reserves. The GP cap applies last. With 10,000 coins, a protected goal of 6,000, no larger reserve and 50% reinvestment, the limit is (10,000 − 6,000) × 50% = 2,000 GP before any lower cap.

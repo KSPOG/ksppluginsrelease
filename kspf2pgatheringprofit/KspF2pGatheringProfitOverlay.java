@@ -123,8 +123,7 @@ public class KspF2pGatheringProfitOverlay extends OverlayPanel
         if (config.showFinance())
         {
             long coins = script.observedCoins();
-            GeSpendingBudget limits = GeSpendingBudget.calculate(coins, config.geCoinReserve(),
-                    config.geCoinReservePercent(), config.geMaxSpendGp());
+            GeSpendingBudget limits = GeSpendingBudget.configured(coins, config);
             line("Observed coins", gp(coins));
             line("Reserved", gp(Math.min(coins, limits.reserve())));
             line("Spendable", gp(limits.spendable()));
@@ -143,12 +142,16 @@ public class KspF2pGatheringProfitOverlay extends OverlayPanel
                 for (KspF2pGatheringProfitScript.SkillProgress progress : skillLevels)
                 {
                     String skillName = humanize(progress.skill.name());
-                    line(skillName, "Level " + progress.level + " / 99");
+                    int baseline = script.startingXp(progress.skill);
+                    int gained = baseline < 0 ? 0 : Math.max(0, progress.level - net.runelite.api.Experience.getLevelForXp(baseline));
+                    line(skillName, "Level " + progress.level + " / 99" + (gained > 0 ? " (+" + gained + ")" : ""));
                     int goal = SkillGoals.target(config, progress.skill);
                     if (goal > 0)
                     {
                         int left = net.runelite.api.Experience.getXpForLevel(goal) - progress.currentXp;
                         line("Goal " + goal, left <= 0 ? "Reached" : String.format("%,d XP left", left));
+                        long seconds = SkillGoals.secondsRemaining(left, progress.currentXp - baseline, script.sessionMillis());
+                        if (seconds > 0) line("Est. time to goal", elapsed(seconds * 1000));
                     }
 
                     // RuneLite's native progress bar handles scaling in the

@@ -308,8 +308,7 @@ final class KspF2pProfitGe
         long inventory = Rs2Inventory.itemQuantity(COINS);
         long bank = bankCount(COINS);
         long total = inventory + bank;
-        GeSpendingBudget limits = GeSpendingBudget.calculate(total, config.geCoinReserve(),
-                config.geCoinReservePercent(), config.geMaxSpendGp());
+        GeSpendingBudget limits = GeSpendingBudget.configured(total, config);
         long budget = limits.spendable();
         if (Rs2Bank.isOpen() && (budget != lastLoggedBudget || total != lastLoggedTotal))
         {
@@ -383,7 +382,7 @@ final class KspF2pProfitGe
         boolean processingEnabled = mode == KspF2pGatheringProfitConfig.SkillMode.COOKING
                 || mode == KspF2pGatheringProfitConfig.SkillMode.CRAFTING
                 || mode == KspF2pGatheringProfitConfig.SkillMode.SMITHING
-                || mode == KspF2pGatheringProfitConfig.SkillMode.AUTO && config.autoIncludeProcessing();
+                || mode == KspF2pGatheringProfitConfig.SkillMode.AUTO && SkillGoals.includeProcessing(config);
         if (!processingEnabled) return null;
         var target = config.processingTarget();
         return target == KspF2pGatheringProfitConfig.ProcessingTarget.AUTO
@@ -392,7 +391,8 @@ final class KspF2pProfitGe
 
     private boolean restockDisabled(KspF2pGatheringProfitConfig config)
     {
-        return config.maxRestockUnits() > 0 && config.maxRestockUnits() < minimumPurchaseUnits(config);
+        return config.stockOnly() || config.reinvestPercent() <= 0
+                || config.maxRestockUnits() > 0 && config.maxRestockUnits() < minimumPurchaseUnits(config);
     }
 
     boolean recoverCapital(ProcessingProfitMethod active, KspF2pGatheringProfitConfig config)
@@ -644,13 +644,13 @@ final class KspF2pProfitGe
      */
     boolean ensureRecipe(ProcessingProfitMethod recipe, KspF2pGatheringProfitConfig config)
     {
-        if (!config.geAutoTrade() || !config.geAutoBuy() || recipe == null || BakedFood.stockOnly(recipe.firstId)) return false;
+        if (config.stockOnly() || !config.geAutoTrade() || !config.geAutoBuy() || recipe == null || BakedFood.stockOnly(recipe.firstId)) return false;
         if (isBusy()) return true;
         if (!ensureFundingSnapshot()) return true;
         if (restockDisabled(config))
         {
             if (ownedUnits(recipe) > 0) return false;
-            status = "Maximum restock below minimum batch";
+            status = "Restock disabled by spending or batch limits";
             return true;
         }
         if (config.geAutoSell()) reconcileProcessingOutputs(recipe, config);
