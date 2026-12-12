@@ -1,6 +1,6 @@
 # Production recipes
 
-Generated from ProcessingProfitMethod. Levels show the skill requirement and the minimum level used by selection. The plugin waits for its no-burn threshold on fish. Rates are baseline estimates. Ingredients, tools and outputs use item IDs.
+Generated from ProcessingProfitMethod. Levels show the skill requirement and the minimum level used by selection. The plugin waits for its no-burn threshold on fish and baked foods. Rates are baseline estimates. Ingredients, tools and outputs use item IDs.
 
 | Saved recipe | Skill | Level / selection | Station | Inputs | Tools | Output | XP per success | Attempts/h | Success |
 |---|---|---|---|---|---|---|---|---|---|
@@ -87,3 +87,9 @@ Generated from ProcessingProfitMethod. Levels show the skill requirement and the
 | COOK_TUNA | COOKING | 30 / 63 | RANGE | 1 × 359 | — | Tuna (361) | 100.0 | 1000 | 100% |
 | COOK_LOBSTER | COOKING | 40 / 74 | RANGE | 1 × 377 | — | Lobster (379) | 120.0 | 1000 | 100% |
 | COOK_SWORDFISH | COOKING | 45 / 80 | RANGE | 1 × 371 | — | Swordfish (373) | 140.0 | 1000 | 100% |
+| BAKE_BREAD | COOKING | 1 / 38 | RANGE | 1 × 2307 | — | Bread (2309) | 40.0 | 1000 | 100% |
+| BAKE_REDBERRY_PIE | COOKING | 10 / 45 | RANGE | 1 × 2321 | — | Redberry pie (2325) | 78.0 | 1000 | 100% |
+| BAKE_MEAT_PIE | COOKING | 20 / 54 | RANGE | 1 × 2319 | — | Meat pie (2327) | 110.0 | 1000 | 100% |
+| BAKE_APPLE_PIE | COOKING | 30 / 63 | RANGE | 1 × 2317 | — | Apple pie (2323) | 130.0 | 1000 | 100% |
+| BAKE_PLAIN_PIZZA | COOKING | 35 / 68 | RANGE | 1 × 2287 | — | Plain pizza (2289) | 143.0 | 1000 | 100% |
+| BAKE_CAKE | COOKING | 40 / 74 | RANGE | 1 × 1889 | — | Cake (1891) | 180.0 | 1000 | 100% |
