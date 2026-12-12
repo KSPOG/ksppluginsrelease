@@ -124,7 +124,7 @@ public interface StandaloneFlipperConfig extends Config {
     @ConfigItem(
             keyName = "allowMembers",
             name = "Allow members items",
-            description = "Only enable on a members account and world",
+            description = "Prefer eligible members items on members worlds, with F2P fallback",
             position = 5,
             section = generalSection)
     default boolean allowMembers() {

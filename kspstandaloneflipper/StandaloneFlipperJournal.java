@@ -104,6 +104,13 @@ final class StandaloneFlipperJournal {
         return new Snapshot(latest(data), trades, receipts);
     }
 
+    synchronized Properties refundEvidence(SlotBook book, int world, Properties expected)
+            throws IOException {
+        Properties data = ledger();
+        if (!latest(data).equals(expected)) throw new IOException("Journal changed during review");
+        return RefundGroup.evidence(rows(data), book, world);
+    }
+
     // Read only on a user inspection. Retained rows are cumulative, never additive.
     synchronized ReviewEvidence inspect(Trade selected, StandaloneFlipperScript.View view,
             long now, Properties expected, ReceiptRecovery receipts) throws IOException {
@@ -187,7 +194,8 @@ final class StandaloneFlipperJournal {
             Trade old = prior.put(t.id, t);
             if (old != null && (old.item != t.item || old.purchased > t.purchased))
                 throw new IOException("Inconsistent purchase history");
-            if (AutomaticReview.eligible(t) && old != null && old.phase != Trade.Phase.REVIEW)
+            if ((AutomaticReview.eligible(t) || OrphanRecovery.eligible(t))
+                    && old != null && old.phase != Trade.Phase.REVIEW)
                 evidence.set(latest.get(t.id));
             latest.put(t.id, i);
             if (t.purchased > (old == null ? 0 : old.purchased)) keep.set(i);

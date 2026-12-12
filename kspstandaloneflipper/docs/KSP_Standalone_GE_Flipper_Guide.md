@@ -182,7 +182,7 @@ Use this tab to compare completed flips, wins, losses, units sold, net GP, ROI, 
 | --- | --- |
 | Automatic configuration | Leave enabled for adaptive settings; disable to use all manual values. |
 | Risk profile | Choose Conservative for stricter automatic limits, Balanced for the middle profile, or Aggressive for looser limits. |
-| Allow members items | Enable only on a members account and world when you want members items included. |
+| Allow members items | On a members world, enable this to prioritize eligible members-only items. F2P items remain available when no members item qualifies. All risk and profit filters still apply. |
 | Excluded item IDs | Enter comma-separated numeric item IDs to prevent new purchases of those items. |
 | Execute offers | Off for recommendations only; On to permit trading actions. |
 
@@ -276,7 +276,11 @@ The journal is stored under `~/.runelite/ksp/standalone-flipper`. Unfinished tra
 
 A review means the plugin cannot safely confirm the transaction outcome. Some verified isolated reviews allow unrelated trades to continue; others prevent new purchases.
 
-For missing zero-fill buys, the plugin can recover automatically only when its journal, GE, inventory GP and bank checks agree. For older records requiring original pre-buy GP confirmation, use the documented procedure only if you independently verified the original balance and full refund.
+**Let automatic review run first.** Keep **Execute offers** enabled, stay near the GE and banker, and leave the bank closed. The plugin checks GE offers, inventory and live bank stock. Wait for the check to finish before moving coins or items. These checks do not require bank funding.
+
+For several missing zero-fill buys, the plugin compares your inventory GP change with the recorded debits. It releases a reservation only when the refund can be identified and the stock checks pass. An empty GE or a bank balance alone cannot prove a refund. Check the recovery message and client log for the affected item, offers, stock and GP. Unresolved checks retry after about a minute.
+
+**If you have independently confirmed a full refund with no fills**, disable **Execute offers**, close the bank for two seconds and reopen it. Go to **Transactions**, select one REVIEW row and choose **Archive reviewed trade**. For older records choose **Manual settlement**. Repeat only for independently verified rows. Close the bank and re-enable execution when ready. The plugin rechecks funding after the last blocking review if bank funding is enabled.
 
 For an independently resolved purchased-item review:
 

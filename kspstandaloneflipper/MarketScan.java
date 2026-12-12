@@ -46,8 +46,9 @@ final class MarketScan {
     }
 
     private static final Comparator<Entry> ORDER =
-            Comparator.comparingDouble((Entry e) -> e.hourly)
-                    .reversed()
+            // The scanner has already removed members items on F2P or when disabled.
+            Comparator.comparing((Entry e) -> !e.quote.members)
+                    .thenComparing(Comparator.comparingDouble((Entry e) -> e.hourly).reversed())
                     .thenComparingInt(e -> e.quote.id);
 
     static final class Top {
