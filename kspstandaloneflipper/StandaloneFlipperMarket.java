@@ -151,7 +151,10 @@ final class StandaloneFlipperMarket implements AutoCloseable {
     }
 
     private JsonElement fetch(String path) throws Exception {
-        marketStatus = "Downloading " + path;
+        synchronized (this) {
+            if (executor.isShutdown()) throw new InterruptedException("Market closed");
+            marketStatus = "Downloading " + path;
+        }
         long started = System.nanoTime();
         HttpRequest req =
                 HttpRequest.newBuilder(URI.create(BASE + path))
@@ -332,21 +335,23 @@ final class StandaloneFlipperMarket implements AutoCloseable {
 
     void refresh() {
         if (executor.isShutdown()) return;
+        JsonObject previousHour = cachedHour;
+        long previousStamp = cachedStamp;
         try {
             long now = System.currentTimeMillis();
-            if (mapping == null || now - mappingAt > 21600000) {
-                mapping = source.fetch("mapping").getAsJsonArray();
-                mappingAt = now;
-            }
+            boolean renew = mapping == null || now < mappingAt || now - mappingAt > 21600000;
+            JsonArray candidates = renew ? source.fetch("mapping").getAsJsonArray() : mapping;
             JsonObject latest = source.fetch("latest").getAsJsonObject().getAsJsonObject("data");
             JsonObject hourly = hourly();
             JsonObject recent = recent();
             Map<Integer, Quote> next = new HashMap<>();
-            for (JsonElement e : mapping) {
+            for (JsonElement e : candidates) {
+                if (!e.isJsonObject()) continue;
                 JsonObject m = e.getAsJsonObject();
                 int id = num(m, "id"), limit = num(m, "limit");
                 if (!m.has("name")
                         || !m.get("name").isJsonPrimitive()
+                        || !m.getAsJsonPrimitive("name").isString()
                         || m.get("name").getAsString().isBlank()
                         || !m.has("members")
                         || !m.get("members").isJsonPrimitive()
@@ -414,6 +419,10 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                 throw new IllegalStateException("Hourly volume expired during refresh");
             synchronized (this) {
                 if (executor.isShutdown()) return;
+                if (renew) {
+                    mapping = candidates;
+                    mappingAt = now;
+                }
                 volumeExpiry = expires;
                 quotes = Collections.unmodifiableMap(next);
                 updated = System.currentTimeMillis();
@@ -434,9 +443,15 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                     next.size(),
                     updated - now);
         } catch (Exception ex) {
+            // Never pin an unusable bucket for the rest of the hour.
+            cachedHour = previousHour;
+            cachedStamp = previousStamp;
             if (ex instanceof InterruptedException) Thread.currentThread().interrupt();
             else {
-                marketStatus = "Download failed";
+                synchronized (this) {
+                    if (executor.isShutdown()) return;
+                    marketStatus = "Download failed";
+                }
                 LOG.warn(
                         "Standalone Flipper | market refresh failed; retainedQuotes={}"
                                 + " ageSeconds={}",

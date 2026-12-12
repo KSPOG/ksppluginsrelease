@@ -17,6 +17,58 @@ final class SessionPolicy {
         MISMATCH
     }
 
+    // A restart may be scheduled while the cancelled tick is still unwinding.
+    // Never block the client thread waiting for that tick to finish.
+    static final class Workers {
+        private long generation;
+        private boolean enabled, busy;
+
+        synchronized long start() {
+            if (enabled) return 0;
+            enabled = true;
+            return ++generation;
+        }
+
+        synchronized boolean enter(long ticket) {
+            if (!enabled || generation != ticket || busy) return false;
+            busy = true;
+            return true;
+        }
+
+        synchronized void leave() {
+            busy = false;
+        }
+
+        synchronized boolean stop() {
+            if (!enabled) return false;
+            enabled = false;
+            return true;
+        }
+    }
+
+    static String invalid(StandaloneFlipperConfig c) {
+        if (c.budget() <= 0 || c.itemCap() < 0 || c.reserve() < 0) return "budget, cap or reserve";
+        if (c.maxQuantity() <= 0 || c.minVolume() < 0 || c.maxAge() <= 0)
+            return "quantity, volume or quote age";
+        if (c.minMargin() < 0 || c.minTotal() < 0 || c.minRoi() < 0) return "margin, total or ROI";
+        if (c.pricingStrategy() == null
+                || c.volatility() < 0
+                || c.crashPercent() < 1
+                || c.crashPercent() > 100) return "pricing or volatility";
+        if (c.maxLossGp() < 0 || c.maxReprices() < 0 || c.maxReprices() > 10)
+            return "loss or repricing limit";
+        if (c.excludedIds() == null) return "excluded IDs";
+        for (String id : c.excludedIds().split(",")) {
+            if (id.isBlank()) continue;
+            try {
+                if (Integer.parseInt(id.trim()) <= 0) return "excluded IDs";
+            } catch (NumberFormatException invalid) {
+                return "excluded IDs";
+            }
+        }
+        return null;
+    }
+
     static int topUp(long coins, long bank, int budget, int cap, int reserve) {
         long target =
                 Math.min(
@@ -29,6 +81,7 @@ final class SessionPolicy {
     static final class Withdrawal {
         final long inventory, bank, deadline;
         final int amount;
+        private long firstLive = -1;
 
         Withdrawal(long inventory, long bank, int amount, long now) {
             if (amount <= 0
@@ -60,6 +113,19 @@ final class SessionPolicy {
                     Long.parseLong(p.getProperty("bank")),
                     Integer.parseInt(p.getProperty("amount")),
                     Long.parseLong(p.getProperty("deadline")) - 12000);
+        }
+
+        // A restored deadline can already have elapsed before the bank mirror opens.
+        Receipt reconcile(long coins, long remaining, long now) {
+            if (remaining < 0) {
+                firstLive = -1;
+                return Receipt.PENDING;
+            }
+            if (firstLive < 0) firstLive = now;
+            Receipt result = check(coins, remaining, now);
+            if (result == Receipt.MISMATCH && (now < deadline || now - firstLive < 3000))
+                return Receipt.PENDING;
+            return result;
         }
 
         Receipt check(long coins, long remaining, long now) {

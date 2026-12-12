@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 2.1.0
+# KSP Standalone GE Flipper 2.1.1
 
 Start near a GE clerk with inventory coins and two empty inventory spaces. Scan mode is the default.
 Enable **Execute offers** for one managed order at a time. Avoid changing offers, coins or stock while
@@ -68,7 +68,9 @@ Use a single account and start close to a banker and GE clerk. Timing settings a
   Target GP is the smaller positive investment cap plus the reserve. The plugin withdraws
   the shortfall up to the available bank GP. It never deposits your inventory or sells bank stock.
   Before withdrawal the journal stores both balances and the amount. On restart a pending
-  transfer requires a live bank snapshot. If funding is disabled, open the bank manually.
+  transfer requires a live bank snapshot. If the automatic opening timeout expires, open
+  the bank manually. A restored request allows three seconds for balances to synchronize before
+  treating mismatched readings as final. If funding is disabled, open the bank manually.
   Matching deltas confirm receipt even after restart. Unchanged balances after 12 seconds
   skip funding for this session. Conflicting balances block execution for review.
 * **Cancel stale offers** requests one abort after 15 minutes without progress by default.
@@ -130,8 +132,20 @@ Use the **Transactions** tab for sortable history. Type a filter and press Enter
 Export writes visible rows to a new file. Time windows are rolling 24 hours and 7 days.
 The sale field is the API value. Received GP is the inventory increase during collection.
 Tax is blank if the field and received amount coincide. No second estimated fee is deducted.
-Net and ROI include only fully settled requested quantities, including completed replacements. Simultaneous external coin changes
+Net and ROI use verified purchases and sales. If a cancelled buy fills four of ten units,
+the trade can complete once all four units sell and both the refund and sale receipts match.
+Zero fills, unresolved stock and mismatches contribute no profit. Previously closed cancelled
+records retain their original classification. Simultaneous external coin changes
 can invalidate this measurement. GP/hour uses plugin uptime. Projected stock profit uses the target price.
+
+At 256-record boundaries the journal removes superseded trade snapshots. It retains each
+trade outcome, non-trade records and fill observations for trades still within the four-hour
+window. The file continues to grow with lifetime history. Startup reads the latest state,
+statistics and buy-limit history from one checksummed snapshot.
+
+Invalid capital, quantity, pricing, loss and exclusion settings pause new purchases and
+funding. Correct the setting shown in the status. Pending transfers and owned offers
+continue to reconcile. The scanner rechecks eligibility after saving an intent.
 
 ## Validation and parity
 
@@ -147,9 +161,9 @@ done
 ```
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The eleven assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The twelve assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 2.1.0 is a development build
+profile return and hot unload require in-client validation. Version 2.1.1 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -157,7 +171,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 2.1.0 |
+| Area | Existing flipper | Standalone 2.1.1 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 27 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |
@@ -180,6 +194,13 @@ java -ea -cp "$out:$cp" net.runelite.client.plugins.microbot.kspstandaloneflippe
 ```
 
 ## Changelog and Discord release notes
+
+**KSP Standalone GE Flipper 2.1.1 • dev**
+- Count verified partial buys after final sale and reject inconsistent fill costs and receipts.
+- Compact superseded snapshots and isolate restarted workers from interrupted ticks.
+- Recover delayed bank balances, validate settings and refresh dashboard results at settlement.
+- Skip malformed mapping rows and retry unusable market data without caching a failed refresh.
+- All 27 keys retained. Live client verification remains pending.
 
 **KSP Standalone GE Flipper 2.0.8–2.1.0 • dev**
 - Smart logout can shorten a break for market conditions, expected fills and stale checks.

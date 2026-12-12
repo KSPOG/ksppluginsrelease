@@ -60,6 +60,29 @@ final class History {
                 });
     }
 
+    static void refreshRows(DefaultTableModel target, Object[][] data) {
+        if (target.getRowCount() > data.length) target.setRowCount(data.length);
+        for (int i = 0; i < data.length; i++) {
+            if (i >= target.getRowCount()) target.addRow(data[i]);
+            else
+                for (int col = 0; col < data[i].length; col++) {
+                    if (!java.util.Objects.equals(target.getValueAt(i, col), data[i][col]))
+                        target.setValueAt(data[i][col], i, col);
+                }
+        }
+    }
+
+    void clearOpportunities(String reason) {
+        if (GraphicsEnvironment.isHeadless()) return;
+        post(
+                () -> {
+                    if (frame == null) return;
+                    opportunities.setRowCount(0);
+                    scanLabel.setText(reason);
+                    scanLabel.setToolTipText(null);
+                });
+    }
+
     static Object[] metrics(String label, Stats stats) {
         return new Object[] {
             label,
@@ -85,8 +108,7 @@ final class History {
         post(
                 () -> {
                     if (frame == null) return;
-                    periods.setRowCount(0);
-                    for (Object[] row : data) periods.addRow(row);
+                    refreshRows(periods, data);
                     summary.setText(
                             "Settled net GP     Session "
                                     + data[0][6]
@@ -229,10 +251,8 @@ final class History {
                 () -> {
                     if (!enabled.getAsBoolean()) return;
                     if (frame == null) create();
-                    model.setRowCount(0);
-                    for (Object[] row : rows) model.addRow(row);
-                    items.setRowCount(0);
-                    for (Object[] row : performance) items.addRow(row);
+                    refreshRows(model, rows);
+                    refreshRows(items, performance);
                 });
     }
 
@@ -250,6 +270,7 @@ final class History {
         JTable table = new JTable(model);
         table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         TableRowSorter<DefaultTableModel> sorter = new TableRowSorter<>(model);
+        sorter.setSortsOnUpdates(true);
         table.setRowSorter(sorter);
         for (int i = 0; i < HEAD.length; i++) {
             table.getColumnModel()
@@ -332,6 +353,7 @@ final class History {
                 };
         JTable performance = new JTable(items);
         performance.setAutoCreateRowSorter(true);
+        ((TableRowSorter<?>) performance.getRowSorter()).setSortsOnUpdates(true);
         performance.getColumnModel().getColumn(1).setPreferredWidth(180);
         performance.getColumnModel().getColumn(9).setPreferredWidth(210);
         periods =
