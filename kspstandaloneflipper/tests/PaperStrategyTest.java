@@ -28,7 +28,9 @@ public final class PaperStrategyTest {
         Research r = new Research();
         r.startPaper(558, 12345);
         assert r.paper().contains("12345");
-        r.tickPaper(null, true, true, now);
+        r.tickPaper(java.util.Map.of(), true, now);
+        assert r.paper().contains("Running");
+        r.stopPaper();
         assert r.paper().contains("Stopped");
     }
 }

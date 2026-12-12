@@ -21,7 +21,7 @@ final class Research {
     private boolean capitalDamaged;
     Concentration caps = Concentration.OFF;
 
-    void restore(StandaloneFlipperJournal journal) {
+    synchronized void restore(StandaloneFlipperJournal journal) {
         storage = journal;
         day = -1;
         dailyNet = nextSample = 0;
@@ -40,9 +40,9 @@ final class Research {
             if (raw != null) {
                 PaperPortfolio saved = JSON.fromJson(raw, PaperPortfolio.class);
                 saved.checkSaved();
-                saved.running = false;
                 paper = saved;
-                paperStatus = "Saved • use Resume paper in scan mode";
+                paperStatus = saved.running ? "Running • restored, awaiting new observations"
+                        : "Stopped • use Resume paper";
             }
         } catch (IOException | RuntimeException e) {
             paperStatus = "Invalid paper snapshot • start a new experiment to replace it";
@@ -144,16 +144,17 @@ final class Research {
 
     void startPaper(int item, int capital) { startPaper(new int[]{item}, capital); }
 
-    void startPaper(int[] items, int capital) {
+    synchronized void startPaper(int[] items, int capital) {
         paper = new PaperPortfolio(items, capital);
-        paperStatus = "Waiting for fresh two-sided observations";
+        paperStatus = "Running • waiting for fresh two-sided observations";
         savePaper();
     }
 
-    void resumePaper() {
+    synchronized void resumePaper() {
         if (paper == null) return;
         paper.running = true;
-        paperStatus = "Resumed • waiting for new observations";
+        paperStatus = "Running • resumed, awaiting new observations";
+        savePaper();
     }
 
     private void savePaper() {
@@ -167,28 +168,29 @@ final class Research {
         }
     }
 
-    void stopPaper() {
+    synchronized void stopPaper() {
         if (paper == null || !paper.running) return;
         paper.running = false;
         paperStatus = "Stopped";
         savePaper();
     }
 
-    void tickPaper(StandaloneFlipperMarket feed, boolean execute, boolean members, long now) {
+    // Only the feed worker advances the simulation. UI commands use the same monitor.
+    synchronized void tickPaper(Map<Integer, StandaloneFlipperMarket.Quote> quotes,
+            boolean members, long now) {
         if (paper == null || !paper.running) return;
-        if (execute) { stopPaper(); return; }
         boolean changed = false;
         for (int i = 0; i < paper.ids.length; i++)
-            changed |= paper.observe(i, feed.quote(paper.ids[i]), members, now);
+            changed |= paper.observe(i, quotes.get(paper.ids[i]), members, now);
         if (!changed) return;
         paper.mark();
-        paperStatus = "Last observation " + Instant.ofEpochMilli(now);
+        paperStatus = "Running • last observation " + Instant.ofEpochMilli(now);
         savePaper();
     }
 
-    String paperStatus() { return paper == null ? "No saved experiment" : paperStatus; }
+    synchronized String paperStatus() { return paper == null ? "No saved experiment" : paperStatus; }
 
-    String paper() {
+    synchronized String paper() {
         return "Paper " + paperStatus + (paper == null ? "" : "\n" + paper.summary());
     }
 

@@ -26,6 +26,30 @@ final class StandaloneFlipperMarket implements AutoCloseable {
     private volatile Map<Integer, Quote> quotes = Collections.emptyMap();
     final MarketTape tape;
     final AutoResearch automated;
+    private final Object paperLock = new Object();
+    private Research experiment;
+    private boolean allowPaperMembers;
+
+    // Keep the last verified account and membership during Smart Logout. Never hold
+    // the live quote monitor while checkpointing the account's virtual portfolio.
+    void bindPaper(Research account, boolean members) {
+        synchronized (paperLock) {
+            experiment = executor.isShutdown() ? null : account;
+            allowPaperMembers = members;
+        }
+    }
+
+    private void samplePaper(Map<Integer, Quote> batch, long now) {
+        synchronized (paperLock) {
+            if (experiment == null || executor.isShutdown()) return;
+            try {
+                experiment.tickPaper(batch, allowPaperMembers, now);
+            } catch (RuntimeException failure) {
+                LOG.warn("Standalone Flipper | paper observation failed", failure);
+            }
+        }
+    }
+
     private static MarketTape localTape() {
         return new MarketTape(java.nio.file.Path.of(System.getProperty("user.home"),
                 ".runelite", "ksp", "standalone-flipper", "market-v1"));
@@ -541,6 +565,7 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                     degraded ? 0 : hourly.size(),
                     next.size(),
                     updated - now);
+            if (!degraded) samplePaper(next, updated);
             if (archive && !degraded && !executor.isShutdown()) {
                 tape.record(next.values(), updated);
                 if (!executor.isShutdown()) automated.accept(next.values(), updated);
@@ -569,6 +594,7 @@ final class StandaloneFlipperMarket implements AutoCloseable {
     @Override
     public synchronized void close() {
         executor.shutdownNow();
+        bindPaper(null, false);
         quotes = Collections.emptyMap();
         updated = 0;
         marketStatus = "Stopped";
