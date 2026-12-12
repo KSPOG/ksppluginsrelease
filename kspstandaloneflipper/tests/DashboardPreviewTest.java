@@ -88,6 +88,12 @@ public final class DashboardPreviewTest {
         capture(root, "decisions-v3.png");
         tabs.setSelectedIndex(tabs.indexOfTab("Research"));
         ResearchPanel research = history.research;
+        for (Component row : ((JPanel) ((BorderLayout) research.getLayout())
+                .getLayoutComponent(BorderLayout.NORTH)).getComponents()) {
+            if (row instanceof JPanel) for (Component input : ((JPanel) row).getComponents())
+                if (input instanceof JTextField && "558".equals(((JTextField) input).getText()))
+                    ((JTextField) input).setText("558,554,562");
+        }
         ((JTabbedPane) ((BorderLayout) research.getLayout()).getLayoutComponent(BorderLayout.CENTER))
                 .setSelectedIndex(1);
         Research.Report data = new Research.Report();

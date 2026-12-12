@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 3.5.0
+# KSP Standalone GE Flipper 3.6.0
 
 [Illustrated user guide](docs/KSP_Standalone_GE_Flipper_Guide.md) · Setup, settings, overlay and dashboard screenshots
 
@@ -506,9 +506,33 @@ Invalid active capital, quantity, pricing, loss and exclusion settings pause new
 funding. Correct the setting shown in the status. Pending transfers and owned offers
 continue to reconcile. The scanner rechecks eligibility after saving an intent.
 
-## Research and portfolio controls (M6–M10, v3.5.0)
+## Persistent experiments and exposure controls in 3.6.0
 
-See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-350).
+- Each account has one paper portfolio. All three profiles receive the same starting GP
+  for comparison. Each splits it among the selected items in input order, assigning any
+  remainder one GP at a time. Cash never moves between items. Per-profile drawdown
+  uses the combined realized balance after each timestamp. Missing quotes leave cash idle.
+- Virtual wallets, pending bids, fees, open units, buy limits and both quote timestamps
+  survive restarts. On resume both price timestamps must advance. Clock time includes
+  offline gaps, with no synthetic fills during the gap. Paper trading starts paused after reload.
+- The account's .paper, .capital and .caps files use independent atomic replacements,
+  checksums and account checks. They never enter journal replay. Invalid caps pause new
+  bids and funding until replaced. Invalid capital history is preserved and new observations
+  stay in memory. A new experiment replaces any previous paper snapshot.
+- Item and category caps are optional percentages of the smaller of managed capital and
+  effective budget. They constrain new bids before final profitability checks, including
+  rebids. Existing reservations in the same category count against the ceiling.
+  Both caps default to off. Existing settings, loss limits and members preference still apply.
+- Research counts verified zero-fill cancellations and reconciled positive buys. It reports
+  historical any-fill and full-fill rates after five bids. The Wilson interval is descriptive.
+  First-fill median and nearest-rank p90 require three valid timestamps. Execution delay,
+  market changes and unresolved bids can bias this sample.
+- The report worker caches chart ranges and up to 1,538 extrema-preserving indices per
+  line. Tab repaints reuse those indices. Settlement totals retain full precision.
+
+## Research and portfolio controls (M6–M10, v3.6.0)
+
+See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-360).
 The 32 existing config keys are unchanged. The optional profile field in a trade is absent
 in older journals. Analysis runs on demand outside the game thread.
 
@@ -527,13 +551,13 @@ in older journals. Analysis runs on demand outside the game thread.
   The optional daily net loss limit uses UTC settlements and an atomic checksummed account
   `.risk` file. Keep this with the journal. Invalid settings pause new buys and funding.
 - **M8** separates verified profits from held inventory marks. The report charts UTC activity,
-  drawdown and prediction errors. Up to 1,440 session balance samples are kept in memory,
+  drawdown and prediction errors. Up to 1,440 account balance samples persist across restarts,
   usually one per minute. Verified bank changes may add samples. Missing bank GP stays unknown.
 - **M9** adds read-only journal inspection, review previews, endpoint and refresh counters,
   script tick timing, script-thread CPU time where supported and JVM-wide heap usage.
   Validation checks both dependency digests, the Java 11 target, API signatures and
   interruption after each of the mirror, receipt and primary writes.
-- **M10** replays one item at a time in three virtual wallets. The profiles allocate up to
+- **M10** replays up to eight items per virtual profile with equal starting allocations. The profiles allocate up to
   30/40/50 percent of cash and move inward by 0/10/20 percent of after-tax spread room.
   Each side uses up to 5 percent of observed slower-side flow scaled by elapsed time,
   capped at one hour. The virtual four-hour purchase limit begins at first fill.
@@ -541,7 +565,7 @@ in older journals. Analysis runs on demand outside the game thread.
   Sales require a later high reaching the ask, with a modeled low-price exit after four
   hours. The simulation uses the plugin tax function, excludes unsold stock from realized
   results and has no access to the order dispatcher. These are simplified comparisons
-  without full live selection, queue priority or multi-item allocation.
+  without full live selection, queue priority or dynamic reallocation.
 
 ## Journal verification
 
@@ -577,9 +601,9 @@ to build on relevant pushes to dev. Manual dispatch also requires the dev ref.
 Pull requests never receive dependency URLs through this workflow.
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 47 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 50 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 3.5.0 is a development build
+profile return and hot unload require in-client validation. Version 3.6.0 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -587,7 +611,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 3.5.0 |
+| Area | Existing flipper | Standalone 3.6.0 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 32 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |
