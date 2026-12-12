@@ -57,6 +57,8 @@ public final class StandaloneFlipperScript extends Script {
             transactionState = "Idle",
             marketState = "Starting";
     volatile MarketScan scan = MarketScan.EMPTY;
+    private final Map<String, OfferTiming.Comparison> comparisons = new HashMap<>();
+    private long nextComparison;
     private volatile long startedAt, recoveredSeconds;
     private volatile int availableCoins, occupiedSlots;
     private long nextDashboard, nextTable, nextDecisions;
@@ -193,6 +195,8 @@ public final class StandaloneFlipperScript extends Script {
         limits = new BuyLimits();
         growth = "";
         ranking = new Ranking(Collections.emptyList());
+        comparisons.clear();
+        nextComparison = 0;
         rest.clear();
         nextAction = onlineSince = bankDeadline = nextLogoutCheck = 0;
         exchangeReturn.clear();
@@ -290,7 +294,46 @@ public final class StandaloneFlipperScript extends Script {
     }
 
     private int staleMinutes(Trade t) {
-        return policy(book).stale(t, market.quote(t.item));
+        return threshold(policy(book), t, System.currentTimeMillis());
+    }
+
+    private OfferTiming.Comparison comparison(Trade t, long now) {
+        OfferTiming.Comparison c = comparisons.get(t.id);
+        if (c == null || c.updated != t.updated || !OfferTiming.comparable(t, now)
+                || now < c.time || now - c.time >= 60000 || !market.current(c.original)
+                || (c.alternative != null && !current(c.alternative))) return null;
+        int age = policy(book).rules(c.original).age;
+        if (!StandaloneFlipperStrategy.fresh(c.original.lowTime, now / 1000, age)
+                || !StandaloneFlipperStrategy.fresh(c.original.highTime, now / 1000, age)) return null;
+        return c;
+    }
+
+    private int threshold(AdaptivePolicy p, Trade t, long now) {
+        OfferTiming.Comparison c = comparison(t, now);
+        return p.stale(t, market.quote(t.item), now, c != null && c.better());
+    }
+
+    private void compareOpportunity(View v, long now) {
+        if (now < nextComparison || !book.stable(v)) return;
+        nextComparison = now + 6000;
+        for (Trade t : book.open) {
+            if (!OfferTiming.comparable(t, now) || comparison(t, now) != null) continue;
+            StandaloneFlipperMarket.Quote q = market.quote(t.item);
+            if (q == null) continue;
+            int age = policy(book).rules(q).age;
+            if (!StandaloneFlipperStrategy.fresh(q.lowTime, now / 1000, age)
+                    || !StandaloneFlipperStrategy.fresh(q.highTime, now / 1000, age)) continue;
+            // Evaluate only the bid's locked GP. Do not expose simulated cash to submission.
+            long released = SlotBook.exposure(t);
+            if (released <= 0 || released > Integer.MAX_VALUE) continue;
+            java.util.List<Trade> others = new ArrayList<>(book.open);
+            others.remove(t);
+            AdaptivePolicy hypothetical = new AdaptivePolicy(config, new SlotBook(others),
+                    availableCoins + released, ranking);
+            MarketScan.Entry alternative = choose(now, book, hypothetical, (int) released);
+            comparisons.put(t.id, new OfferTiming.Comparison(now, t, q, alternative, ranking));
+            return;
+        }
     }
 
     private int fundingCap() {
@@ -400,6 +443,7 @@ public final class StandaloneFlipperScript extends Script {
 
     private void publish() {
         book = new SlotBook(trades.values(), automaticReview.isolated);
+        comparisons.clear();
         transactionState =
                 book.open.isEmpty()
                         ? "Idle"
@@ -849,7 +893,7 @@ public final class StandaloneFlipperScript extends Script {
             if (r.deviation > 0 && p.observedDeviation(q) > r.deviation)
                 return SessionPolicy.Wait.blocked(t, "price deviation");
             return SessionPolicy.waitFor(
-                    t, q, now, r.age, r.volume, r.crash, p.stale(t, q), p.restMinutes,
+                    t, q, now, r.age, r.volume, r.crash, threshold(p, t, now), p.restMinutes,
                     rest.phase == SessionPolicy.Rest.Phase.OFFLINE);
         });
     }
@@ -882,6 +926,11 @@ public final class StandaloneFlipperScript extends Script {
                 report("Awaiting cancellation");
                 return;
             case ABORT:
+                if (t.phase == Trade.Phase.SELLING && t.reprices < retryLimit()
+                        && !OfferTiming.canLower(t, resaleTarget(t, market.quote(t.item)), config.maxLossGp())) {
+                    report("Keeping sale - no verified lower price within loss limit");
+                    return;
+                }
                 report("Stale offer - checking slot");
                 abort(t, now);
                 return;
@@ -1218,17 +1267,16 @@ public final class StandaloneFlipperScript extends Script {
                 rows.add(new Object[] {"Reserved outside managed GP",
                         (book.reserved - book.managedExposure) + " GP",
                         "Pending submissions, missing zero-fill bids and isolated reviews"});
-                for (Trade t : book.open)
-                    rows.add(
-                            new Object[] {
-                                t.name,
-                                p.stale(t, market.quote(t.item)) + " min stale",
-                                t.phase
-                                        + " / "
-                                        + (config.abortStale()
-                                                ? "Cancellation enabled"
-                                                : "Monitor only")
-                            });
+                for (Trade t : book.open) {
+                    OfferTiming.Comparison c = comparison(t, now);
+                    long age = OfferTiming.exposure(t, now);
+                    rows.add(new Object[] {t.name, threshold(p, t, now) + " min stale",
+                            t.phase + " / " + age + " min exposed"
+                                    + (age >= 3L * p.baseStale ? " (extended)" : "")
+                                    + (config.abortStale() ? " / cancellation enabled" : " / monitor only")});
+                    if (c != null) rows.add(new Object[] {t.name + " alternative",
+                            c.better() ? "Higher return" : "No strong advantage", c.explain()});
+                }
                 history.decisions(rows.toArray(Object[][]::new));
                 nextDecisions = now + 2000;
             }
@@ -1368,6 +1416,7 @@ public final class StandaloneFlipperScript extends Script {
             report("Confirming delayed collection evidence");
             return;
         }
+        if (valid) compareOpportunity(v, now);
         Trade next =
                 positions.next(v, now, this::staleMinutes, config.abortStale(), cursor, retryAfter);
         if (next != null && next.phase == Trade.Phase.REVIEW && !Rs2Bank.isOpen()) {
@@ -1548,6 +1597,9 @@ public final class StandaloneFlipperScript extends Script {
         }
         active.openingCapital = capital();
         active.submissionCoins = v.coins;
+        active.legStarted = active.created;
+        active.estimatedNet = pick.profit;
+        active.estimatedMinutes = pick.minutes();
         persist();
         // Re-run the same eligibility rules after the durable write, including live config changes.
         if (SessionPolicy.effectiveInvalid(config) != null
@@ -1592,6 +1644,11 @@ public final class StandaloneFlipperScript extends Script {
         return config.abortStale() && config.repriceStale()
                 ? Math.min(10, Math.max(0, config.maxReprices()))
                 : 0;
+    }
+
+    private int resaleTarget(Trade t, StandaloneFlipperMarket.Quote q) {
+        if (!freshSale(q) || !OfferTiming.saleEvidence(t, q)) return 0;
+        return q.analysis.prices(q.low, q.high, policy(book).rules(q).pricing).sell;
     }
 
     private boolean freshSale(StandaloneFlipperMarket.Quote q) {
@@ -1939,14 +1996,11 @@ public final class StandaloneFlipperScript extends Script {
                     return;
                 }
                 quote = market.quote(t.item);
-                if (!freshSale(quote)) {
-                    report("Waiting for fresh resale quote");
+                int target = resaleTarget(t, quote);
+                if (target <= 0 || target >= t.sell) {
+                    report("Waiting for a lower verified sale target");
                     return;
                 }
-                int target =
-                        quote.analysis.prices(
-                                        quote.low, quote.high, policy(book).rules(quote).pricing)
-                                .sell;
                 price = t.replacement(target, config.maxLossGp());
             }
             if (!t.permits(price, config.maxLossGp())) {
@@ -1955,6 +2009,7 @@ public final class StandaloneFlipperScript extends Script {
             }
             Trade checkpoint = trades.get(t.id);
             t.beginSale(slot.ordinal(), price);
+            t.legStarted = now;
             persist();
             if (!unchanged(v, t, t.outstanding(), prior)
                     || !t.permits(price, config.maxLossGp())
@@ -2075,8 +2130,12 @@ public final class StandaloneFlipperScript extends Script {
     }
 
     private MarketScan.Entry choose(long now, SlotBook positions) {
-        AdaptivePolicy p = policy(positions);
-        int cash = p.cash;
+        return choose(now, positions, policy(positions), 0);
+    }
+
+    private MarketScan.Entry choose(long now, SlotBook positions, AdaptivePolicy p, int released) {
+        boolean simulate = released > 0;
+        int cash = simulate ? Math.min(released, p.cash) : p.cash;
         boolean members =
                 config.allowMembers()
                         && Microbot.getClientThread()
@@ -2155,7 +2214,7 @@ public final class StandaloneFlipperScript extends Script {
             }
             int qty =
                     StandaloneFlipperStrategy.quantity(
-                            r.allocation,
+                            Math.min(cash, r.allocation),
                             Math.max(0, p.budget),
                             prices.buy,
                             remaining,
@@ -2171,6 +2230,7 @@ public final class StandaloneFlipperScript extends Script {
             double rank = ranking.hourly(q, margin, qty);
             top.add(new MarketScan.Entry(q, prices, qty, remaining, profit, rank));
         }
+        if (simulate) return top.snapshot(now, scanned, eligible, "").best();
         String filters =
                 "Low flow "
                         + lowFlow

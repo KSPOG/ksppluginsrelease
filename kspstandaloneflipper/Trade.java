@@ -46,6 +46,7 @@ final class Trade {
     int item, requested, buy, sell, slot, purchased, sold;
     boolean partial;
     long submissionCoins;
+    long estimatedNet, estimatedMinutes, legStarted;
     int buyReprices;
     String priorBuyId;
     boolean orphanRecovered;
@@ -132,6 +133,7 @@ final class Trade {
 
     boolean matchesRebid(StandaloneFlipperMarket.Quote quote, int bid, long now) {
         return quote.id == item
+                && !quote.history.weak() && quote.confidence >= 40
                 && bid > buy
                 && now >= updated
                 && now - updated < 30000

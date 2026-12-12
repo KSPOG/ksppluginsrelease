@@ -62,12 +62,11 @@ final class AdaptivePolicy {
     }
 
     int stale(Trade t, StandaloneFlipperMarket.Quote q) {
-        if (!timingAuto || q == null) return baseStale;
-        int left = t.buying() ? t.requested - t.purchased : t.outstanding();
-        long fill = q.analysis.fillMillis(t.buying(), left);
-        if (fill <= 0) return baseStale;
-        long estimate = 3 + (fill + 59999) / 60000;
-        return (int) Math.max(3, Math.min(baseStale * 2L, estimate));
+        return stale(t, q, System.currentTimeMillis(), false);
+    }
+
+    int stale(Trade t, StandaloneFlipperMarket.Quote q, long now, boolean betterAlternative) {
+        return timingAuto ? OfferTiming.threshold(t, q, baseStale, now, betterAlternative) : baseStale;
     }
 
     static final class Rules {
@@ -151,6 +150,7 @@ final class AdaptivePolicy {
         boolean fast = flow >= 5000;
         boolean cautious =
                 q.deviation == Integer.MAX_VALUE
+                        || q.history.weak()
                         || performance < 75
                         || q.analysis.trend == MarketAnalysis.Trend.FALLING
                         || defensive;
@@ -161,6 +161,7 @@ final class AdaptivePolicy {
         int volume = baseVolume();
         if (q.low >= 10000) volume /= 2;
         if (cautious) volume += volume / 2;
+        if (!q.analysis.fiveMinuteOnly) volume = q.history.flowFloor(volume);
         int roi = baseRoi() + (cautious ? 50 : 0) + (thin ? 25 : 0);
         int margin = Math.max(1, q.low / (fast ? 2000 : 1000));
         Pricing pricing =
@@ -231,6 +232,15 @@ final class AdaptivePolicy {
                                 + " GP / expected net "
                                 + e.profit
                                 + " GP"
+                    });
+            rows.add(
+                    new Object[] {
+                        "Market evidence",
+                        q.confidence + "/100 confidence",
+                        q.history.samples + " intervals / " + q.history.trend
+                                + (q.history.stability < 0 ? " / stability pending"
+                                        : " / stability " + q.history.stability + "%")
+                                + " / estimated cycle " + e.minutes() + " min"
                     });
             rows.add(
                     new Object[] {

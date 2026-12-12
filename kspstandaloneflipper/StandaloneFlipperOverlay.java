@@ -82,7 +82,7 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
                 String slot = t.phase == Trade.Phase.HELD ? "–" : Integer.toString(t.slot + 1);
                 line(
                         slot + " " + name,
-                        t.phase.name(),
+                        t.phase.name() + " " + OfferTiming.exposure(t, System.currentTimeMillis()) + "m",
                         t.phase == Trade.Phase.REVIEW ? Color.ORANGE : ACCENT);
                 line(
                         "Qty / bought / sold",
@@ -104,6 +104,8 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
             line(
                     "Qty / bought / sold",
                     trade.requested + " / " + trade.purchased + " / " + trade.sold,
+                    Color.WHITE);
+            line("Capital exposed", OfferTiming.exposure(trade, System.currentTimeMillis()) + " min",
                     Color.WHITE);
             line("Buy / sell limit", number(trade.buy) + " / " + number(trade.sell), Color.WHITE);
             if (trade.buyReprices > 0 || trade.reprices > 0)
@@ -161,6 +163,8 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
         if (positions.open.isEmpty() && current) {
             title("TOP OPPORTUNITY", ACCENT);
             wrapped(best.quote.name + " • " + best.quote.analysis.trend, Color.WHITE);
+            line("Confidence / cycle", best.quote.confidence + "/100 • " + best.minutes() + " min",
+                    Color.LIGHT_GRAY);
             line(
                     "Buy / sell GP",
                     number(best.prices.buy) + " / " + number(best.prices.sell),

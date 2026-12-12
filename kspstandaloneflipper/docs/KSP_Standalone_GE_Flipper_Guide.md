@@ -88,7 +88,7 @@ Open **Managed slots** to follow active offers and **Transactions** to inspect c
 
 ![In-game overlay](images/overlay.webp)
 
-The overlay is the quickest way to see what the plugin is doing. The overlay and Performance screenshots show the earlier layout. The labels below apply to v2.4.0.
+The overlay is the quickest way to see what the plugin is doing. The screenshots show an earlier layout. In v2.5.1, scroll horizontally in wide tables to see the new columns.
 
 | Field | How to use it |
 | --- | --- |
@@ -156,11 +156,15 @@ Check this tab when a purchase is not being made or the effective settings diffe
 
 Automatic configuration can adjust these values; the effective values shown here are more relevant than inactive manual fields.
 
+Find your item and compare **min exposed** with **min stale**. Exposure starts when the trade is created. The stale check measures time since progress on the current offer. Partial fills can give an offer more time. **Extended** flags capital tied up for at least three base intervals. A higher-return alternative can shorten the automatic wait for an unfilled bid. Cancellation and repricing still require their own switches.
+
 ### Opportunities — inspect potential trades
 
 ![Opportunities](images/opportunities.png)
 
-This read-only table lists up to 25 eligible candidates ranked by estimated GP/hour. Compare proposed buy and sell prices, quantity, net GP, flow floor, remaining locally tracked buy limit and trend. Sorting the displayed columns does not change the plugin's selection order. Estimates are not guarantees of price, volume or completion time.
+This read-only table lists up to 25 eligible candidates ranked by adjusted estimated GP/hour with members priority when enabled on a members world. Compare proposed buy and sell prices, quantity, net GP, flow floor, remaining locally tracked buy limit and trend. Sorting the displayed columns does not change the plugin's selection order. Estimates are not guarantees of price, volume or completion time.
+
+Compare **Est. minutes** for the full buy and sell cycle. Check **5m samples** before relying on **History trend** or **Stability %**. Those need three completed intervals after startup. Stability near 100% means the after-tax spread stayed similar across samples. **Confidence** summarizes data quality and market risk. A score of 80 does not mean an 80% chance of profit.
 
 ### Transactions — inspect and export trade history
 
@@ -173,6 +177,8 @@ Type a filter and press Enter to find records. Sort columns to inspect fills, co
 ![Item performance](images/item-performance.png)
 
 Use this tab to compare completed flips, wins, losses, units sold, net GP, ROI, allocation percentage and temporary exclusion end times. Historical results may influence future allocation; they do not guarantee that an item will remain profitable.
+
+Scroll right to **Forecasts**. Compare **Forecast GP** with **Matched net GP**, then **Forecast min** with **Actual min**. These totals use the same completed trades. A partial purchase can earn less than the original full-order estimate. Older trades without estimates appear in lifetime results only for this comparison.
 
 ## 6. Customize your settings
 

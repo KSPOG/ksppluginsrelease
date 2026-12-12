@@ -11,7 +11,7 @@ final class Ranking {
         long count, wins, losses, cost, net, units, lastSettlement;
         int lossStreak;
         double timedNet, timedHours;
-        long timedCount;
+        long timedCount, forecasts, forecastNet, actualNet, forecastMinutes, actualMinutes;
 
         void add(Trade t) {
             name = t.name;
@@ -19,6 +19,13 @@ final class Ranking {
                 timedHours += Math.max(60000L, t.updated - t.created) / 3600000.0;
                 timedNet += t.net();
                 timedCount++;
+            }
+            if (t.estimatedMinutes > 0 && t.estimatedNet > 0 && t.created > 0 && t.updated >= t.created) {
+                forecasts++;
+                forecastNet += t.estimatedNet;
+                actualNet += t.net();
+                forecastMinutes += t.estimatedMinutes;
+                actualMinutes += Math.max(1, (t.updated - t.created + 59999) / 60000);
             }
             count++;
             cost += t.cost;
@@ -140,7 +147,12 @@ final class Ranking {
                                         ? java.time.Instant.ofEpochMilli(
                                                         p.lastSettlement + 3600000L)
                                                 .toString()
-                                        : ""
+                                        : "",
+                                p.forecasts,
+                                p.forecasts == 0 ? null : p.forecastNet,
+                                p.forecasts == 0 ? null : p.actualNet,
+                                p.forecasts == 0 ? null : p.forecastMinutes,
+                                p.forecasts == 0 ? null : p.actualMinutes
                             };
                         })
                 .toArray(Object[][]::new);
@@ -159,7 +171,8 @@ final class Ranking {
                         + 0.2 * support(margin, q.hourMargin)
                         + 0.1 * support(margin, historicalUnitNet(q.id));
         double stability = q.deviation == Integer.MAX_VALUE ? 0.8 : 100.0 / (100.0 + q.deviation);
-        return margin * (double) quantity * evidence * stability;
+        double confidence = 0.65 + 0.35 * q.confidence / 100.0;
+        return margin * (double) quantity * evidence * stability * confidence;
     }
 
     double hourly(StandaloneFlipperMarket.Quote q, long margin, int quantity) {

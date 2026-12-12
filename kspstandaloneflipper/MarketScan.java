@@ -29,6 +29,10 @@ final class MarketScan {
             this.hourly = hourly;
         }
 
+        long minutes() {
+            return Math.max(1L, (long) Math.ceil(quote.analysis.cycleHours(quantity) * 60));
+        }
+
         Object[] row() {
             return new Object[] {
                 quote.name,
@@ -40,7 +44,12 @@ final class MarketScan {
                 Math.round(hourly),
                 quote.analysis.liquidity,
                 remaining,
-                quote.analysis.trend.name()
+                quote.analysis.trend.name(),
+                quote.history.trend.name(),
+                quote.history.samples,
+                quote.history.stability < 0 ? null : quote.history.stability,
+                quote.confidence,
+                minutes()
             };
         }
     }

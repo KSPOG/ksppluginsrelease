@@ -36,6 +36,8 @@ public final class CompatibilityTest {
                     Ranking.class,
                     BuyLimits.class,
                     MarketAnalysis.class,
+                    PriceHistory.class,
+                    OfferTiming.class,
                     MarketScan.class,
                     OrphanRecovery.class,
                     OfferRecovery.class, BankReceipts.class, FundingWindow.class,
