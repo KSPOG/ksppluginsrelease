@@ -68,6 +68,10 @@ final class StandaloneFlipperJournal {
     }
 
     synchronized Map<String, Trade> history() throws IOException {
+        return history(new BuyLimits(), System.currentTimeMillis());
+    }
+
+    synchronized Map<String, Trade> history(BuyLimits limits, long now) throws IOException {
         Properties p = ledger();
         Map<String, Trade> trades = new LinkedHashMap<>();
         Map<String, Properties> rows = new LinkedHashMap<>();
@@ -85,7 +89,7 @@ final class StandaloneFlipperJournal {
             Properties row = rows.get(Integer.toString(i));
             if (!row.containsKey("trade")) continue;
             Trade t = Trade.read(row);
-            trades.put(t.id, t);
+            limits.record(trades.put(t.id, t), t, now);
         }
         return trades;
     }

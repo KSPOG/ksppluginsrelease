@@ -25,6 +25,7 @@ public final class CompatibilityTest {
                     Trade.class,
                     History.class,
                     Ranking.class,
+                    BuyLimits.class,
                     MarketAnalysis.class,
                     SessionPolicy.class
                 }) {

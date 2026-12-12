@@ -42,7 +42,7 @@ final class Trade {
     String name, reason = "", terminal = "";
     Phase phase = Phase.BUY_INTENT;
     long created = System.currentTimeMillis(), updated = created, cost, saleValue, proceeds;
-    long coinsBefore, tax = -1, boughtAt;
+    long coinsBefore, tax = -1, boughtAt, openingCapital;
     int item, requested, buy, sell, slot, purchased, sold;
     boolean partial;
     long abortAt;

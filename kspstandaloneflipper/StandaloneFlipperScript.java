@@ -141,6 +141,9 @@ public final class StandaloneFlipperScript extends Script {
         active = null;
         blocked = false;
         cooldown.clear();
+        limits = new BuyLimits();
+        growth = "";
+        ranking = new Ranking(Collections.emptyList());
         rest.clear();
         nextAction = onlineSince = bankDeadline = 0;
         transfer = null;
@@ -186,6 +189,8 @@ public final class StandaloneFlipperScript extends Script {
         return true;
     }
 
+    private BuyLimits limits = new BuyLimits();
+    volatile String growth = "";
     private Ranking ranking = new Ranking(Collections.emptyList());
     volatile String explanation = "";
     private final History history = new History();
@@ -222,6 +227,11 @@ public final class StandaloneFlipperScript extends Script {
         return Math.min(
                 Math.max(0, config.budget()),
                 Math.max(0, availableCoins - Math.max(0, config.reserve())));
+    }
+
+    private int investable() {
+        int cap = config.itemCap();
+        return cap > 0 ? Math.min(cap, capital()) : capital();
     }
 
     boolean showSession() {
@@ -309,13 +319,13 @@ public final class StandaloneFlipperScript extends Script {
                         t.item,
                         t.updated + SessionPolicy.minutes(config.staleMinutes()),
                         Math::max);
-            if (t.boughtAt > 0) cooldown.merge(t.item, t.boughtAt + 14400000L, Math::max);
         }
         ranking = new Ranking(trades.values());
+        growth = ranking.growthLabel();
         lifetime = new History.Stats(trades.values(), 0);
         session = new History.Stats(trades.values(), sessionStart);
         showing = config.showHistory();
-        if (showing && running) history.update(trades.values(), sessionStart);
+        if (showing && running) history.update(trades.values(), sessionStart, ranking);
         else history.close();
     }
 
@@ -323,7 +333,7 @@ public final class StandaloneFlipperScript extends Script {
         account = name;
         journal = new StandaloneFlipperJournal(name);
         last = journal.load();
-        trades = journal.history();
+        trades = journal.history(limits, System.currentTimeMillis());
         if (last.containsKey("trade")) {
             Trade t = Trade.read(last);
             if (!t.finished()) {
@@ -356,7 +366,8 @@ public final class StandaloneFlipperScript extends Script {
         Properties next = active.snapshot();
         journal.save(next, last);
         last = next;
-        trades.put(active.id, Trade.read(next));
+        Trade committed = Trade.read(next);
+        limits.record(trades.put(active.id, committed), committed, committed.updated);
         LOG.info(
                 "Standalone Flipper | transaction={} state={} bought={} sold={} cost={} received={}"
                         + " reason={}",
@@ -791,6 +802,7 @@ public final class StandaloneFlipperScript extends Script {
                 blocked = true;
                 display = null;
                 lifetime = session = new History.Stats(Collections.emptyList(), 0);
+                growth = "";
                 availableCoins = -1;
                 bankCoins = -1;
                 recommendation = "-";
@@ -916,10 +928,14 @@ public final class StandaloneFlipperScript extends Script {
                         candidateBuy,
                         candidateSell,
                         slot.ordinal());
+        active.openingCapital = capital();
         persist();
         long dispatchTime = System.currentTimeMillis() / 1000;
         MarketAnalysis.Prices current = q.analysis.prices(q.low, q.high, config.pricingStrategy());
         if (!market.current(q)
+                || active.requested > limits.remaining(q.id, q.limit, System.currentTimeMillis())
+                || ranking.excluded(q.id, System.currentTimeMillis())
+                || (long) active.buy * active.requested > ranking.allocation(q.id, investable())
                 || q.analysis.blocked(config.crashPercent())
                 || current.buy != active.buy
                 || current.sell != active.sell
@@ -1134,7 +1150,7 @@ public final class StandaloneFlipperScript extends Script {
     }
 
     private StandaloneFlipperMarket.Quote choose(long now) {
-        int coins = config.itemCap() > 0 ? Math.min(config.itemCap(), capital()) : capital();
+        int coins = investable();
         boolean members =
                 config.allowMembers()
                         && Microbot.getClientThread()
@@ -1154,7 +1170,7 @@ public final class StandaloneFlipperScript extends Script {
         double bestRank = 0;
         StandaloneFlipperConfig.Pricing strategy = config.pricingStrategy();
         int crashPercent = config.crashPercent();
-        int crashes = 0;
+        int crashes = 0, limited = 0, underperforming = 0;
         MarketAnalysis.Prices selected = null;
         int scanned = 0,
                 eligible = 0,
@@ -1184,6 +1200,15 @@ public final class StandaloneFlipperScript extends Script {
                 crashes++;
                 continue;
             }
+            int remaining = limits.remaining(q.id, q.limit, now);
+            if (remaining == 0) {
+                limited++;
+                continue;
+            }
+            if (ranking.excluded(q.id, now)) {
+                underperforming++;
+                continue;
+            }
             MarketAnalysis.Prices prices = q.analysis.prices(q.low, q.high, strategy);
             long margin = StandaloneFlipperStrategy.margin(prices.buy, prices.sell);
             if (margin < Math.max(1, config.minMargin())) {
@@ -1192,10 +1217,10 @@ public final class StandaloneFlipperScript extends Script {
             }
             int qty =
                     StandaloneFlipperStrategy.quantity(
-                            coins,
+                            ranking.allocation(q.id, coins),
                             Math.max(0, config.budget()),
                             prices.buy,
-                            q.limit,
+                            remaining,
                             Math.max(1, config.maxQuantity()),
                             q.analysis.liquidity);
             long profit = margin * qty;
@@ -1217,7 +1242,11 @@ public final class StandaloneFlipperScript extends Script {
         }
         explanation =
                 best == null
-                        ? "Crash blocked "
+                        ? "Limit "
+                                + limited
+                                + " | cooling "
+                                + underperforming
+                                + " | crash blocked "
                                 + crashes
                                 + " | filtered "
                                 + filtered
@@ -1235,7 +1264,12 @@ public final class StandaloneFlipperScript extends Script {
                                 + "/h | est. "
                                 + Math.round(bestRank)
                                 + " GP/h | "
-                                + ranking.explain(best);
+                                + ranking.explain(best)
+                                + " | limit left "
+                                + limits.remaining(best.id, best.limit, now)
+                                + " | allocated "
+                                + ranking.allocation(best.id, coins)
+                                + " GP";
         expectedProfit = score;
         recommendation = best == null ? "-" : best.name;
         scanCount = scanned;
@@ -1249,7 +1283,7 @@ public final class StandaloneFlipperScript extends Script {
                     "Standalone Flipper | scan market={} scanned={} eligible={} filtered={}"
                         + " stale={} marginRejected={} unaffordable={} coins={} members={}"
                         + " candidate={} buy={} sell={} qty={} net={} crashBlocked={}"
-                        + " estimatedGpHour={} strategy={}",
+                        + " estimatedGpHour={} strategy={} limitBlocked={} performanceBlocked={}",
                     market.status(),
                     scanned,
                     eligible,
@@ -1266,7 +1300,9 @@ public final class StandaloneFlipperScript extends Script {
                     score,
                     crashes,
                     Math.round(bestRank),
-                    strategy);
+                    strategy,
+                    limited,
+                    underperforming);
         }
         return best;
     }

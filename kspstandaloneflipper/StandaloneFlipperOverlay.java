@@ -102,6 +102,7 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
             line("GP per hour", number(script.session.perHour(seconds)), Color.WHITE);
         }
         if (script.showLifetime()) {
+            line("Capital growth", script.growth, Color.WHITE);
             line("Lifetime net", gp(script.lifetime.net), ACCENT);
             line(
                     "Flips / mean ROI",

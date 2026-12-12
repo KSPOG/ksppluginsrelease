@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 2.0.5
+# KSP Standalone GE Flipper 2.0.7
 
 Start near a GE clerk with inventory coins and two empty inventory spaces. Scan mode is the default.
 Enable **Execute offers** for one managed order at a time. Avoid changing offers, coins or stock while
@@ -9,7 +9,30 @@ net margin after a conservative 2% fee capped at 5 million GP per item.
 Exemptions can make this estimate pessimistic. The optional deviation limit compares latest prices with
 5m averages and 5m with hourly averages. Missing averages fail that filter when enabled.
 100 basis points means 1% ROI. GP reserve is excluded before applying the budget and item cap.
-A purchase starts a conservative four-hour item cooldown. Bank funding is optional.
+Bank funding is optional.
+
+## Capital and item performance
+
+The scanner subtracts observed purchases from the Wiki item limit. Each additional fill
+counts for four hours from observation, including partial buys that were later cancelled.
+Repeated snapshots and sales never consume the limit twice. Restarting replays the
+account journal. This is a conservative local estimate. Manual purchases, purchases by
+other plugins and limits shared across different item IDs are outside its scope.
+
+The plugin applies the reserve, budget and item cap before allocating capital.
+It allocates 75% for new or mixed results, 50% after a loss or while cumulative net is
+negative, and 100% after at least three completed trades with positive net and a majority
+of wins, provided the last trade was not a loss. Two consecutive losses exclude that
+item from new buys for one hour after its latest loss. Existing offers still reconcile.
+The performance multiplier for estimated GP/hour is 1 + 0.25 × (wins − losses) / (flips + 2).
+It changes ranking only.
+
+Open history and select **Item performance** for sortable account totals by item,
+including units sold, wins, losses, net GP, ROI on total cost, allocation and exclusion
+end time in UTC. Only completed trades count. **Capital growth** shows cumulative realized
+net and its percentage of opening trading capital (inventory GP after reserve, capped by
+budget) from the first completed trade with a recorded baseline. Earlier results still
+inform ranking and lifetime statistics. Bank transfers and unrealized stock do not add profit.
 
 ## Pricing and estimated GP/hour
 
@@ -104,9 +127,9 @@ done
 ```
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The nine assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The ten assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 2.0.5 is a development build
+profile return and hot unload require in-client validation. Version 2.0.7 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Parity with geflipper
@@ -121,6 +144,11 @@ on dev pending that validation. No stable binary has been published.
 | Diagnostics | Overlay, transition logs, settlement evidence, bank receipts and market errors. |
 
 ## Changelog and Discord release notes
+
+**KSP Standalone GE Flipper 2.0.6–2.0.7**
+- Track remaining buy limits across restarts and size orders from settled item results.
+- Show capital growth and sortable item statistics. Temporarily exclude repeated losses.
+- Retain all 27 existing configuration keys.
 
 **KSP Standalone GE Flipper 2.0.4–2.0.5**
 - Rank by estimated GP/hour using two-sided liquidity, market history and settled results.

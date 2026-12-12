@@ -49,6 +49,7 @@ final class History {
     private JFrame frame;
     private DefaultTableModel model;
     private JLabel summary;
+    private DefaultTableModel items;
 
     static final class Stats {
         long net, cost, proceeds, wins, losses, count;
@@ -131,8 +132,9 @@ final class History {
         }
     }
 
-    void update(Collection<Trade> trades, long start) {
+    void update(Collection<Trade> trades, long start, Ranking ranking) {
         if (GraphicsEnvironment.isHeadless()) return;
+        Object[][] performance = ranking.itemRows();
         Object[][] rows = trades.stream().map(History::row).toArray(Object[][]::new);
         long now = System.currentTimeMillis();
         Stats all = new Stats(trades, 0);
@@ -155,6 +157,8 @@ final class History {
                     if (frame == null) create();
                     model.setRowCount(0);
                     for (Object[] row : rows) model.addRow(row);
+                    items.setRowCount(0);
+                    for (Object[] row : performance) items.addRow(row);
                     summary.setText(totals);
                 });
     }
@@ -213,15 +217,54 @@ final class History {
                     if (JOptionPane.showConfirmDialog(
                                     frame,
                                     "Confirm manual settlement. Use scan mode with the bank open"
-                                        + " and no matching stock or offers. This excludes the"
-                                        + " trade from profit.",
+                                            + " and no matching stock or offers. This excludes the"
+                                            + " trade from profit.",
                                     "Archive review",
                                     JOptionPane.YES_NO_OPTION)
                             == JOptionPane.YES_OPTION) request.set(id);
                 });
         bar.add(archive);
-        frame.add(bar, BorderLayout.NORTH);
-        frame.add(new JScrollPane(table));
+        JPanel transactions = new JPanel(new BorderLayout());
+        transactions.add(bar, BorderLayout.NORTH);
+        transactions.add(new JScrollPane(table));
+        items =
+                new DefaultTableModel(
+                        new String[] {
+                            "ID",
+                            "Item",
+                            "Flips",
+                            "Wins",
+                            "Losses",
+                            "Sold",
+                            "Net GP",
+                            "ROI %",
+                            "Budget %",
+                            "Last exclusion end UTC"
+                        },
+                        0) {
+                    private static final long serialVersionUID = 1L;
+
+                    @Override
+                    public boolean isCellEditable(int r, int c) {
+                        return false;
+                    }
+
+                    @Override
+                    public Class<?> getColumnClass(int c) {
+                        if (c == 1 || c == 9) return String.class;
+                        if (c == 0 || c == 8) return Integer.class;
+                        if (c == 7) return Double.class;
+                        return Long.class;
+                    }
+                };
+        JTable performance = new JTable(items);
+        performance.setAutoCreateRowSorter(true);
+        performance.getColumnModel().getColumn(1).setPreferredWidth(180);
+        performance.getColumnModel().getColumn(9).setPreferredWidth(210);
+        JTabbedPane tabs = new JTabbedPane();
+        tabs.addTab("Transactions", transactions);
+        tabs.addTab("Item performance", new JScrollPane(performance));
+        frame.add(tabs);
         summary = new JLabel();
         frame.add(summary, BorderLayout.SOUTH);
         frame.setSize(1050, 420);
