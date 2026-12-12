@@ -29,8 +29,7 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
         if (script == null) return null;
         panelComponent.getChildren().clear();
         panelComponent.setPreferredSize(new Dimension(275, 0));
-        title("KSP Standalone GE Flipper", ACCENT);
-        title("v" + StandaloneFlipperPlugin.VERSION, Color.LIGHT_GRAY);
+        title("KSP Standalone GE Flipper v" + StandaloneFlipperPlugin.VERSION, ACCENT);
         long seconds = script.runtimeSeconds();
         line(
                 "Time running",
@@ -58,7 +57,7 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
                 "Inventory coins",
                 script.availableCoins() < 0 ? "Waiting for inventory" : gp(script.availableCoins()),
                 Color.WHITE);
-        title("TRANSACTION AUDIT", Color.LIGHT_GRAY);
+        title("CAPITAL & RECOVERY", Color.LIGHT_GRAY);
         wrapped(script.recoveryStatus(), Color.WHITE);
         line("Available GP", gp(script.capital()), Color.WHITE);
         line(
@@ -82,8 +81,8 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
                     trade.requested + " / " + trade.purchased + " / " + trade.sold,
                     Color.WHITE);
             line(
-                    "Cost / sale field",
-                    number(trade.cost) + " / " + number(trade.saleValue),
+                    "Cost / received GP",
+                    number(trade.cost) + " / " + number(trade.proceeds),
                     Color.WHITE);
             line(
                     "Stock / invested GP",
@@ -98,16 +97,19 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
                     Color.LIGHT_GRAY);
         }
         if (script.showSession()) {
-            line("Session net", gp(script.session.net), ACCENT);
-            line("GP per hour", number(script.session.perHour(seconds)), Color.WHITE);
+            History.Stats session = script.session;
+            line(
+                    "Net / GP per hour",
+                    number(session.net) + " / " + number(session.perHour(seconds)),
+                    session.net < 0 ? Color.ORANGE : ACCENT);
         }
         if (script.showLifetime()) {
             line("Capital growth", script.growth, Color.WHITE);
-            line("Lifetime net", gp(script.lifetime.net), ACCENT);
+            History.Stats lifetime = script.lifetime;
+            line("Lifetime net", gp(lifetime.net), lifetime.net < 0 ? Color.ORANGE : ACCENT);
             line(
                     "Flips / mean ROI",
-                    script.lifetime.count
-                            + String.format(Locale.ROOT, " / %.2f%%", script.lifetime.roi),
+                    lifetime.count + String.format(Locale.ROOT, " / %.2f%%", lifetime.roi),
                     Color.WHITE);
         }
         title("MARKET", Color.LIGHT_GRAY);
@@ -117,18 +119,26 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
                 "Quote snapshot age",
                 age < 0 ? "-" : age + "s",
                 age > 180 ? Color.ORANGE : Color.WHITE);
-        line("Candidates scanned", number(script.scanCount()), Color.WHITE);
-        line("Eligible candidates", number(script.eligibleCount()), ACCENT);
-        title("RECOMMENDED FLIP", Color.LIGHT_GRAY);
-        wrapped(script.recommendation(), ACCENT);
-        wrapped(script.explanation, Color.LIGHT_GRAY);
-        line("Buy / unit", gp(script.candidateBuy()), Color.WHITE);
-        line("Sell / unit", gp(script.candidateSell()), Color.WHITE);
-        line("Quantity", number(script.candidateQuantity()), Color.WHITE);
-        line(
-                "Estimated net profit",
-                gp(script.expectedProfit()),
-                script.expectedProfit() > 0 ? ACCENT : Color.WHITE);
+        MarketScan snapshot = script.scan;
+        MarketScan.Entry best = snapshot.best();
+        if (snapshot.time > 0)
+            line("Scanned / eligible", snapshot.scanned + " / " + snapshot.eligible, Color.WHITE);
+        if (trade == null && script.current(best)) {
+            title("TOP OPPORTUNITY", ACCENT);
+            wrapped(best.quote.name + " • " + best.quote.analysis.trend, Color.WHITE);
+            line(
+                    "Buy / sell GP",
+                    number(best.prices.buy) + " / " + number(best.prices.sell),
+                    Color.WHITE);
+            line(
+                    "Qty / limit left",
+                    number(best.quantity) + " / " + number(best.remaining),
+                    Color.WHITE);
+            line(
+                    "Est. net / GP per hour",
+                    number(best.profit) + " / " + number(Math.round(best.hourly)),
+                    ACCENT);
+        } else if (trade == null && best == null) wrapped(snapshot.filters, Color.LIGHT_GRAY);
         return super.render(graphics);
     }
 

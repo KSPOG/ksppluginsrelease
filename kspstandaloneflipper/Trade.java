@@ -45,6 +45,18 @@ final class Trade {
     long coinsBefore, tax = -1, boughtAt, openingCapital;
     int item, requested, buy, sell, slot, purchased, sold;
     boolean partial;
+    long sessionStarted, elapsedSeconds;
+
+    boolean resumable(long now) {
+        return !finished()
+                && sessionStarted > 0
+                && sessionStarted <= created
+                && updated <= now
+                && updated >= created
+                && elapsedSeconds >= 0
+                && elapsedSeconds <= (now - sessionStarted) / 1000 + 1;
+    }
+
     long abortAt;
     boolean dispatched, abortSent;
     int soldBefore, reprices;

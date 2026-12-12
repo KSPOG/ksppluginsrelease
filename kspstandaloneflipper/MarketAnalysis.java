@@ -60,6 +60,11 @@ final class MarketAnalysis {
     }
 
     // Assume 5% participation on each sequential leg and at least one minute of overhead.
+    long fillMillis(boolean buy, int quantity) {
+        int flow = buy ? lowFlow : highFlow;
+        return flow <= 0 || quantity <= 0 ? 0 : 72000000L * quantity / flow;
+    }
+
     double cycleHours(int quantity) {
         if (quantity <= 0 || liquidity <= 0) return Double.POSITIVE_INFINITY;
         return 1.0 / 60 + 20.0 * quantity / lowFlow + 20.0 * quantity / highFlow;

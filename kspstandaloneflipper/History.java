@@ -7,7 +7,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Collection;
-import java.util.Locale;
 
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
@@ -48,7 +47,96 @@ final class History {
 
     private JFrame frame;
     private DefaultTableModel model;
-    private JLabel summary;
+    private JLabel summary, scanLabel;
+    private DefaultTableModel periods, opportunities;
+    private final java.util.concurrent.atomic.AtomicLong generation =
+            new java.util.concurrent.atomic.AtomicLong();
+
+    private void post(Runnable render) {
+        long ticket = generation.get();
+        SwingUtilities.invokeLater(
+                () -> {
+                    if (generation.get() == ticket) render.run();
+                });
+    }
+
+    static Object[] metrics(String label, Stats stats) {
+        return new Object[] {
+            label,
+            stats.count,
+            stats.wins,
+            stats.losses,
+            stats.cost,
+            stats.proceeds,
+            stats.net,
+            stats.count == 0 ? 0L : stats.net / stats.count,
+            Math.round(stats.roi * 100.0) / 100.0
+        };
+    }
+
+    void dashboard(Collection<Trade> trades, long start, long now) {
+        if (GraphicsEnvironment.isHeadless()) return;
+        Object[][] data = {
+            metrics("Session", new Stats(trades, start)),
+            metrics("24 hours", new Stats(trades, now - 86400000L)),
+            metrics("7 days", new Stats(trades, now - 604800000L)),
+            metrics("Lifetime", new Stats(trades, 0))
+        };
+        post(
+                () -> {
+                    if (frame == null) return;
+                    periods.setRowCount(0);
+                    for (Object[] row : data) periods.addRow(row);
+                    summary.setText(
+                            "Settled net GP     Session "
+                                    + data[0][6]
+                                    + "     24h "
+                                    + data[1][6]
+                                    + "     7d "
+                                    + data[2][6]
+                                    + "     Lifetime "
+                                    + data[3][6]);
+                });
+    }
+
+    void opportunities(MarketScan scan, StandaloneFlipperConfig.Pricing strategy, String evidence) {
+        if (GraphicsEnvironment.isHeadless()) return;
+        post(
+                () -> {
+                    if (frame == null) return;
+                    opportunities.setRowCount(0);
+                    for (MarketScan.Entry e : scan.entries) opportunities.addRow(e.row());
+                    scanLabel.setText(
+                            "Snapshot "
+                                    + Instant.ofEpochMilli(scan.time)
+                                    + "     "
+                                    + strategy
+                                    + "     Showing "
+                                    + scan.entries.size()
+                                    + " of "
+                                    + scan.eligible
+                                    + " eligible from "
+                                    + scan.scanned);
+                    scanLabel.setToolTipText(scan.filters + " | " + evidence);
+                });
+    }
+
+    static DefaultTableModel readOnly(String... headers) {
+        return new DefaultTableModel(headers, 0) {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            public boolean isCellEditable(int r, int c) {
+                return false;
+            }
+
+            @Override
+            public Class<?> getColumnClass(int c) {
+                return getRowCount() == 0 ? Object.class : getValueAt(0, c).getClass();
+            }
+        };
+    }
+
     private DefaultTableModel items;
 
     static final class Stats {
@@ -132,39 +220,24 @@ final class History {
         }
     }
 
-    void update(Collection<Trade> trades, long start, Ranking ranking) {
+    void update(
+            Collection<Trade> trades, Ranking ranking, java.util.function.BooleanSupplier enabled) {
         if (GraphicsEnvironment.isHeadless()) return;
         Object[][] performance = ranking.itemRows();
         Object[][] rows = trades.stream().map(History::row).toArray(Object[][]::new);
-        long now = System.currentTimeMillis();
-        Stats all = new Stats(trades, 0);
-        String totals =
-                String.format(
-                        Locale.ROOT,
-                        "Session %d GP    24h %d    7d %d    Lifetime %d    Cost %d    Received %d "
-                                + "   Wins/losses %d/%d    Mean %d GP",
-                        new Stats(trades, start).net,
-                        new Stats(trades, now - 86400000L).net,
-                        new Stats(trades, now - 604800000L).net,
-                        all.net,
-                        all.cost,
-                        all.proceeds,
-                        all.wins,
-                        all.losses,
-                        all.count == 0 ? 0 : all.net / all.count);
-        SwingUtilities.invokeLater(
+        post(
                 () -> {
+                    if (!enabled.getAsBoolean()) return;
                     if (frame == null) create();
                     model.setRowCount(0);
                     for (Object[] row : rows) model.addRow(row);
                     items.setRowCount(0);
                     for (Object[] row : performance) items.addRow(row);
-                    summary.setText(totals);
                 });
     }
 
     private void create() {
-        frame = new JFrame("KSP • GE history");
+        frame = new JFrame("KSP • Standalone GE Flipper");
         model =
                 new DefaultTableModel(HEAD, 0) {
                     private static final long serialVersionUID = 1L;
@@ -261,7 +334,41 @@ final class History {
         performance.setAutoCreateRowSorter(true);
         performance.getColumnModel().getColumn(1).setPreferredWidth(180);
         performance.getColumnModel().getColumn(9).setPreferredWidth(210);
+        periods =
+                readOnly(
+                        "Period",
+                        "Flips",
+                        "Wins",
+                        "Losses",
+                        "Cost GP",
+                        "Received GP",
+                        "Net GP",
+                        "Mean GP",
+                        "Mean ROI %");
+        JTable dashboard = new JTable(periods);
+        dashboard.setRowHeight(32);
+        opportunities =
+                readOnly(
+                        "Item",
+                        "ID",
+                        "Buy",
+                        "Sell",
+                        "Qty",
+                        "Est. net GP",
+                        "Est. GP/h",
+                        "Flow/h",
+                        "Limit left",
+                        "Trend");
+        JTable candidates = new JTable(opportunities);
+        candidates.setAutoCreateRowSorter(true);
+        candidates.getColumnModel().getColumn(0).setPreferredWidth(215);
+        JPanel market = new JPanel(new BorderLayout());
+        scanLabel = new JLabel("Waiting for eligible market scan");
+        market.add(scanLabel, BorderLayout.NORTH);
+        market.add(new JScrollPane(candidates));
         JTabbedPane tabs = new JTabbedPane();
+        tabs.addTab("Performance", new JScrollPane(dashboard));
+        tabs.addTab("Opportunities", market);
         tabs.addTab("Transactions", transactions);
         tabs.addTab("Item performance", new JScrollPane(performance));
         frame.add(tabs);
@@ -272,11 +379,14 @@ final class History {
     }
 
     void close() {
+        generation.incrementAndGet();
         request.set(null);
         SwingUtilities.invokeLater(
                 () -> {
                     if (frame != null) frame.dispose();
                     frame = null;
+                    model = items = opportunities = periods = null;
+                    summary = scanLabel = null;
                 });
     }
 }

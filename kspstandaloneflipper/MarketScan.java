@@ -1,0 +1,85 @@
+package net.runelite.client.plugins.microbot.kspstandaloneflipper;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.PriorityQueue;
+
+/** One immutable scan shared by order placement, the overlay and the history window. */
+final class MarketScan {
+    static final class Entry {
+        final StandaloneFlipperMarket.Quote quote;
+        final MarketAnalysis.Prices prices;
+        final int quantity, remaining;
+        final long profit;
+        final double hourly;
+
+        Entry(
+                StandaloneFlipperMarket.Quote quote,
+                MarketAnalysis.Prices prices,
+                int quantity,
+                int remaining,
+                long profit,
+                double hourly) {
+            this.quote = quote;
+            this.prices = prices;
+            this.quantity = quantity;
+            this.remaining = remaining;
+            this.profit = profit;
+            this.hourly = hourly;
+        }
+
+        Object[] row() {
+            return new Object[] {
+                quote.name,
+                quote.id,
+                prices.buy,
+                prices.sell,
+                quantity,
+                profit,
+                Math.round(hourly),
+                quote.analysis.liquidity,
+                remaining,
+                quote.analysis.trend.name()
+            };
+        }
+    }
+
+    private static final Comparator<Entry> ORDER =
+            Comparator.comparingDouble((Entry e) -> e.hourly)
+                    .reversed()
+                    .thenComparingInt(e -> e.quote.id);
+
+    static final class Top {
+        private final PriorityQueue<Entry> entries = new PriorityQueue<>(ORDER.reversed());
+
+        void add(Entry e) {
+            entries.add(e);
+            if (entries.size() > 25) entries.remove();
+        }
+
+        MarketScan snapshot(long now, int scanned, int eligible, String filters) {
+            List<Entry> sorted = new ArrayList<>(entries);
+            sorted.sort(ORDER);
+            return new MarketScan(now, scanned, eligible, filters, sorted);
+        }
+    }
+
+    static final MarketScan EMPTY = new MarketScan(0, 0, 0, "Waiting for scan", List.of());
+    final long time;
+    final int scanned, eligible;
+    final String filters;
+    final List<Entry> entries;
+
+    private MarketScan(long time, int scanned, int eligible, String filters, List<Entry> entries) {
+        this.time = time;
+        this.scanned = scanned;
+        this.eligible = eligible;
+        this.filters = filters;
+        this.entries = List.copyOf(entries);
+    }
+
+    Entry best() {
+        return entries.isEmpty() ? null : entries.get(0);
+    }
+}
