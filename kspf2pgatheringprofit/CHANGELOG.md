@@ -13,3 +13,7 @@ Optional history screening now accounts for ingredient volatility as well as out
 ## 0.0.38 • Verified trade accounting
 
 Added fill validation and consistent receipt checks across live accounting and journal replay. Small unrelated balance increases cannot confirm a larger sale. Interrupted trades still require manual reconciliation.
+
+## 0.0.39 • Adaptive pace history
+
+Production and site histories now distinguish recent speed from total units divided by total sampled time. Scoring uses a shared confidence calculation with a minimum of three samples and one-hour expiry.
