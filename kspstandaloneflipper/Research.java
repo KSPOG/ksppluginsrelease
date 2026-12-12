@@ -23,6 +23,7 @@ final class Research {
 
     synchronized void restore(StandaloneFlipperJournal journal) {
         storage = journal;
+        lossLimit = journal.dailyLimit();
         day = -1;
         dailyNet = nextSample = 0;
         balances.clear();
@@ -77,6 +78,11 @@ final class Research {
     }
 
     // Recheck after the intent write. A changed limit requires a fresh decision.
+    boolean verifyEntry() {
+        if (storage == null || storage.dailyLimit() != lossLimit) lossLimit = -1;
+        return verifyCaps() && !paused();
+    }
+
     boolean verifyCaps() {
         if (caps == null) return false;
         try {
@@ -116,7 +122,7 @@ final class Research {
 
     String limitStatus() {
         if (caps == null) return capStatus();
-        if (lossLimit < 0) return "Unreadable loss limit. New bids and funding paused.";
+        if (lossLimit < 0) return "Loss limit changed or unreadable. Bids and funding paused. Reapply or restart.";
         return "UTC net " + dailyNet + " GP / daily loss limit " + (lossLimit == 0 ? "off" : lossLimit)
                 + (paused() ? " • new bids and funding paused" : "");
     }
@@ -314,10 +320,11 @@ final class Research {
             double concentration = 0;
             for (Trade t : book.open) {
                 long reserved = SlotBook.exposure(t);
-                categories.merge(category(t), reserved, Long::sum);
-                if (book.reserved > 0) concentration += Math.pow(reserved / (double) book.reserved, 2);
+                long charged = Math.max(reserved, t.invested());
+                categories.merge(category(t), charged, Long::sum);
+                if (book.riskExposure > 0) concentration += Math.pow(charged / (double) book.riskExposure, 2);
                 rows.append(t.name).append(" #").append(t.item).append("   ").append(t.phase)
-                        .append("   reserved ").append(reserved).append(" GP");
+                        .append("   reserved ").append(reserved).append(" GP   risk exposure ").append(charged).append(" GP");
                 var point = MarketTape.Point.fresh(feed.quote(t.item), now);
                 int held = v.inventory.getOrDefault(t.item, 0);
                 if (t.phase == Trade.Phase.HELD && t.bankUnits == 0 && held == t.outstanding() && held > 0

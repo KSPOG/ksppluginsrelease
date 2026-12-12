@@ -8,7 +8,7 @@ final class CapitalRisk {
     final RiskModel model;
     final long moderate, severe, allowance, remaining;
     final int ceiling;
-    private final long remainingHundredths;
+    final long remainingHundredths;
 
     CapitalRisk(RiskModel model, SlotBook book, int total, int profile) {
         this.model = model;
@@ -31,6 +31,10 @@ final class CapitalRisk {
 
     private static int penalty(int percent) {
         return (100 - percent) / 5;
+    }
+
+    int shockRate(int item) {
+        return 20 + penalty(model.percent(item));
     }
 
     int allocation(Quote quote, int normal) {

@@ -257,8 +257,12 @@ final class Ranking {
         return p == null ? Long.MIN_VALUE : p.net / p.units;
     }
 
-    Object[][] itemRows() {
-        return results.entrySet().stream()
+    // A ranking is replaced on settlement. Reuse its read-only dashboard rows between fills.
+    private Object[][] dashboardRows;
+
+    synchronized Object[][] itemRows() {
+        if (dashboardRows != null) return dashboardRows;
+        dashboardRows = results.entrySet().stream()
                 .sorted(Map.Entry.comparingByKey())
                 .map(
                         entry -> {
@@ -289,6 +293,7 @@ final class Ranking {
                             };
                         })
                 .toArray(Object[][]::new);
+        return dashboardRows;
     }
 
     static double support(long margin, long reference) {

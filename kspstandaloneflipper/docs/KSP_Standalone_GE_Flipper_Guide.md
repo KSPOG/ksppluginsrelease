@@ -392,7 +392,26 @@ before intervening. Avoid moving GP during verification.
    If a balance or quantity differs, check GE history and bank stock before any manual
    action. The plugin keeps uncertain exposure reserved. Never archive solely to clear a slot.
 
-## Use Research in 4.5.0
+## Use Research in 4.6.0
+
+### Check the account before enabling offers
+
+1. Open **Research** after login. Compare the saved item and category percentages
+   and the UTC loss limit with your intended settings. The input fields start
+   with the saved values. Editing a field leaves the saved values unchanged.
+2. Use **Apply caps** or **Apply daily limit** and check the saved status again.
+   Zero disables that particular limit. If a limit changed outside the plugin,
+   review the account and restart to reload it, or explicitly apply your values.
+3. Open **Risk** to check how much of the stress allowance remains. Lower
+   liquidity can reduce several bids together. In **Report**, compare reserved
+   GP with risk exposure. Unsold stock can still carry cost after a partial sale.
+4. If funding stops, check the feed and limits before retrying. A cancellation
+   before dispatch moves no GP. If a transfer is pending, let the plugin verify
+   inventory and bank GP. Preserve your journal if the balances disagree.
+5. For a live check, start with **Execute offers** off. Check virtual progress
+   after closing and reopening the dashboard, then restart and verify the same
+   account limits and transaction history. Confirm only one worker is active
+   after a hot reload before enabling execution.
 
 ### Check a long-running session
 

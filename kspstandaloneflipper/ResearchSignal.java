@@ -64,6 +64,14 @@ final class ResearchSignal {
                 policy.marketAuto ? 1 + .25 * quality : 1);
     }
 
+    ResearchSignal forEntry(StrategyBook book, ExecutionModel execution, StandaloneFlipperMarket.Quote q,
+            long now, AdaptivePolicy policy, Pricing profile, boolean rebid) {
+        if (rebid) return this;
+        ResearchSignal candidate = adapt(book, q, now, policy, profile);
+        return candidate != this && execution.rollback(q, profile, candidate.validatedOffset, now)
+                ? this : candidate;
+    }
+
     ResearchSignal adapt(StrategyBook book, StandaloneFlipperMarket.Quote q, long now,
             AdaptivePolicy policy, Pricing profile) {
         if (samples < 12 || !policy.marketAuto || policy.defensive || quality <= 0

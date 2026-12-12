@@ -39,6 +39,38 @@ final class ResearchPanel extends JPanel {
     private RiskModel lastRisk;
     private SlotBook lastBook;
 
+    final JTextField limit = new JTextField(9), perItem = new JTextField(3), perGroup = new JTextField(3);
+    final JLabel saved = new JLabel("Reading account limits");
+    private String lastSettings;
+
+    void publishSettings(int gp, Concentration caps, String status) {
+        String summary = status + (caps == null ? " • caps unavailable"
+                : " • saved item " + caps.item + "% / category " + caps.group + "%");
+        if (summary.equals(lastSettings)) return;
+        boolean initial = lastSettings == null;
+        lastSettings = summary;
+        SwingUtilities.invokeLater(() -> {
+            if (closed) return;
+            saved.setText(summary);
+            saved.setToolTipText(summary);
+            if (!initial) return;
+            if (gp >= 0 && limit.getText().isEmpty()) limit.setText(Integer.toString(gp));
+            if (caps != null) {
+                if (perItem.getText().isEmpty()) perItem.setText(Integer.toString(caps.item));
+                if (perGroup.getText().isEmpty()) perGroup.setText(Integer.toString(caps.group));
+            }
+        });
+    }
+
+    private static void replaceReport(JTextArea area, String snapshot) {
+        JViewport view = area.getParent() instanceof JViewport ? (JViewport) area.getParent() : null;
+        Point position = view == null ? null : view.getViewPosition();
+        int caret = area.getCaretPosition();
+        area.setText(snapshot);
+        area.setCaretPosition(Math.min(caret, snapshot.length()));
+        if (view != null) view.setViewPosition(position);
+    }
+
     void publishRisk(AdaptivePolicy policy, SlotBook book, long now) {
         if (lastRisk == policy.protection.model && book == lastBook && now < nextRisk) return;
         nextRisk = now + 5000;
@@ -47,8 +79,7 @@ final class ResearchPanel extends JPanel {
         String snapshot = policy.protection.report(policy, book);
         SwingUtilities.invokeLater(() -> {
             if (closed || snapshot.equals(riskText.getText())) return;
-            riskText.setText(snapshot);
-            riskText.setCaretPosition(0);
+            replaceReport(riskText, snapshot);
         });
     }
 
@@ -64,8 +95,7 @@ final class ResearchPanel extends JPanel {
         String snapshot = offers + model.report(now);
         SwingUtilities.invokeLater(() -> {
             if (closed || snapshot.equals(executionText.getText())) return;
-            executionText.setText(snapshot);
-            executionText.setCaretPosition(0);
+            replaceReport(executionText, snapshot);
         });
     }
 
@@ -81,10 +111,8 @@ final class ResearchPanel extends JPanel {
         JPanel controls = new JPanel(new GridLayout(0, 1));
         JPanel top = new JPanel(), risk = new JPanel();
         JTextField item = new JTextField("558", 15), cash = new JTextField("100000", 9);
-        JTextField limit = new JTextField(9);
         JButton start = new JButton("Start paper"), stop = new JButton("Stop paper");
         JButton resume = new JButton("Resume paper"), caps = new JButton("Apply caps");
-        JTextField perItem = new JTextField(3), perGroup = new JTextField(3);
         JButton apply = new JButton("Apply daily limit");
         top.add(new JLabel("Item IDs"));
         top.add(item);
@@ -101,6 +129,7 @@ final class ResearchPanel extends JPanel {
         risk.add(caps);
         controls.add(top);
         controls.add(risk);
+        controls.add(saved);
         controls.add(state);
         add(controls, BorderLayout.NORTH);
         JTabbedPane views = new JTabbedPane();
@@ -177,6 +206,8 @@ final class ResearchPanel extends JPanel {
                     return input.build(request.items, request.cash);
                 }
                 protected void done() {
+                    if (worker != this) return;
+                    worker = null;
                     if (closed || isCancelled()) return;
                     refresh.setEnabled(true);
                     try {
@@ -202,6 +233,8 @@ final class ResearchPanel extends JPanel {
         strategies.close();
         pending.set(null);
         if (worker != null) worker.cancel(true);
+        worker = null;
+        charts.report = null;
     }
 
     static final class Charts extends JPanel {

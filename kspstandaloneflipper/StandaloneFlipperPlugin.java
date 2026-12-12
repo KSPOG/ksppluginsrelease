@@ -18,7 +18,7 @@ import net.runelite.client.ui.overlay.OverlayManager;
         enabledByDefault = false,
         isExternal = true)
 public final class StandaloneFlipperPlugin extends Plugin {
-    public static final String VERSION = "4.5.0";
+    public static final String VERSION = "4.6.0";
     @Inject private StandaloneFlipperScript script;
     @Inject private StandaloneFlipperOverlay overlay;
     @Inject private OverlayManager overlays;
@@ -34,21 +34,29 @@ public final class StandaloneFlipperPlugin extends Plugin {
 
     @Override
     protected void startUp() {
-        script.run();
-        overlays.add(overlay);
+        try {
+            script.run();
+            overlays.add(overlay);
+        } catch (RuntimeException | Error failure) {
+            script.shutdown();
+            throw failure;
+        }
     }
 
     @Override
     protected void shutDown() {
-        script.shutdown();
-        overlays.remove(overlay);
+        try {
+            if (script != null) script.shutdown();
+        } finally {
+            if (overlays != null && overlay != null) overlays.remove(overlay);
+        }
     }
 
     public void prepareHotUnload() {
         try {
             shutDown();
         } finally {
-            script.disposeForUnload();
+            if (script != null) script.disposeForUnload();
         }
     }
 }

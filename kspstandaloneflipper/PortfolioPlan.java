@@ -26,13 +26,14 @@ final class PortfolioPlan {
     private static final class Bid {
         final Entry entry;
         final String category;
-        final int price, minimum, limit;
+        final int price, minimum, limit, shockRate;
         final long cost;
         final double risk, flow;
         double overlap, weight;
         int quantity, ceiling;
 
-        Bid(Entry e, int cap, long profitFloor, double risk, double flow) {
+        Bid(Entry e, int cap, long profitFloor, double risk, double flow, int shockRate) {
+            this.shockRate = shockRate;
             entry = e;
             category = Research.category(e.quote.name);
             price = e.prices.buy;
@@ -69,10 +70,18 @@ final class PortfolioPlan {
     private final Ranking ranking;
     private final MarketScan pool;
     private final int slots;
-    private long free;
+    private long free, stressLeft;
 
     PortfolioPlan(MarketScan pool, int cash, int slots, long minTotal, Ranking ranking,
             SlotBook positions, Concentration.Remaining caps, PortfolioHistory history, boolean auto) {
+        this(pool, cash, slots, minTotal, ranking, positions, caps, history, auto, null);
+    }
+
+    PortfolioPlan(MarketScan pool, int cash, int slots, long minTotal, Ranking ranking,
+            SlotBook positions, Concentration.Remaining caps, PortfolioHistory history,
+            boolean auto, CapitalRisk protection) {
+        boolean enforce = auto && protection != null;
+        stressLeft = enforce ? protection.remainingHundredths : Long.MAX_VALUE;
         this.pool = pool;
         this.slots = Math.min(8, Math.max(0, slots));
         this.free = Math.max(0, cash);
@@ -85,7 +94,9 @@ final class PortfolioPlan {
             double turnover = e.prices.buy * (double) e.quote.analysis.liquidity;
             double flow = auto ? Math.max(.60, Math.min(1, Math.sqrt(turnover / (100 * target)))) : 1;
             double risk = auto ? ranking.riskWeight(e.quote.id, pool.time) : 1;
-            Bid bid = new Bid(e, caps.cash(e.quote.name), minTotal, risk, flow);
+            int rate = enforce ? protection.shockRate(e.quote.id) : 20;
+            int cap = (int) Math.min(caps.cash(e.quote.name), stressLeft / rate);
+            Bid bid = new Bid(e, cap, minTotal, risk, flow, rate);
             if (bid.minimum > bid.limit || bid.cost > free) continue;
             room.putIfAbsent(bid.category, caps.groupRoom(e.quote.name));
             pending.add(bid);
@@ -103,20 +114,22 @@ final class PortfolioPlan {
         }
     }
 
-    // With disjoint categories, the cheapest feasible minima maximize the number of bids
+    // Estimate coverage with the cheapest feasible minima and item-specific shock rates
     // left after a proposed selection. Never reserve a category's remaining GP twice.
     private int coverage(Bid proposed, int slots) {
         long left = free - proposed.cost;
-        if (left < 0 || proposed.cost > room.get(proposed.category)) return 0;
+        long stress = stressLeft - proposed.cost * proposed.shockRate;
+        if (stress < 0 || left < 0 || proposed.cost > room.get(proposed.category)) return 0;
         if (slots == 1) return 1;
         Map<String, Long> budget = new HashMap<>(room);
         budget.merge(proposed.category, -proposed.cost, Long::sum);
         int n = 1;
         for (Bid other : pending) {
             if (other.cost > left || n == slots) break;
-            if (other == proposed || other.cost > budget.get(other.category)) continue;
+            if (other == proposed || other.cost * other.shockRate > stress || other.cost > budget.get(other.category)) continue;
             budget.merge(other.category, -other.cost, Long::sum);
             left -= other.cost;
+            stress -= other.cost * other.shockRate;
             n++;
         }
         return n;
@@ -149,13 +162,14 @@ final class PortfolioPlan {
     }
 
     private int roomFor(Bid b) {
-        return (int) Math.min(b.ceiling - b.quantity, Math.min(free, room.get(b.category)) / b.price);
+        return (int) Math.min(b.ceiling - b.quantity, Math.min(stressLeft / b.shockRate, Math.min(free, room.get(b.category))) / b.price);
     }
 
     private void spend(Bid b, int units) {
         long amount = (long) units * b.price;
         room.merge(b.category, -amount, Long::sum);
         free -= amount;
+        stressLeft -= amount * b.shockRate;
     }
 
     private void distribute() {
@@ -171,7 +185,7 @@ final class PortfolioPlan {
             double total = 0;
             Map<String, Double> weights = new HashMap<>();
             Map<String, Long> available = new HashMap<>(room);
-            long start = free;
+            long start = free, initialStress = stressLeft;
             for (Bid b : selected) if (roomFor(b) > 0) {
                 total += b.weight;
                 weights.merge(b.category, b.weight, Double::sum);
@@ -180,6 +194,7 @@ final class PortfolioPlan {
             for (Bid b : selected) {
                 if (roomFor(b) == 0) continue;
                 double share = Math.min(start / total, available.get(b.category) / weights.get(b.category));
+                share = Math.min(share, initialStress / (total * b.shockRate));
                 int extra = Math.min(roomFor(b), (int) (share * b.weight / b.price));
                 b.quantity += extra;
                 spend(b, extra);
