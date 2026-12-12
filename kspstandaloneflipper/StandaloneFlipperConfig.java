@@ -175,4 +175,74 @@ public interface StandaloneFlipperConfig extends Config {
     default int itemCap() {
         return 0;
     }
+
+    @ConfigSection(
+            name = "Session",
+            description = "Optional automatic session actions",
+            position = 4)
+    String sessionSection = "session";
+
+    @ConfigItem(
+            keyName = "fundFromBank",
+            name = "Fund from bank",
+            description =
+                    "Once per start, withdraw only the missing GP up to the configured cap plus"
+                        + " reserve.",
+            position = 17,
+            section = sessionSection)
+    default boolean fundFromBank() {
+        return false;
+    }
+
+    @ConfigItem(
+            keyName = "abortStale",
+            name = "Cancel stale offers",
+            description = "Abort only the verified managed slot. Returned sale stock needs review.",
+            position = 18,
+            section = sessionSection)
+    default boolean abortStale() {
+        return false;
+    }
+
+    @ConfigItem(
+            keyName = "staleMinutes",
+            name = "Stale after minutes",
+            description = "Time without a fill before a warning or cancellation.",
+            position = 19,
+            section = sessionSection)
+    default int staleMinutes() {
+        return 15;
+    }
+
+    @ConfigItem(
+            keyName = "smartWaiting",
+            name = "Smart logout",
+            description =
+                    "Log out during unchanged offers and return once using the same active"
+                        + " profile.",
+            position = 20,
+            section = sessionSection)
+    default boolean smartWaiting() {
+        return false;
+    }
+
+    @ConfigItem(
+            keyName = "waitMinutes",
+            name = "Online wait minutes",
+            description = "Minimum online time without a fill before logging out.",
+            position = 21,
+            section = sessionSection)
+    default int waitMinutes() {
+        return 5;
+    }
+
+    @ConfigItem(
+            keyName = "restMinutes",
+            name = "Offline minutes",
+            description = "Wait before returning to the original world.",
+            position = 22,
+            section = sessionSection)
+    default int restMinutes() {
+        return 5;
+    }
 }

@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 1.1.0
+# KSP Standalone GE Flipper 2.0.0
 
 Start near a GE clerk with inventory coins and two empty inventory spaces. Scan mode is the default.
 Enable **Execute offers** for one managed order at a time. Avoid changing offers, coins or stock while
@@ -9,7 +9,28 @@ margin at the latest low and high, after a conservative 2% fee capped at 5 milli
 Exemptions can make this estimate pessimistic. The optional deviation limit compares latest prices with
 5m averages and 5m with hourly averages. Missing averages fail that filter when enabled.
 100 basis points means 1% ROI. GP reserve is excluded before applying the budget and item cap.
-A purchase starts a conservative four-hour item cooldown. Open-bank coins are informational only.
+A purchase starts a conservative four-hour item cooldown. Bank funding is optional.
+
+## Session controls
+
+All three automatic actions are off by default. They also require Execute offers.
+Use a single account and start close to a banker and GE clerk. Timing settings are clamped to 1–1,440 minutes.
+
+* **Fund from bank** checks the balance once per start when no order needs recovery.
+  Target GP is the smaller positive investment cap plus the reserve. The plugin withdraws
+  the shortfall up to the available bank GP. It never deposits your inventory or sells bank stock.
+  Both balances must reconcile within 12 seconds. Inspect an uncertain withdrawal before restarting.
+* **Cancel stale offers** requests one abort after 15 minutes without progress by default.
+  The plugin checks slot, item, side, quantity, price, fill, value and available widget action.
+  A missing action leaves the order untouched. An unconfirmed abort moves to review after 15 seconds.
+  A zero-fill cancelled buy gets a cooldown equal to the stale interval.
+  Automatic repricing and loss-taking are excluded.
+* **Smart logout** waits five minutes online by default. It closes the GE and checks the
+  pending order again before logging out. A changed fill restarts the timer. Stale handling
+  takes priority. The default offline wait is five minutes. A confirmed logout permits one
+  return attempt through Microbot on the original profile and world. Profile changes, pause,
+  shutdown or disabling execution while offline cancel the return. Restarting while offline
+  requires manual login. Handle authentication prompts manually.
 
 ## Recovery and accounting
 
@@ -46,14 +67,34 @@ for t in tests/*Test.java; do
 done
 ```
 
-Local validation used ECJ -11 on Java 21 with the real JARs. Live trading, client restart and loader
-hot unload still need an in-client test. The loader hook closes the market worker and history window.
-The existing geflipper follows external suggestions and tracks session fills. This plugin uses independent
-quotes, persistent history, single-slot collection and its own overlay. External suggestion reading,
-bulk deposit and account login are excluded. Smart logout, automatic stale-order management, longer
-historical trend scoring, automatic bank withdrawals and a guided review workflow remain absent.
+Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
+The six assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
+profile return and hot unload require in-client validation. Version 2.0.0 is a development build
+on dev pending that validation. No stable binary has been published.
+
+### Parity with geflipper
+
+| Area | Standalone behavior |
+|---|---|
+| Recommendations | Independent Wiki scanner and ranking. External service, overlay reading and account integration excluded. |
+| Offers | One verified slot, individual collection and optional stale abort. No bulk collection or price modification. |
+| Banking | Optional capped GP withdrawal, noted stock normalization and inventory guards. No bulk deposit or unrelated liquidation. |
+| Statistics | Persistent account ledger, period results, CSV and per-trade review. Ambiguous settlements excluded. |
+| Session | Optional same-profile return after an unchanged offer. Manual login after interrupted sessions. |
+| Diagnostics | Overlay, transition logs, settlement evidence, bank receipts and market errors. |
 
 ## Changelog and Discord release notes
+
+**KSP Standalone GE Flipper 2.0.0 • dev**
+- Optional GP funding, stale-offer cancellation and smart waiting. All default off.
+- Session countdown, free inventory space, tradeable stacks and offer age on the overlay.
+- Existing 16 configuration keys retained. Minimum client now matches Microbot 2.6.74.
+- Test in scan mode first. Live client verification pending.
+
+The combined update includes 1.1.1 banking, 1.1.2 offer lifecycle, 1.1.3 settings,
+1.1.4 overlay, 1.1.5 logs, 1.1.6 API checks, 1.1.7 regression coverage,
+1.2.0 parity review and 2.0.0 release preparation.
 
 **KSP Standalone GE Flipper 1.0.8 • development build**
 - Combined 1.0.6–1.0.8 recovery, settlement and sortable history with CSV export.

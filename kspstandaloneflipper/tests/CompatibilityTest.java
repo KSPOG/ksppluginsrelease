@@ -24,7 +24,8 @@ public final class CompatibilityTest {
                     StandaloneFlipperConfig.class,
                     Trade.class,
                     History.class,
-                    Ranking.class
+                    Ranking.class,
+                    SessionPolicy.class
                 }) {
             type.getDeclaredMethods();
             try (DataInputStream bytes =
@@ -55,7 +56,31 @@ public final class CompatibilityTest {
                         "maxQuantity",
                         "allowMembers",
                         "excludedIds",
-                        "execute"));
+                        "execute",
+                        "reserve",
+                        "minTotal",
+                        "minRoi",
+                        "maxAge",
+                        "showSession",
+                        "showLifetime",
+                        "showHistory",
+                        "volatility",
+                        "itemCap"));
+        assert keys.size() == 22;
+        StandaloneFlipperConfig defaults = new StandaloneFlipperConfig() {};
+        assert !defaults.fundFromBank() && !defaults.abortStale() && !defaults.smartWaiting();
+        assert StandaloneFlipperPlugin.class
+                .getAnnotation(net.runelite.client.plugins.PluginDescriptor.class)
+                .version()
+                .equals(StandaloneFlipperPlugin.VERSION);
+        assert net.runelite.client.plugins.microbot.util.bank.Rs2Bank.class
+                        .getMethod("withdrawX", int.class, int.class)
+                        .getReturnType()
+                == boolean.class;
+        net.runelite.client.plugins.microbot.util.security.LoginManager.class.getMethod(
+                "login", int.class);
+        net.runelite.client.plugins.microbot.util.player.Rs2Player.class.getMethod("logout");
+        net.runelite.client.plugins.microbot.Script.class.getMethod("disposeForUnload");
         System.out.println(
                 "Java 11 bytecode, original config keys, loader class and GE signatures passed");
     }

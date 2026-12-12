@@ -45,6 +45,7 @@ final class Trade {
     long coinsBefore, tax = -1, boughtAt;
     int item, requested, buy, sell, slot, purchased, sold;
     boolean partial;
+    long abortAt;
 
     Trade(int item, String name, int requested, int buy, int sell, int slot) {
         this.item = item;

@@ -46,6 +46,11 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
                 script.executionEnabled() ? "Automatic" : "Scan only",
                 script.executionEnabled() ? ACCENT : Color.ORANGE);
         title("ACTIVITY", Color.LIGHT_GRAY);
+        line("Session", script.sessionLine(), Color.LIGHT_GRAY);
+        line(
+                "Free spaces / GE stacks",
+                script.freeInventory + " / " + script.tradeableStacks,
+                Color.WHITE);
         wrapped(script.status(), Color.WHITE);
         line("Occupied / free", script.occupiedSlots() + " / " + script.freeSlots(), Color.WHITE);
         line("Owned offers", script.ownedSlots() + " / 1", Color.WHITE);
@@ -62,7 +67,16 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
                 Color.WHITE);
         Trade trade = script.display;
         if (trade != null) {
-            wrapped(trade.name + " " + trade.phase, ACCENT);
+            wrapped(
+                    trade.name + " " + trade.phase,
+                    trade.phase == Trade.Phase.REVIEW ? Color.ORANGE : ACCENT);
+            line(
+                    "Slot / unchanged",
+                    (trade.slot + 1)
+                            + " / "
+                            + Math.max(0, (System.currentTimeMillis() - trade.updated) / 1000)
+                            + "s",
+                    Color.WHITE);
             line(
                     "Requested / bought / sold",
                     trade.requested + " / " + trade.purchased + " / " + trade.sold,
