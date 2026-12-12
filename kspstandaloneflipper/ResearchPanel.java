@@ -25,8 +25,9 @@ final class ResearchPanel extends JPanel {
     }
     final AtomicReference<Request> pending = new AtomicReference<>();
     private final JTextArea text = new JTextArea("Enter up to eight comma-separated item IDs and refresh to inspect the account and compare virtual strategies.");
+    final DiscoveryPanel discovery;
     final Charts charts = new Charts();
-    final JLabel state = new JLabel("Waiting for account");
+    final JLabel state = new JLabel("Automatic research runs independently. Start paper controls a separate manual experiment.");
     private final JButton refresh = new JButton("Refresh report");
     private final JButton export = new JButton("Export report");
     private SwingWorker<Research.Report, Void> worker;
@@ -72,6 +73,9 @@ final class ResearchPanel extends JPanel {
         views.addTab("Report", new JScrollPane(text));
         charts.setPreferredSize(new Dimension(900, 600));
         views.addTab("Charts", new JScrollPane(charts));
+        discovery = new DiscoveryPanel(item);
+        views.addTab("Automatic research", discovery);
+        views.setSelectedComponent(discovery);
         add(views);
         for (JButton button : List.of(refresh, start, resume, stop, apply, caps)) button.addActionListener(e -> {
             try {
@@ -95,7 +99,10 @@ final class ResearchPanel extends JPanel {
                         "Account risk", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return;
                 if (!closed && pending.compareAndSet(null, new Request(a, ids, gp, cap, settings))) {
                     state.setText("Waiting for next client sample");
-                    if (a == Action.UPDATE) refresh.setEnabled(false);
+                    if (a == Action.UPDATE) {
+                        views.setSelectedIndex(0);
+                        refresh.setEnabled(false);
+                    }
                 } else if (!closed) state.setText("Previous action pending. Retry after the next sample.");
             } catch (IllegalArgumentException bad) {
                 state.setText(bad instanceof NumberFormatException ? "Check numeric inputs" : bad.getMessage());
@@ -150,6 +157,7 @@ final class ResearchPanel extends JPanel {
 
     void close() {
         closed = true;
+        discovery.close();
         pending.set(null);
         if (worker != null) worker.cancel(true);
     }

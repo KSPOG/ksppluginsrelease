@@ -158,6 +158,16 @@ final class Ranking {
                 : String.format(java.util.Locale.ROOT, "%,d GP (%.2f%%)", drawdown(), drawdownPct());
     }
 
+    long settlements(int item) {
+        Performance p = results.get(item);
+        return p == null ? 0 : p.count;
+    }
+
+    Long settledProfit(int item) {
+        Performance p = results.get(item);
+        return p == null ? null : p.net;
+    }
+
     int itemScore(int item) {
         Performance p = results.get(item);
         return p == null ? 50 : p.score();

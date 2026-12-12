@@ -1333,6 +1333,8 @@ public final class StandaloneFlipperScript extends Script {
         research.refresh(trades.values(), now, false);
         research.sample(now, v.coins, v.freshBank ? v.bank : -1, book.managedExposure);
         ResearchPanel panel = history.research;
+        if (showing && panel != null && !history.dismissed())
+            panel.discovery.publish(market.automated.snapshot, ranking, market.status());
         ResearchPanel.Request request = showing && !history.dismissed() && panel != null
                 ? panel.pending.getAndSet(null) : null;
         if (request != null) {

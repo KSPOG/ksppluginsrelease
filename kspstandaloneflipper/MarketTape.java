@@ -31,6 +31,10 @@ final class MarketTape {
     }
 
     private final Path dir;
+    AutoResearch automated() {
+        return new AutoResearch(dir.resolve("auto-v1"));
+    }
+
     private long written = -1;
     volatile String status = "Waiting for hourly sample";
 

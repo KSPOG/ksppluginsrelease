@@ -88,6 +88,24 @@ public final class DashboardPreviewTest {
         capture(root, "decisions-v3.png");
         tabs.setSelectedIndex(tabs.indexOfTab("Research"));
         ResearchPanel research = history.research;
+        var dataSet = new AutoResearch.Dataset();
+        String[] names = {"Mind rune", "Fire rune", "Chaos rune", "Coal", "Oak logs",
+                "Gold ore", "Air rune", "Maple logs", "Bow string", "Nature rune", "Cannonball", "Flax"};
+        int[] ids = {558, 554, 562, 453, 1521, 444, 556, 1517, 1777, 561, 2, 1779};
+        for (int step = 0; step < 15; step++) {
+            long time = now - (14 - step) * 60000L;
+            var quotes = new ArrayList<StandaloneFlipperMarket.Quote>();
+            for (int i = 0; i < ids.length; i++) {
+                int low = 5 + i * 7 + (step + i) % 3;
+                quotes.add(new StandaloneFlipperMarket.Quote(ids[i], names[i], i >= 10, 1000,
+                        low, low + 2 + i % 4, (i + 1) * 3600, time/1000, time/1000, 0, 0, 0));
+            }
+            dataSet.sample(quotes, time);
+        }
+        research.discovery.render(new AutoResearch.Snapshot("12 profiles • 180 observations • Simulated data",
+                dataSet), new Ranking(trades), "Preview");
+        assert research.discovery.table.getRowCount() == 12;
+        capture(root, "automatic-research-v39.png");
         for (Component row : ((JPanel) ((BorderLayout) research.getLayout())
                 .getLayoutComponent(BorderLayout.NORTH)).getComponents()) {
             if (row instanceof JPanel) for (Component input : ((JPanel) row).getComponents())
