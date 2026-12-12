@@ -37,7 +37,11 @@ public final class GeOfferGuardTest
             assert !first.confirmedEmpty(true, 100);
             assert !first.confirmedEmpty(false, 5100);
             assert !first.confirmedEmpty(true, 5200);
-            assert first.confirmedEmpty(true, 10200);
+            assert !first.confirmedEmpty(true, 10200); // no observations during a long pause
+            assert !first.confirmedEmpty(true, 12000);
+            assert !first.confirmedEmpty(true, 14000);
+            assert first.confirmedEmpty(true, 15200);
+            assert !first.confirmedEmpty(true, 1000); // clock rollback
             first.clear();
             first.close();
             first.open(dir, 100);

@@ -1,9 +1,20 @@
 package net.runelite.client.plugins.microbot.kspf2pgatheringprofit;
 
-/** Ordinary range only. Values reproduce the OSRS Wiki item charts on the 256-roll scale. */
+/** Ordinary range projections. Two explicitly selected stock-only recipes use threshold estimates. */
 final class RangeChance
 {
     private RangeChance() {}
+
+    static boolean estimated(ProcessingProfitMethod method, int level)
+    {
+        return level < method.minimumSelectionLevel && (method == ProcessingProfitMethod.COOK_SALMON
+                || method == ProcessingProfitMethod.BAKE_REDBERRY_PIE);
+    }
+
+    static boolean eligible(ProcessingProfitMethod method, int level, boolean manual, boolean stockOnly)
+    {
+        return !estimated(method, level) || (manual && stockOnly);
+    }
 
     static double success(ProcessingProfitMethod method, int level, boolean allowBurns)
     {
@@ -25,6 +36,12 @@ final class RangeChance
             case BAKE_PLAIN_PIZZA: return interpolate(level, 49, 353);
             case COOK_LOBSTER:
             case BAKE_CAKE: return interpolate(level, 39, 333);
+            case COOK_SWORDFISH: return interpolate(level, 31, 311);
+            case COOK_SALMON:
+            case BAKE_REDBERRY_PIE:
+                // Planning proxy only. Interpolate from zero at level one to the
+                // no-burn threshold, rounding down to a whole roll.
+                return ((level - 1) * 256 / (method.minimumSelectionLevel - 1)) / 256.0;
             default: return 0;
         }
     }

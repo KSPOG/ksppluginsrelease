@@ -101,6 +101,8 @@ final class KspF2pProfitGe
     }
 
     private final GeInputLimits inputLimits = new GeInputLimits();
+    private long sessionStart;
+    private boolean limitsRestored;
     final GeHistory history = new GeHistory();
 
     private final GeOfferGuard guard = new GeOfferGuard();
@@ -118,6 +120,8 @@ final class KspF2pProfitGe
     {
         closeGuard();
         running = true;
+        sessionStart = System.currentTimeMillis();
+        limitsRestored = false;
         sales.clear();
         market.clear();
         inputLimits.clear();
@@ -441,7 +445,8 @@ final class KspF2pProfitGe
         var protectedInputs = protectedInputIds(active);
         for (ProcessingProfitMethod method : ProcessingProfitMethod.values())
         {
-            if (BakedFood.burntId(method.firstId) != 0 || protectedInputs.contains(method.outputId))
+            if (method.recipe.station() == ProductionRecipe.Station.TANNER
+                    || BakedFood.burntId(method.firstId) != 0 || protectedInputs.contains(method.outputId))
                 continue;
             long owned = (long) bankCount(method.outputId)
                     + Rs2Inventory.itemQuantity(method.outputName, true);
@@ -478,6 +483,11 @@ final class KspF2pProfitGe
                 if (!running) return true;
                 guard.open(RuneLite.RUNELITE_DIR.toPath().resolve("ksp-f2p-history"), account);
             }
+            if (journal != null && !limitsRestored)
+            {
+                journal.restoreLimits(inputLimits, sessionStart);
+                limitsRestored = true;
+            }
             int interrupted = guard.interruptedSlot();
             if (interrupted >= 0)
             {
@@ -490,6 +500,13 @@ final class KspF2pProfitGe
                     return true;
                 }
                 if (!ensureFundingSnapshot()) return true;
+                if (!isSlotEmpty(GrandExchangeSlots.values()[interrupted]))
+                {
+                    guard.confirmedEmpty(false, System.currentTimeMillis());
+                    recoveringBank = false;
+                    status = "GE slot changed during bank check";
+                    return true;
+                }
                 guard.clear();
                 recoveringBank = false;
                 status = "GE stock refreshed; interrupted fill excluded";

@@ -6,7 +6,7 @@ import net.runelite.client.config.ConfigItem;
 
 public final class ConfigCompatibilityTest
 {
-    // Saved keys in the dev build at PR 496.
+    // Saved keys in the dev build at PR 505.
     private static final String ORIGINAL =
             "skillMode objective gpWeight xpWeight reevaluateMinutes " +
             "miningTarget woodcuttingTarget fishingTarget bankWhenFull stopIfMembersWorld " +
@@ -21,7 +21,7 @@ public final class ConfigCompatibilityTest
             "smithingGoal coinGoal showFinance showSkills showProduction " +
             "showDetails saveGeHistory allowTrainingLoss maxLossHour maxLossSession " +
             "maxRestockUnits adaptivePace marketScreen pauseOnBurn showBasis " +
-            "autoScope preferGoals stockOnly reinvestPercent protectCoinGoal allowRangeBurns";
+            "autoScope preferGoals stockOnly reinvestPercent protectCoinGoal allowRangeBurns sessionTrends";
 
     public static void main(String[] args)
     {

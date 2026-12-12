@@ -69,6 +69,7 @@ public final class Catalog
             ProductionRecipe recipe = method.recipe;
             List<String> inputs = new ArrayList<>();
             for (var item : recipe.ingredients()) inputs.add(item.quantity + " × " + item.itemId);
+            if (recipe.feePerAttempt() > 0) inputs.add(recipe.feePerAttempt() + " GP fee");
             for (var item : recipe.consumables())
                 inputs.add(item.quantity + " × " + item.itemId + " per " + item.attemptsPerUse + " attempts");
             System.out.printf("| %s | %s | %d / %d | %s | %s | %s | %s (%d) | %s | %d | %s%% |%n",

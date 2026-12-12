@@ -21,11 +21,19 @@ public final class RangeChanceTest
             }
             if (RangeChance.success(method, method.level, true) > 0) supported++;
         }
-        check(supported == 13);
+        check(supported == 16);
         check(RangeChance.success(BAKE_PLAIN_PIZZA, 35, true) == 154 / 256.0);
         check(RangeChance.success(COOK_LOBSTER, 40, true) == 156 / 256.0);
         check(RangeChance.success(BAKE_BREAD, 1, true) == 119 / 256.0);
-        check(RangeChance.success(COOK_SALMON, 57, true) == 0);
+        check(RangeChance.success(COOK_SWORDFISH, 45, true) == 157 / 256.0);
+        check(RangeChance.success(COOK_SWORDFISH, 46, true) == 160 / 256.0);
+        check(RangeChance.success(COOK_SWORDFISH, 80, true) == 1);
+        check(!RangeChance.eligible(COOK_SALMON, 57, false, true));
+        check(!RangeChance.eligible(BAKE_REDBERRY_PIE, 44, true, false));
+        check(RangeChance.eligible(COOK_SALMON, 58, false, false));
+        check(RangeChance.eligible(BAKE_REDBERRY_PIE, 10, true, true));
+        check(RangeChance.success(COOK_SALMON, 57, true) == 251 / 256.0);
+        check(RangeChance.success(BAKE_REDBERRY_PIE, 10, true) == 52 / 256.0);
         check(RangeChance.success(IRON_BAR, 15, true) == 0.5);
         var recipe = BAKE_BREAD.recipe;
         check(recipe.estimatedProfitPerHour(id -> 60, 100, 0.5).orElseThrow() == -11000);

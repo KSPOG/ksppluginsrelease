@@ -633,7 +633,7 @@ With **Save GE history**, the local journal also stores completed batch results 
 
 ## Cooking before the no-burn level
 
-This option is disabled by default. It uses ordinary-range probabilities for shrimps, anchovies, sardine, herring, trout, pike, tuna, lobster, bread, meat pie, apple pie, plain pizza and cake. Salmon, swordfish and redberry pie still require their no-burn thresholds. Estimates use the real Cooking level, without boosts or special ranges. They reduce XP and saleable output while charging for every attempt. Expected burns are banked with zero projected sale value.
+This option is disabled by default. It uses ordinary-range probabilities for shrimps, anchovies, sardine, herring, trout, pike, tuna, lobster, bread, meat pie, apple pie, plain pizza and cake. Swordfish uses the ordinary range chart. Salmon and redberry pie use the restricted estimate described below. Estimates use the real Cooking level, without boosts or special ranges. They reduce XP and saleable output while charging for every attempt. Expected burns are banked with zero projected sale value.
 
 The interpolation in `RangeChance` fits ordinary-range points in the OSRS Wiki item charts, including [bread](https://oldschool.runescape.wiki/w/Bread), [plain pizza](https://oldschool.runescape.wiki/w/Plain_pizza), [trout](https://oldschool.runescape.wiki/w/Trout) and [lobster](https://oldschool.runescape.wiki/w/Lobster). It is a projection. Confirm observed yields in the client before using a narrow estimated margin.
 
@@ -676,3 +676,10 @@ Before collection, the controller checks completed quantities and buy considerat
 Show details expands the production rate comparison and the tracked cost breakdown. A holding combining purchased and produced stock is counted under purchased or mixed. Historical attempts per hour uses all valid sampled cycles. Recent speed and weight reflect the current sampling window.
 
 Skill goals use real skill XP across Mining, Woodcutting, Fishing, Cooking, Crafting and Smithing. Skill goals only in AUTO distinguishes missing targets, finished targets and temporarily ineligible methods. Coin protection and reinvestment limits continue to apply separately.
+
+## 0.0.43 testing notes
+
+- **Tanning** requires explicitly selecting TAN_LEATHER or TAN_HARD_LEATHER under Crafting. Ellis in Al Kharid charges [1 or 3 GP per cowhide](https://oldschool.runescape.wiki/w/Money_making_guide/Tanning_cowhide). The controller reserves a coin slot, checks spendable funds, verifies fees against hide and output deltas, and includes fees in tracked costs. The 1,500 hides/h baseline is an estimate. Existing bank leather is excluded from automatic recovery scans.
+- **Swordfish** uses the [ordinary range chart](https://oldschool.runescape.wiki/w/Swordfish) from level 45 to 80. The fitted 256-roll parameters are 31 and 311. The chart gives 157 successful rolls at level 45.
+- **Early salmon and redberry pie** have no verified early-level curve here. The optional planning estimate interpolates from zero at level one to full success at the configured no-burn threshold, rounded down to a whole roll out of 256. Actual yields can differ. This requires a fixed recipe, Owned processing inputs only, and Cook before no-burn level. Automatic recipe selection and input purchasing remain excluded below the thresholds.
+- **Restart recovery** restores confirmed purchases from the last four hours when saved history is available. The limit tracker excludes sales, unfilled quantities and in-session duplicates. Interrupted offers still need manual resolution. A gap longer than 2.5 seconds restarts empty-slot observation. The slot is checked again after the bank refresh. Unconfirmed trades are never inferred from stock alone.

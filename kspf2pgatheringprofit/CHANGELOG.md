@@ -29,3 +29,10 @@ AUTO distinguishes unset, completed and temporarily unavailable skill goals. The
 ## 0.0.42 • Integration and compatibility
 
 Recipe selection reuses skill and stock readings within one decision. Retained all 71 existing settings and all 89 recipes. Session comparisons are optional. Added setup, financial interpretation and recovery guidance.
+
+## 0.0.43 • Cowhide tanning and recovery
+
+- Two fixed tanning recipes bring the catalog to 91. Existing settings remain compatible.
+- Added early swordfish cooking and restricted, estimated early salmon and redberry pie projections.
+- Restored recent verified buys after restart and rechecked interrupted GE slots after banking.
+- Live checks remain for Ellis, production widgets, cooking yields and interrupted trades.
