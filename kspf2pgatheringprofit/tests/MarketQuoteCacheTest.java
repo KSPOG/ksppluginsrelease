@@ -20,6 +20,8 @@ public final class MarketQuoteCacheTest
         check(cache.quote(1).buy() == 120);
         check(cache.cachedSell(1) == 100 && cache.cachedSell(2) == 0 && calls.get() == 1);
         check(cache.quote(1).sell() == 100 && calls.get() == 1);
+        time.set(-1);
+        check(cache.quote(1).sell() == 0);
         time.set(120_000);
         check(cache.quote(1).conservativeValue() == 100 && calls.get() == 2);
         time.set(239_999);

@@ -202,10 +202,19 @@ final class KspF2pProcessingController
             if (history == null || history.hourlyVolume <= 0) return java.util.OptionalInt.empty();
             output = history.conservativePrice(output);
         }
-        return recipe.recipe.estimatedProfitPerHour(this::inputPrice, output, success(recipe));
+        return recipe.recipe.estimatedProfitPerHour(this::projectedInput, output, success(recipe));
     }
 
     private int unitPrice(int id) { return ge == null ? 0 : ge.quote(id, false); }
+
+    private int projectedInput(int id)
+    {
+        if (!screen || ge == null) return inputPrice(id);
+        return BakedFood.cost(id, item -> {
+            MarketHistory.Summary data = marketHistory.lookup(item);
+            return data == null ? 0 : data.conservativeInput(ge.quote(item, true));
+        });
+    }
 
     private int inputPrice(int id)
     {

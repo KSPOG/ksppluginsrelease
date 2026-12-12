@@ -666,3 +666,5 @@ Enable **Save GE history**, **Record and show session trends** and **Show financ
 Overall XP/h uses the change in client-wide experience divided by sampled time. It includes XP earned outside the selected skill. Gaps over 2.5 seconds are excluded from time. GE operations take precedence over banking and travel. Projected GP integrates the selected hourly estimate over sampled time. Matched GP includes only verifiable sales during the interval, which can include earlier stock. These figures measure different things.
 
 Buy, sale and partial counts cover recorded collections across sessions. Gross less received sums differences between reported sale value and observed receipts within the supported 0–2% range for v2 rows. It cannot isolate tax from simultaneous coin changes.
+
+When market screening is enabled, projected ingredient costs use the higher of the current quote and the historical high-price average plus one standard deviation. Missing input history or zero buy volume blocks that projection. This does not change order prices. A history lookup times out after 30 seconds.

@@ -23,6 +23,8 @@ public final class MarketHistoryTest
         check(result.marketSeconds(0, true) == 0);
         check(result.capacity(50) == 1 && result.capacity(0) == 0);
         check(result.conservativePrice(120) == 91 && result.conservativePrice(80) == 80);
+        check(result.conservativeInput(80) == 119 && result.conservativeInput(150) == 150);
+        check(result.conservativeInput(0) == 0);
         check(!result.fresh(now + 7201));
         System.out.println("Hourly market history, freshness, volume and volatility tests passed.");
     }
