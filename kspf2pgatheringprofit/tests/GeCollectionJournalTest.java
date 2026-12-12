@@ -11,7 +11,7 @@ public final class GeCollectionJournalTest
     public static void main(String[] args) throws IOException
     {
         Path root = Files.createTempDirectory("ksp-journal");
-        Path file = root.resolve("42.v1.csv");
+        Path file = root.resolve("42.v2.csv");
         try
         {
             UUID buy = UUID.randomUUID();

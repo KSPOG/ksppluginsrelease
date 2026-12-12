@@ -179,6 +179,18 @@ public class KspF2pGatheringProfitOverlay extends OverlayPanel
             {
                 line("Recorded buys", gp(journal.purchases()));
                 line("Recorded receipts", gp(journal.receipts()));
+                if (config.showBasis())
+                {
+                    CostBasis costs = journal.basis;
+                    line("Tracked stock cost", gp(costs.inventoryCost()));
+                    line("Matched session", gp(journal.sessionMargin()));
+                    line("Matched today UTC", gp(costs.day(System.currentTimeMillis())));
+                    line("Matched lifetime", gp(costs.matched()));
+                    if (costs.soldCost() > 0)
+                        line("Matched ROI", String.format("%.1f%%", 100.0 * costs.matched() / costs.soldCost()));
+                    if (costs.unknownSales() > 0)
+                        line("Unmatched items", Long.toString(costs.unknownSales()));
+                }
             }
             line(script.isProcessingMode() ? "Projected margin/h" : "Est. GP/h",
                     gp(script.getGpHour()));

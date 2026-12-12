@@ -360,4 +360,9 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
             description = "Pause baking for review if a burnt product appears at the expected no-burn level. Otherwise bank it.",
             section = processingSection, position = 18)
     default boolean pauseOnBurn() { return true; }
+
+    @ConfigItem(keyName = "showBasis", name = "Show tracked costs and margins",
+            description = "Requires Save GE history. Excludes unmatched stock and unverified receipts.",
+            section = overlaySection, position = 5)
+    default boolean showBasis() { return false; }
 }

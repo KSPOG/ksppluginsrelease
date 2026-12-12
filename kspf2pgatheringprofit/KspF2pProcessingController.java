@@ -42,6 +42,20 @@ final class KspF2pProcessingController
     private long nextActionAt, lastProgressAt, lastPickAt;
     private long bankAttemptAt, nextBankDiagnosticAt;
     private int lastBurnt;
+    private GeCollectionJournal batchJournal;
+    private int firstBefore, secondBefore, threadBefore, outputBefore;
+    private int recordedAttempts, recordedOutputs, recordedThread;
+
+    private void closeInventory()
+    {
+        if (batchJournal != null && ge != null && batchJournal == ge.history.journal()
+                && method != null && recordedAttempts > 0)
+            ge.history.batch(method, recordedAttempts, recordedOutputs, recordedThread,
+                    firstBefore, secondBefore, threadBefore, outputBefore);
+        batchJournal = null;
+        recordedAttempts = recordedOutputs = recordedThread = 0;
+    }
+
     private int lastOutputCount, lastInputCount, failures;
     private volatile long lastProjectedGpHour;
     private volatile ProcessingProfitMethod method;
@@ -75,6 +89,8 @@ final class KspF2pProcessingController
 
     void start(KspF2pProfitGe ge)
     {
+        batchJournal = null;
+        recordedAttempts = recordedOutputs = recordedThread = 0;
         this.ge = ge;
         screen = false;
         marketHistory.clear();
@@ -260,6 +276,7 @@ final class KspF2pProcessingController
     void choose(ProcessingProfitMethod next)
     {
         if (next == method) return;
+        closeInventory();
         confirmDepositedOutputs();
         if (method != null && unsoldProduced > 0 && ge != null)
             LOG.info("KSP processing method change | previous={} unbankedOutputs={}", method, unsoldProduced);
@@ -374,7 +391,10 @@ final class KspF2pProcessingController
             int quantity = Rs2Inventory.itemQuantity(id);
             Integer previous = lastConsumableCounts.put(id, quantity);
             if (previous != null && lastProgressAt > 0L && !Rs2Bank.isOpen() && previous > quantity)
+            {
+                recordedThread += previous - quantity;
                 inputCost += (long) (previous - quantity) * inputPrice(id);
+            }
         }
         if (lastProgressAt > 0L && !Rs2Bank.isOpen() && (produced > lastOutputCount || remaining < lastInputCount))
         {
@@ -384,6 +404,8 @@ final class KspF2pProcessingController
             grossOutputValue += gain * (long) unitPrice(recipe.outputId);
             int attempts = recipe.recipe.attemptsConsumed(lastInputCount, remaining);
             batchAttempts += attempts;
+            recordedAttempts += attempts;
+            recordedOutputs += gain;
             inputCost += attempts * ((long) recipe.firstAmount * inputPrice(recipe.firstId)
                     + (long) recipe.secondAmount * inputPrice(recipe.secondId) + recipe.recipe.feePerAttempt());
             lastProgressAt = now;
@@ -421,6 +443,7 @@ final class KspF2pProcessingController
         {
             // Bank travel and withdrawal are not processing stalls. Restart
             // the production watchdog only after the next actual click.
+            closeInventory();
             lastProgressAt = 0L;
             inventoryApproved = false;
             failures = 0;
@@ -602,6 +625,14 @@ final class KspF2pProcessingController
             }
             policy.commit(projection.getAsInt(), recipe.unitsHour, held);
             inventoryApproved = true;
+            batchJournal = ge == null ? null : ge.history.journal();
+            if (batchJournal != null)
+            {
+                firstBefore = available(recipe.firstId);
+                secondBefore = recipe.secondId == 0 ? 0 : available(recipe.secondId);
+                threadBefore = recipe.recipe.consumables().isEmpty() ? 0 : available(1734);
+                outputBefore = available(recipe.outputId);
+            }
             lastProjectedGpHour = Math.round(projection.getAsInt() * paceFactor(config, recipe));
         }
 
