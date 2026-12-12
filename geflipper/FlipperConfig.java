@@ -80,4 +80,19 @@ public interface FlipperConfig extends Config
     @ConfigItem(keyName = "showOverlay", name = "Show overlay",
         description = "Display runtime, session profit and GE activity", position = 6)
     default boolean showOverlay() { return true; }
+    @ConfigItem(keyName = "smartWaiting", name = "Smart GE Waiting",
+        description = "Offer a timed logout break when pending GE offers remain unchanged", position = 7)
+    default boolean smartWaiting() { return false; }
+
+    @ConfigItem(keyName = "waitOfferAgeMinutes", name = "Unchanged offer minutes",
+        description = "Minimum time without a change to pending offers", position = 8)
+    default int waitOfferAgeMinutes() { return 5; }
+
+    @ConfigItem(keyName = "waitMinMinutes", name = "Minimum wait (minutes)",
+        description = "Minimum offline waiting time", position = 9)
+    default int waitMinMinutes() { return 5; }
+
+    @ConfigItem(keyName = "waitMaxMinutes", name = "Maximum wait (minutes)",
+        description = "Maximum offline waiting time", position = 10)
+    default int waitMaxMinutes() { return 15; }
 }
