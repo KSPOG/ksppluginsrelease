@@ -47,6 +47,10 @@ public final class GeCollectionJournalTest
             reject(() -> resumed.append(UUID.randomUUID(), start, Side.BUY, 436, 1, Integer.MAX_VALUE, 30));
             reject(() -> resumed.append(UUID.randomUUID(), start, Side.BUY, 436, 1, 0, Long.MAX_VALUE));
             reject(() -> resumed.append(UUID.randomUUID(), start, Side.BUY, 436, 1, 0, 30, -2, 30));
+            reject(() -> resumed.append(UUID.randomUUID(), start, Side.BUY, 436, 1, 0, 30, 4, 31));
+            reject(() -> resumed.append(UUID.randomUUID(), start, Side.SALE_RECEIPT, 436, 4, 1, 100, 4, 100));
+            reject(() -> resumed.append(UUID.randomUUID(), start, Side.SALE_RECEIPT, 436, 4, 0, 101, 4, 100));
+            check(resumed.basis.inventoryCost() == 120 && resumed.receipts() == 600);
             check(Files.readString(file).equals(rows));
             check(rows.contains(",BUY,440,2,5,800,"));
             Files.writeString(file, rows + rows);

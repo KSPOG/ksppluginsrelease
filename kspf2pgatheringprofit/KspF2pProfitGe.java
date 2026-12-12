@@ -95,7 +95,7 @@ final class KspF2pProfitGe
     private volatile long received, queuedSaleValue;
 
     private int collectionRemaining;
-    private String returnedSaleName;
+    private String saleStockName;
     private final Map<ProcessingProfitMethod, Long> limitRetry = new HashMap<>();
 
     boolean waitingForLimit(ProcessingProfitMethod recipe)
@@ -153,7 +153,7 @@ final class KspF2pProfitGe
         collectionPendingAt = 0L;
         collectionPendingItemId = 0;
         collectionSlot = null;
-        returnedSaleName = null;
+        saleStockName = null;
         collectionWasBuy = false;
         collectionRefreshCoins = false;
         collectionCoinsBefore = collectionExpectedCoins = collectionBankCoinsBefore = 0L;
@@ -196,7 +196,7 @@ final class KspF2pProfitGe
         collectionPendingAt = 0L;
         collectionPendingItemId = 0;
         collectionSlot = null;
-        returnedSaleName = null;
+        saleStockName = null;
         collectionWasBuy = false;
         collectionRefreshCoins = false;
         collectionCoinsBefore = collectionExpectedCoins = collectionBankCoinsBefore = 0L;
@@ -297,14 +297,19 @@ final class KspF2pProfitGe
         if (!Rs2Bank.isOpen() && Rs2Bank.getBankLiveEpoch() <= 0) return 0;
         try
         {
-            return Rs2Bank.bankItems().stream()
-                    .filter(item -> item.getId() == id)
-                    .mapToInt(item -> item.getQuantity()).sum();
+            return transferCount(id);
         }
         catch (RuntimeException ex)
         {
             return 0;
         }
+    }
+
+    // A failed read must never confirm an expected empty stack.
+    int transferCount(int id)
+    {
+        return Rs2Bank.bankItems().stream().filter(item -> item.getId() == id)
+                .mapToInt(item -> item.getQuantity()).sum();
     }
 
     long availableCoins()
@@ -490,6 +495,8 @@ final class KspF2pProfitGe
             journal.revalue(market, System.currentTimeMillis());
         if (!config.geAutoTrade())
         {
+            recoveringBank = false;
+            guard.confirmedEmpty(false, System.currentTimeMillis());
             if (pending == null && withdrawal == null && collectionPendingAt == 0 && !recipeTrip) return false;
             status = "GE paused with outstanding trade";
             return true;
@@ -525,17 +532,24 @@ final class KspF2pProfitGe
                             "Resolve GE slot " + (interrupted + 1);
                     return true;
                 }
-                if (!ensureFundingSnapshot()) return true;
-                if (!isSlotEmpty(GrandExchangeSlots.values()[interrupted]))
+                // Keep watching the slot while walking to the bank. A gap or reuse
+                // invalidates the previous five-second observation.
+                GrandExchangeSlots slot = GrandExchangeSlots.values()[interrupted];
+                if (guard.confirmedEmpty(isSlotEmpty(slot), System.currentTimeMillis()))
                 {
-                    guard.confirmedEmpty(false, System.currentTimeMillis());
-                    recoveringBank = false;
-                    status = "GE slot changed during bank check";
-                    return true;
+                    if (!ensureFundingSnapshot()) return true;
+                    if (guard.confirmedEmpty(isSlotEmpty(slot), System.currentTimeMillis()))
+                    {
+                        guard.clear();
+                        recoveringBank = false;
+                        status = "GE stock refreshed; interrupted fill excluded";
+                        return true;
+                    }
                 }
-                guard.clear();
+                guard.confirmedEmpty(false, System.currentTimeMillis());
                 recoveringBank = false;
-                status = "GE stock refreshed; interrupted fill excluded";
+                fundingEpoch = -1;
+                status = "Recheck interrupted GE slot";
                 return true;
             }
             if (processingAction && !isBusy()) return false;
@@ -557,7 +571,8 @@ final class KspF2pProfitGe
         {
             int quantity = withdrawal.item == COINS ? Rs2Inventory.itemQuantity(COINS)
                     : Rs2Inventory.itemQuantity(preparing.name, true);
-            BankTransfer.Result result = withdrawal.observe(quantity, System.currentTimeMillis(), Rs2Bank.getBankLiveEpoch());
+            BankTransfer.Result result = withdrawal.observe(quantity, System.currentTimeMillis(),
+                    Rs2Bank.getBankLiveEpoch(), transferCount(withdrawal.bankItem));
             if (result != BankTransfer.Result.COMPLETE)
             {
                 hold = result == BankTransfer.Result.REVIEW;
@@ -584,7 +599,7 @@ final class KspF2pProfitGe
                 // A cleared offer slot is NOT proof bought inputs reached the
                 // bank. Open the nearest F2P bank to refresh its snapshot.
                 if (!ensureFundingSnapshot()) return true;
-                long present = (long) bankCount(collectionPendingItemId)
+                long present = (long) transferCount(collectionPendingItemId)
                         + Rs2Inventory.itemQuantity(collectionPendingItemId);
                 if (!GePurchaseAccounting.purchasedStock(collectionBankBefore, collectionQuantity, present))
                 {
@@ -597,19 +612,18 @@ final class KspF2pProfitGe
                     return true;
                 }
             }
-            if (returnedSaleName != null)
+            if (saleStockName != null)
             {
                 if (!ensureFundingSnapshot()) return true;
-                long present = (long) bankCount(collectionPendingItemId)
-                        + Rs2Inventory.itemQuantity(returnedSaleName, true);
+                long present = (long) transferCount(collectionPendingItemId)
+                        + Rs2Inventory.itemQuantity(saleStockName, true);
                 if (!GePurchaseAccounting.returnedStock(collectionBankBefore, collectionQuantity,
                         collectionRemaining, present))
                 {
                     hold = since >= 30000;
-                    status = hold ? "GE returned items need review" : "Waiting for unsold items";
+                    status = hold ? "GE sale stock needs review" : "Waiting for sale stock confirmation";
                     return true;
                 }
-                returnedSaleName = null;
             }
             if (collectionRefreshCoins)
             {
@@ -658,6 +672,7 @@ final class KspF2pProfitGe
                 fundingEpoch = -1;
                 guard.clear();
             }
+            saleStockName = null;
             collectionPendingAt = 0L;
             collectionPendingItemId = 0;
             collectionSlot = null;
@@ -1057,7 +1072,7 @@ final class KspF2pProfitGe
                     nextActionAt = now + INTERACT_DELAY_MS;
                     return true;
                 }
-                withdrawal = new BankTransfer(trade.itemId, carried, quantity, now, Rs2Bank.getBankLiveEpoch());
+                withdrawal = new BankTransfer(trade.itemId, carried, quantity, now, Rs2Bank.getBankLiveEpoch(), trade.itemId, inBank);
                 Rs2Bank.withdrawX(trade.itemId, quantity);
                 status = "Withdrawing noted " + trade.name + " for GE sale";
                 nextActionAt = now + INTERACT_DELAY_MS;
@@ -1103,7 +1118,7 @@ final class KspF2pProfitGe
                     hold = true;
                     return true;
                 }
-                withdrawal = new BankTransfer(COINS, heldCoins, request, now, Rs2Bank.getBankLiveEpoch());
+                withdrawal = new BankTransfer(COINS, heldCoins, request, now, Rs2Bank.getBankLiveEpoch(), COINS, transferCount(COINS));
                 Rs2Bank.withdrawX(COINS, request);
                 status = "Withdrawing GE purchase coins";
                 nextActionAt = now + INTERACT_DELAY_MS;
@@ -1144,8 +1159,15 @@ final class KspF2pProfitGe
                 .build();
         trade.slot = slot;
         trade.startedAt = now;
-        trade.bankBefore = bankCount(trade.itemId) + (trade.action == GrandExchangeAction.SELL
+        long before = (long) transferCount(trade.itemId) + (trade.action == GrandExchangeAction.SELL
                 ? Rs2Inventory.itemQuantity(trade.name, true) : Rs2Inventory.itemQuantity(trade.itemId));
+        if (before > Integer.MAX_VALUE || (trade.action == GrandExchangeAction.SELL && before < trade.quantity))
+        {
+            status = "GE stock changed before placement: review";
+            hold = true;
+            return true;
+        }
+        trade.bankBefore = (int) before;
         status = "GE placing " + trade.action + " " + trade.quantity + " x " + trade.name;
         guard.arm(slot.ordinal());
         // Even when processOffer reports failure, the offer may have been
@@ -1522,7 +1544,7 @@ final class KspF2pProfitGe
         collectionRefreshCoins = trade.action == GrandExchangeAction.SELL && filled > 0;
         collectionBankBefore = trade.bankBefore;
         collectionRemaining = trade.quantity - filled;
-        returnedSaleName = trade.action == GrandExchangeAction.SELL && collectionRemaining > 0
+        saleStockName = trade.action == GrandExchangeAction.SELL
                 ? trade.name : null;
         collectionQuantity = filled; // partial fills are not full orders
         collectionSlot = trade.slot;

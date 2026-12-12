@@ -196,6 +196,11 @@ final class GeCollectionJournal
                 || (side == Side.SALE_RECEIPT && GePurchaseAccounting.plausibleReceipt(consideration, coins)
                     && consideration - coins > Long.MAX_VALUE - receiptDifference))
             throw new IOException("Invalid collection or overflowing total");
+        // Older cash-only callers omit both stock and consideration. Preserve
+        // their format, but require complete evidence for new attributed fills.
+        if (before >= 0 && (side == Side.BUY ? consideration != coins
+                : before < (long) filled + remaining || !GePurchaseAccounting.plausibleReceipt(consideration, coins)))
+            throw new IOException("Trade disagrees with stock or consideration");
         write(id, id + "," + time + "," + side + "," + item + "," + filled + "," + remaining
                 + "," + coins + "," + before + "," + consideration);
         add(side, coins, remaining);

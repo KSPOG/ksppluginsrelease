@@ -41,6 +41,11 @@ public final class GeOfferGuardTest
             assert !first.confirmedEmpty(true, 12000);
             assert !first.confirmedEmpty(true, 14000);
             assert first.confirmedEmpty(true, 15200);
+            assert !first.confirmedEmpty(false, 15400); // occupied while opening the bank
+            assert !first.confirmedEmpty(true, 15500);
+            assert !first.confirmedEmpty(true, 18000);
+            assert first.confirmedEmpty(true, 20500);
+            assert !first.confirmedEmpty(true, 23100); // stalled bank refresh
             assert !first.confirmedEmpty(true, 1000); // clock rollback
             first.clear();
             first.close();

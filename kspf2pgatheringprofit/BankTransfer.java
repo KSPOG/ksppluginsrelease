@@ -5,30 +5,35 @@ final class BankTransfer
 {
     enum Result { WAIT, COMPLETE, REVIEW }
 
-    final int item;
+    final int item, bankItem;
+    private final long bankTarget;
     private final int before;
     private final long target;
     private final long started;
     private final int epoch;
 
-    BankTransfer(int item, int before, int withdrawal, long started, int epoch)
+    BankTransfer(int item, int before, int withdrawal, long started, int epoch, int bankItem, int bankBefore)
     {
-        if (item <= 0 || before < 0 || withdrawal < 0)
+        if (bankItem <= 0 || bankBefore < 0 || item <= 0 || before < 0 || withdrawal < 0)
             throw new IllegalArgumentException("Invalid bank transfer");
         this.item = item;
         this.before = before;
         // Zero denotes deposit-all for this item.
         target = withdrawal == 0 ? 0 : (long) before + withdrawal;
+        this.bankItem = bankItem;
+        bankTarget = bankBefore + (before - target);
         this.started = started;
         this.epoch = epoch;
     }
 
-    Result observe(int current, long now, int liveEpoch)
+    Result observe(int current, long now, int liveEpoch, int bankNow)
     {
         // Inventory and bank container updates can arrive on different ticks.
-        if (current == target && liveEpoch > epoch && liveEpoch > 0) return Result.COMPLETE;
-        if (current < Math.min(before, target) || current > Math.max(before, target)
-                || now < started || now - started >= 12000)
+        if (now < started || now - started >= 12000 || bankTarget < 0 || bankTarget > Integer.MAX_VALUE)
+            return Result.REVIEW;
+        if (current == target && liveEpoch > epoch && liveEpoch > 0 && bankNow == bankTarget)
+            return Result.COMPLETE;
+        if (current < Math.min(before, target) || current > Math.max(before, target))
             return Result.REVIEW;
         return Result.WAIT;
     }

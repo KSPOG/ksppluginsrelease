@@ -20,7 +20,12 @@ public final class RangeYieldTest
         model.observe(BAKE_REDBERRY_PIE, 30, 30, 28, 28, 0);
         assert model.estimate(BAKE_REDBERRY_PIE, 30, true) == 29.0 / 30;
         assert model.estimate(BAKE_REDBERRY_PIE, 45, true) == 1;
+        model.observe(COOK_SALMON, 36, 36, 20, 10, 10);
+        assert model.estimate(COOK_SALMON, 35, true) == 16.0 / 22;
+        assert model.estimate(COOK_SALMON, 36, true) == 0.5;
+        assert model.samples(BAKE_REDBERRY_PIE, 30) == 28;
         model.clear();
+        assert model.samples(COOK_SALMON, 35) == 0;
         assert model.samples(BAKE_REDBERRY_PIE, 30) == 0;
         System.out.println("Level-specific cooking samples, reconciliation and smoothing passed.");
     }

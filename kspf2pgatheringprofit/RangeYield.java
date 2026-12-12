@@ -1,42 +1,52 @@
 package net.runelite.client.plugins.microbot.kspf2pgatheringprofit;
 
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.Map;
+
 /** Session measurements for the two early recipes without a verified range chart. */
 final class RangeYield
 {
-    private ProcessingProfitMethod food;
-    private int level;
-    private long attempts, cooked;
+    private static final class Sample
+    {
+        long attempts, cooked;
+    }
+
+    private final Map<ProcessingProfitMethod, Map<Integer, Sample>> byFood =
+            new EnumMap<>(ProcessingProfitMethod.class);
 
     void clear()
     {
-        food = null;
-        attempts = cooked = 0;
+        byFood.clear();
     }
 
     void observe(ProcessingProfitMethod method, int startLevel, int endLevel, int used, int made, int burnt)
     {
         if (startLevel != endLevel || startLevel < method.level || !RangeChance.estimated(method, startLevel)
                 || used < 1 || used > 28 || made < 0 || made > used || burnt != used - made) return;
-        if (food != method || level != startLevel)
-        {
-            clear();
-            food = method;
-            level = startLevel;
-        }
-        attempts += used;
-        cooked += made;
+        Sample sample = byFood.computeIfAbsent(method, key -> new HashMap<>())
+                .computeIfAbsent(startLevel, key -> new Sample());
+        sample.attempts += used;
+        sample.cooked += made;
+    }
+
+    private Sample lookup(ProcessingProfitMethod method, int current)
+    {
+        Map<Integer, Sample> levels = byFood.get(method);
+        return levels == null ? null : levels.get(current);
     }
 
     long samples(ProcessingProfitMethod method, int current)
     {
-        return food == method && level == current ? attempts : 0;
+        Sample sample = lookup(method, current);
+        return sample == null ? 0 : sample.attempts;
     }
 
     double estimate(ProcessingProfitMethod method, int current, boolean early)
     {
-        double baseline = RangeChance.success(method, current, early);
-        if (!early || samples(method, current) < 20) return baseline;
+        Sample sample = lookup(method, current);
+        if (!early || sample == null || sample.attempts < 20) return RangeChance.success(method, current, early);
         // Laplace smoothing prevents a short perfect run from implying zero burns.
-        return (cooked + 1.0) / (attempts + 2.0);
+        return (sample.cooked + 1.0) / (sample.attempts + 2.0);
     }
 }

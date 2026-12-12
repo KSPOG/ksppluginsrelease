@@ -13,7 +13,7 @@ final class GePurchaseAccounting
 
     static boolean returnedStock(int before, int sold, int remaining, long present)
     {
-        return sold >= 0 && remaining > 0 && before >= (long) sold + remaining
+        return sold >= 0 && remaining >= 0 && (sold > 0 || remaining > 0) && before >= (long) sold + remaining
                 && present == (long) before - sold;
     }
 
