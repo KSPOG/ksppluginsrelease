@@ -1,7 +1,7 @@
-# KSP Standalone GE Flipper 2.1.4
+# KSP Standalone GE Flipper 2.2.0
 
 Start near a GE clerk with inventory coins and two empty inventory spaces. Scan mode is the default.
-Enable **Execute offers** for one managed order at a time. Avoid changing offers, coins or stock while
+Enable **Execute offers** to use available GE slots (three F2P or eight members). Avoid changing offers, coins or stock while
 it runs. Disable other trading plugins. Never run multiple instances on the same account.
 
 The scanner downloads OSRS Wiki mapping, latest prices, 5m and 1h data. It estimates
@@ -11,6 +11,20 @@ Exemptions can make this estimate pessimistic. The optional deviation limit comp
 100 basis points means 1% ROI. GP reserve is excluded before applying the budget and item cap.
 Bank funding is optional.
 
+## Concurrent offers
+
+The worker tracks each transaction by ID. One item can have one managed position.
+Manual offers occupy their slots and exclude their items from purchases. Multiple orders
+can fill together. The worker serializes GE actions and verifies each collection against
+inventory and GP before another collection or purchase. A sale may use a different free
+slot from the original buy. Changed fills, held stock and stale orders take priority over new buys.
+A REVIEW pauses new purchases while other transactions can still settle. Verify missing
+zero-fill refunds only after other positions have settled.
+
+Keep the existing account journal. Startup restores all unfinished transactions from the
+latest snapshot of each ID, including old single-slot journals. Avoid downgrading while
+multiple trades are active because earlier versions only resume the last journal entry.
+
 ## Capital and item performance
 
 The scanner subtracts observed purchases from the Wiki item limit. Each additional fill
@@ -19,7 +33,12 @@ Repeated snapshots and sales never consume the limit twice. Restarting replays t
 account journal. This is a conservative local estimate. Manual purchases, purchases by
 other plugins and limits shared across different item IDs are outside its scope.
 
-The plugin applies the reserve, budget and item cap before allocating capital.
+The existing budget key now caps total committed GP across all slots. Open buys reserve
+the full bid until collection. Held and selling positions reserve cost less collected
+proceeds, floored at zero. Spendable GP is the smaller of inventory after reserve and
+remaining budget. The item cap still applies independently. The planner funds minimum
+viable quantities first, weights extra GP by estimated hourly profit, ROI and liquidity,
+then rescans after each submission. Slots can remain free when eligible items or GP run out.
 It allocates 75% for new or mixed results, 50% after a loss or while cumulative net is
 negative, and 100% after at least three completed trades with positive net and a majority
 of wins, provided the last trade was not a loss. Two consecutive losses exclude that
@@ -68,7 +87,7 @@ All automatic actions are off by default. They also require Execute offers.
 Use a single account and start close to a banker and GE clerk. Timing settings are clamped to 1–1,440 minutes.
 
 * **Fund from bank** checks the balance once per start when no order needs recovery.
-  Target GP is the smaller positive investment cap plus the reserve. The plugin withdraws
+  Target GP is the budget plus reserve, limited by the per-item cap times free slots plus reserve when set. The plugin withdraws
   the shortfall up to the available bank GP. It never deposits your inventory or sells bank stock.
   Before withdrawal the journal stores both balances and the amount. On restart a pending
   transfer requires a live bank snapshot. If the automatic opening timeout expires, open
@@ -98,7 +117,7 @@ Use a single account and start close to a banker and GE clerk. Timing settings a
   pending order again before logging out. A changed fill restarts the timer. Stale handling
   takes priority. The offline maximum defaults to five minutes. At 5% participation, estimated
   fill time in seconds is 72,000 × remaining units / side volume per hour. The plugin caps
-  rest at that estimate and 15 seconds before the stale check. It stays online for waits
+  rest at the shortest estimate across all managed positions and 15 seconds before the stale check. It stays online for waits
   under a minute, missing or old quotes, low liquidity and crash signals. Market checks
   can shorten a rest while offline. A confirmed logout permits one
   return attempt through Microbot on the original profile and world. Profile changes, pause,
@@ -108,6 +127,7 @@ Use a single account and start close to a banker and GE clerk. Timing settings a
 ## Dashboard and recovery
 
 Enable **Open dashboard and history** using the existing showHistory key.
+The **Managed slots** tab lists open positions, fills, prices, repricing counts, review reasons and GP exposure.
 Performance compares session, rolling 24-hour, rolling seven-day and lifetime settlements.
 Opportunities shows up to 25 eligible entries in estimated GP/hour order with lower item ID
 breaking ties. Column sorting is local to the table and cannot change order selection.
@@ -210,15 +230,15 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 2.1.2 |
+| Area | Existing flipper | Standalone 2.2.0 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 27 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |
-| Offer lifecycle | Resolves highlighted widgets | Single verified slot, individual collection, recovery, cancellation and bounded replacements. Unrelated offers are excluded. |
+| Offer lifecycle | Resolves highlighted widgets | Multiple verified slots, individual collection, recovery, cancellation and bounded replacements. Unrelated offers are excluded. |
 | Travel and bank | Auto-walk, inventory preparation and withdrawals | Start near GE. No auto-walk, bulk deposit or liquidation of prior stock. Live bank balance and optional capped coin funding are supported. |
 | Profit and history | Session FIFO gross on observed activity including manual offers | Actual verified GP receipts on fully settled managed trades, account journal, period comparisons, item statistics and CSV. Manual offers are excluded. |
 | Overlay and diagnostics | Optional session overlay, action and prompt logs | Compact capital, trade and market sections. No standalone master overlay toggle. Transition logs and optional KSP Debug operational fields. |
-| Waiting and login | Watches pending offers, timed return and title reminder | Market-aware wait for the owned slot, countdown in overlay, same-profile and world return. No title rewrite or automatic login after restart. |
+| Waiting and login | Watches pending offers, timed return and title reminder | Market-aware wait across all owned slots, countdown in overlay, same-profile and world return. No title rewrite or automatic login after restart. |
 
 The scanner publishes immutable ranked snapshots. Swing updates run on the event thread and
 queued updates expire when the window closes. Client inventory and offers are read together
@@ -233,6 +253,12 @@ java -ea -cp "$out:$cp" net.runelite.client.plugins.microbot.kspstandaloneflippe
 ```
 
 ## Changelog and Discord release notes
+
+**KSP Standalone GE Flipper 2.2.0 • dev**
+- Use available F2P and members slots with independent recovery and serialized settlement.
+- Allocate a shared budget across distinct items and display positions in Managed slots.
+- Check every managed offer before smart logout and use the earliest return deadline.
+- Preserve all 27 settings and the existing journal format.
 
 **KSP Standalone GE Flipper 2.1.4 • dev**
 - Compare fresh replacement bids after confirmed refunds and limit retries per side.

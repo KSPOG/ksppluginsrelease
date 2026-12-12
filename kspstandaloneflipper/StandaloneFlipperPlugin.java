@@ -10,7 +10,7 @@ import net.runelite.client.ui.overlay.OverlayManager;
 
 @PluginDescriptor(
         name = "<html>[<font color=#b8f704>KSP</font>] Standalone GE Flipper",
-        description = "Independent Wiki market scanner and single-offer flipper",
+        description = "Independent Wiki market scanner and multi-slot flipper",
         tags = {"ge", "flipping", "ksp"},
         authors = {"KSP"},
         version = StandaloneFlipperPlugin.VERSION,
@@ -18,7 +18,7 @@ import net.runelite.client.ui.overlay.OverlayManager;
         enabledByDefault = false,
         isExternal = true)
 public final class StandaloneFlipperPlugin extends Plugin {
-    public static final String VERSION = "2.1.4";
+    public static final String VERSION = "2.2.0";
     @Inject private StandaloneFlipperScript script;
     @Inject private StandaloneFlipperOverlay overlay;
     @Inject private OverlayManager overlays;
