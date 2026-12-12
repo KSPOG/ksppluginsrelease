@@ -68,7 +68,8 @@ final class History {
 
     private JFrame frame;
     private DefaultTableModel model;
-    private JLabel summary, scanLabel;
+    private JLabel scanLabel;
+    private ProfitDashboard profits;
     private DefaultTableModel periods, opportunities;
     private final java.util.concurrent.atomic.AtomicLong generation =
             new java.util.concurrent.atomic.AtomicLong();
@@ -127,10 +128,12 @@ final class History {
                 });
     }
 
-    void dashboard(Collection<Trade> trades, long start, long now) {
+    void dashboard(Collection<Trade> trades, long start, long now, long seconds) {
         if (GraphicsEnvironment.isHeadless()) return;
+        ProfitDashboard.Snapshot snapshot = new ProfitDashboard.Snapshot(trades);
+        Stats session = new Stats(trades, start);
         Object[][] data = {
-            metrics("Session", new Stats(trades, start)),
+            metrics("Session", session),
             metrics("24 hours", new Stats(trades, now - 86400000L)),
             metrics("7 days", new Stats(trades, now - 604800000L)),
             metrics("Lifetime", new Stats(trades, 0))
@@ -139,15 +142,7 @@ final class History {
                 () -> {
                     if (frame == null) return;
                     refreshRows(periods, data);
-                    summary.setText(
-                            "Settled net GP     Session "
-                                    + data[0][6]
-                                    + "     24h "
-                                    + data[1][6]
-                                    + "     7d "
-                                    + data[2][6]
-                                    + "     Lifetime "
-                                    + data[3][6]);
+                    profits.render(snapshot, session, seconds);
                 });
     }
 
@@ -184,7 +179,10 @@ final class History {
 
             @Override
             public Class<?> getColumnClass(int c) {
-                return getRowCount() == 0 ? Object.class : getValueAt(0, c).getClass();
+                if (getColumnName(c).equals("Est. profit (GP)")) return Long.class;
+                return getRowCount() == 0 || getValueAt(0, c) == null
+                        ? Object.class
+                        : getValueAt(0, c).getClass();
             }
         };
     }
@@ -206,7 +204,8 @@ final class History {
             t.buyReprices,
             t.reprices,
             t.reason,
-            t.diagnostic()
+            t.diagnostic(),
+            ProfitDashboard.estimate(t)
         };
     }
 
@@ -314,7 +313,7 @@ final class History {
                     committed.setText(
                             positions.length
                                     + " open transactions     Committed GP "
-                                    + book.reserved
+                                    + ProfitDashboard.number(book.reserved, false)
                                     + "     Reviews "
                                     + book.open.stream()
                                             .filter(t -> t.phase == Trade.Phase.REVIEW)
@@ -336,6 +335,7 @@ final class History {
                     }
                 };
         JTable table = new JTable(model);
+        table.getColumnModel().getColumn(13).setHeaderValue("Net Profit (GP)");
         table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         TableRowSorter<DefaultTableModel> sorter = new TableRowSorter<>(model);
         sorter.setSortsOnUpdates(true);
@@ -351,6 +351,7 @@ final class History {
                                 Double.compare(
                                         ((Number) a).doubleValue(), ((Number) b).doubleValue()));
         }
+        ProfitDashboard.format(table, 13, 14, 21);
         JTextField filter = new JTextField(22);
         filter.addActionListener(
                 e ->
@@ -435,7 +436,7 @@ final class History {
                             "Wins",
                             "Losses",
                             "Sold",
-                            "Net GP",
+                            "Net Profit (GP)",
                             "ROI %",
                             "Budget %",
                             "Last exclusion end UTC"
@@ -461,6 +462,8 @@ final class History {
         ((TableRowSorter<?>) performance.getRowSorter()).setSortsOnUpdates(true);
         performance.getColumnModel().getColumn(1).setPreferredWidth(180);
         performance.getColumnModel().getColumn(9).setPreferredWidth(210);
+        ProfitDashboard.format(performance, 6, 7);
+        performance.getColumnModel().getColumn(6).setPreferredWidth(145);
         periods =
                 readOnly(
                         "Period",
@@ -469,11 +472,15 @@ final class History {
                         "Losses",
                         "Cost GP",
                         "Received GP",
-                        "Net GP",
+                        "Net Profit (GP)",
                         "Mean GP",
                         "Mean ROI %");
         JTable dashboard = new JTable(periods);
+        ProfitDashboard.format(dashboard, 6, 7, 8);
         dashboard.setRowHeight(32);
+        for (int i = 0; i < 9; i++)
+            dashboard.getColumnModel().getColumn(i).setPreferredWidth(i >= 4 ? 145 : 83);
+        dashboard.setPreferredScrollableViewportSize(new java.awt.Dimension(960, 128));
         opportunities =
                 readOnly(
                         "Item",
@@ -489,6 +496,7 @@ final class History {
         JTable candidates = new JTable(opportunities);
         candidates.setAutoCreateRowSorter(true);
         candidates.getColumnModel().getColumn(0).setPreferredWidth(215);
+        ProfitDashboard.format(candidates, 5, 6);
         JPanel market = new JPanel(new BorderLayout());
         scanLabel = new JLabel("Waiting for eligible market scan");
         market.add(scanLabel, BorderLayout.NORTH);
@@ -508,7 +516,8 @@ final class History {
                         "Rebids",
                         "Resales",
                         "Review",
-                        "Recovery / accounting");
+                        "Recovery / accounting",
+                        "Est. profit (GP)");
         JTable slots = new JTable(managed);
         slots.setAutoCreateRowSorter(true);
         slots.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
@@ -516,6 +525,9 @@ final class History {
             slots.getColumnModel()
                     .getColumn(i)
                     .setPreferredWidth(i >= 11 ? 350 : i == 1 ? 190 : i == 2 || i == 8 ? 140 : 85);
+        slots.getColumnModel().getColumn(13).setPreferredWidth(140);
+        slots.moveColumn(13, 3);
+        ProfitDashboard.format(slots, 3);
         JPanel live = new JPanel(new BorderLayout());
         committed = new JLabel();
         live.add(committed, BorderLayout.NORTH);
@@ -528,15 +540,25 @@ final class History {
         settings.getColumnModel().getColumn(0).setPreferredWidth(180);
         settings.getColumnModel().getColumn(1).setPreferredWidth(280);
         settings.getColumnModel().getColumn(2).setPreferredWidth(850);
+        TableRowSorter<DefaultTableModel> decisionSorter = new TableRowSorter<>(effective);
+        decisionSorter.setComparator(
+                1, (java.util.Comparator<String>) ProfitDashboard::compareDecision);
+        decisionSorter.setSortsOnUpdates(true);
+        settings.setRowSorter(decisionSorter);
         tabs.addTab("Decisions", new JScrollPane(settings));
-        tabs.addTab("Performance", new JScrollPane(dashboard));
+        profits = new ProfitDashboard();
+        JPanel results = new JPanel(new BorderLayout());
+        results.add(new JScrollPane(dashboard), BorderLayout.NORTH);
+        results.add(profits.charts);
+        tabs.insertTab("Performance", null, results, null, 0);
+        tabs.setSelectedIndex(0);
         tabs.addTab("Opportunities", market);
         tabs.addTab("Transactions", transactions);
         tabs.addTab("Item performance", new JScrollPane(performance));
         frame.add(tabs);
-        summary = new JLabel();
-        frame.add(summary, BorderLayout.SOUTH);
-        frame.setSize(1050, 420);
+        frame.add(profits.header, BorderLayout.NORTH);
+        frame.setSize(1120, 600);
+        frame.setMinimumSize(new java.awt.Dimension(900, 480));
         frame.setVisible(true);
     }
 
@@ -549,7 +571,8 @@ final class History {
                     frame = null;
                     model = items = opportunities = periods = managed = effective = null;
                     committed = null;
-                    summary = scanLabel = null;
+                    profits = null;
+                    scanLabel = null;
                 });
     }
 }

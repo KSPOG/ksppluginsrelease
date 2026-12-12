@@ -1,0 +1,321 @@
+package net.runelite.client.plugins.microbot.kspstandaloneflipper;
+
+import java.awt.*;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+
+import javax.swing.*;
+import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.table.TableRowSorter;
+
+/** Builds immutable display data on the journal worker. Swing only receives copied values. */
+final class ProfitDashboard {
+    static Long estimate(Trade t) {
+        if (t.finished()
+                || t.phase == Trade.Phase.REVIEW
+                || t.phase == Trade.Phase.BUY_INTENT
+                || t.sell <= 0) return null;
+        // Pending sale receipts are still estimates. Earlier collections are already in proceeds.
+        int pending =
+                t.phase == Trade.Phase.SELLING || t.phase == Trade.Phase.COLLECT_SELL
+                        ? t.sold - t.soldBefore
+                        : 0;
+        int unfilled = t.phase == Trade.Phase.BUYING ? t.requested - t.purchased : 0;
+        int units = t.outstanding() + pending + unfilled;
+        if (units <= 0) return null;
+        return t.proceeds
+                + (t.sell - StandaloneFlipperStrategy.tax(t.sell)) * units
+                - t.cost
+                - (long) unfilled * t.buy;
+    }
+
+    static final class Snapshot {
+        final long[] profit, capital;
+        final long estimated;
+        final int offers;
+
+        Snapshot(Collection<Trade> trades) {
+            List<Trade> settled = new ArrayList<>(), tracked = new ArrayList<>();
+            long baseline = 0, sum = 0;
+            int count = 0;
+            for (Trade t : trades) {
+                if (t.phase == Trade.Phase.COMPLETE) {
+                    settled.add(t);
+                    // Match Ranking's first recorded opening capital in journal order.
+                    if (baseline == 0 && t.openingCapital > 0) baseline = t.openingCapital;
+                    if (baseline > 0) tracked.add(t);
+                } else {
+                    Long gp = estimate(t);
+                    if (gp != null) {
+                        sum += gp;
+                        count++;
+                    }
+                }
+            }
+            estimated = sum;
+            offers = count;
+            profit = series(settled, 0);
+            capital = series(tracked, baseline);
+        }
+
+        private static long[] series(List<Trade> trades, long start) {
+            trades.sort(Comparator.comparingLong(t -> t.updated));
+            long[] points = new long[trades.size() + 1];
+            points[0] = start;
+            for (int i = 0; i < trades.size(); i++) points[i + 1] = points[i] + trades.get(i).net();
+            return points;
+        }
+    }
+
+    static String number(Number n, boolean signed) {
+        String prefix = signed && n.doubleValue() > 0 ? "+" : "";
+        return prefix + String.format(Locale.US, n instanceof Double ? "%,.2f" : "%,d", n);
+    }
+
+    private static Color ink(double value, Color background, Color normal) {
+        boolean dark = background.getGreen() < 140;
+        if (value > 0) return dark ? new Color(0x55D99D) : new Color(0x08754C);
+        if (value < 0) return dark ? new Color(0xFF8282) : new Color(0xB22232);
+        return normal;
+    }
+
+    // Decision values combine quantities with units and explanatory text.
+    static int compareDecision(String a, String b) {
+        int i = 0, j = 0;
+        while (i < a.length() && Character.isDigit(a.charAt(i))) i++;
+        while (j < b.length() && Character.isDigit(b.charAt(j))) j++;
+        if (i == 0 || j == 0) {
+            if (i != j) return i == 0 ? 1 : -1;
+        } else {
+            int order =
+                    new java.math.BigInteger(a.substring(0, i))
+                            .compareTo(new java.math.BigInteger(b.substring(0, j)));
+            if (order != 0) return order;
+        }
+        return a.compareToIgnoreCase(b);
+    }
+
+    static void format(JTable table, int... signed) {
+        table.setRowHeight(27);
+        table.setShowVerticalLines(false);
+        table.getTableHeader().setReorderingAllowed(true);
+        if (table.getRowSorter() == null) table.setAutoCreateRowSorter(true);
+        ((TableRowSorter<?>) table.getRowSorter()).setSortsOnUpdates(true);
+        for (int i = 0; i < table.getColumnCount(); i++) {
+            int index = i;
+            boolean highlight = java.util.Arrays.stream(signed).anyMatch(v -> v == index);
+            boolean id = "ID".equals(table.getColumnName(i));
+            table.getColumnModel()
+                    .getColumn(i)
+                    .setCellRenderer(
+                            new DefaultTableCellRenderer() {
+                                private static final long serialVersionUID = 1L;
+
+                                @Override
+                                public Component getTableCellRendererComponent(
+                                        JTable t,
+                                        Object value,
+                                        boolean selected,
+                                        boolean focus,
+                                        int row,
+                                        int col) {
+                                    super.getTableCellRendererComponent(
+                                            t, value, selected, focus, row, col);
+                                    setHorizontalAlignment(value instanceof Number ? RIGHT : LEFT);
+                                    setForeground(
+                                            selected
+                                                    ? t.getSelectionForeground()
+                                                    : t.getForeground());
+                                    if (value instanceof Number && !id) {
+                                        Number n = (Number) value;
+                                        setText(number(n, highlight));
+                                        if (highlight && !selected)
+                                            setForeground(
+                                                    ink(
+                                                            n.doubleValue(),
+                                                            getBackground(),
+                                                            getForeground()));
+                                    }
+                                    setToolTipText(getText());
+                                    return this;
+                                }
+                            });
+        }
+    }
+
+    private final JLabel[] values = new JLabel[5];
+    private final Chart profit = new Chart("Cumulative realized profit", "No settled flips yet");
+    private final Chart capital =
+            new Chart("Trading capital growth", "Awaiting a recorded opening balance");
+    final JPanel header = new JPanel(new GridLayout(1, 5, 8, 0));
+    final JPanel charts = new JPanel(new GridLayout(1, 2, 12, 0));
+
+    ProfitDashboard() {
+        String[] labels = {
+            "Session profit",
+            "Realized GP/hour",
+            "Lifetime profit",
+            "Session win rate",
+            "Est. open profit"
+        };
+        header.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
+        for (int i = 0; i < labels.length; i++) {
+            JPanel tile = new JPanel(new BorderLayout(0, 5));
+            tile.setBorder(
+                    BorderFactory.createCompoundBorder(
+                            BorderFactory.createLineBorder(
+                                    UIManager.getColor("Separator.foreground")),
+                            BorderFactory.createEmptyBorder(8, 10, 8, 10)));
+            tile.add(new JLabel(labels[i]), BorderLayout.NORTH);
+            JLabel value = new JLabel("—");
+            values[i] = value;
+            value.setFont(value.getFont().deriveFont(Font.BOLD, 19f));
+            tile.add(value);
+            header.add(tile);
+        }
+        charts.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        charts.add(profit);
+        charts.add(capital);
+        capital.setToolTipText(
+                "First recorded opening capital plus realized results. Excludes later deposits and"
+                    + " withdrawals.");
+    }
+
+    private void amount(int i, Long gp, String unit) {
+        JLabel label = values[i];
+        label.setText(gp == null ? "—" : number(gp, true) + unit);
+        label.setForeground(
+                ink(
+                        gp == null ? 0 : gp,
+                        label.getBackground(),
+                        UIManager.getColor("Label.foreground")));
+        label.setToolTipText(label.getText());
+    }
+
+    void render(Snapshot data, History.Stats session, long seconds) {
+        amount(0, session.net, " GP");
+        amount(1, seconds > 0 ? session.perHour(seconds) : null, "");
+        amount(2, data.profit[data.profit.length - 1], " GP");
+        values[3].setText(
+                session.count == 0
+                        ? "—"
+                        : String.format(
+                                Locale.US,
+                                "%.1f%%  (%d/%d)",
+                                100.0 * session.wins / session.count,
+                                session.wins,
+                                session.count));
+        amount(4, data.offers == 0 ? null : data.estimated, " GP");
+        values[4].setToolTipText(
+                data.offers
+                        + " positions at offer limits after estimated tax. Reviews and unconfirmed"
+                        + " buys excluded.");
+        profit.update(data.profit);
+        capital.update(data.capital);
+    }
+
+    private static final class Chart extends JPanel {
+        private static final long serialVersionUID = 1L;
+        private final String title, empty;
+        private long[] points = {0};
+        private long min, max;
+
+        Chart(String title, String empty) {
+            this.title = title;
+            this.empty = empty;
+            setPreferredSize(new Dimension(440, 230));
+        }
+
+        void update(long[] data) {
+            points = data;
+            min = max = data[0];
+            for (long x : data) {
+                min = Math.min(min, x);
+                max = Math.max(max, x);
+            }
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            Graphics2D p = (Graphics2D) g.create();
+            try {
+                p.setRenderingHint(
+                        RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                p.setColor(getForeground());
+                p.setFont(getFont().deriveFont(Font.BOLD, 15f));
+                p.drawString(title, 12, 22);
+                p.setFont(getFont());
+                if (points.length < 2) {
+                    p.drawString(empty, 12, 53);
+                    return;
+                }
+                int n = points.length - 1;
+                long change = points[n] - points[0];
+                Color accent = ink(change, getBackground(), getForeground());
+                p.setColor(accent);
+                p.drawString(
+                        number(points[n], points[0] == 0)
+                                + " GP"
+                                + (points[0] > 0
+                                        ? String.format(
+                                                Locale.US,
+                                                "   (%+.2f%%)",
+                                                100.0 * change / points[0])
+                                        : ""),
+                        12,
+                        44);
+                int left =
+                        12
+                                + Math.max(
+                                        p.getFontMetrics().stringWidth(number(max, false)),
+                                        p.getFontMetrics().stringWidth(number(min, false)));
+                int width = getWidth() - left - 16, height = getHeight() - 93;
+                if (width < 20 || height < 20) return;
+                p.setColor(getForeground());
+                p.drawString(number(max, false), 6, 67);
+                if (min != max) p.drawString(number(min, false), 6, 67 + height);
+                p.drawString("Start", left, getHeight() - 9);
+                String end = number(n, false) + (n == 1 ? " settlement" : " settlements");
+                p.drawString(
+                        end, left + width - p.getFontMetrics().stringWidth(end), getHeight() - 9);
+                int y0 = y(points[0], height);
+                p.setColor(new Color(getForeground().getRGB() & 0xffffff | 0x44000000, true));
+                p.drawLine(left, y0, left + width, y0);
+                p.setColor(accent);
+                p.setStroke(new BasicStroke(2f));
+                int x = left, y = y0;
+                for (int i = 1; i <= n; i++) {
+                    int next = left + (int) ((long) i * width / n), v = y(points[i], height);
+                    p.setColor(
+                            ink(
+                                    Long.compare(points[i], points[i - 1]),
+                                    getBackground(),
+                                    getForeground()));
+                    p.drawLine(x, y, next, v);
+                    x = next;
+                    y = v;
+                }
+                p.setColor(accent);
+                p.fillOval(x - 4, y - 4, 8, 8);
+            } finally {
+                p.dispose();
+            }
+        }
+
+        private int y(long point, int height) {
+            return 62
+                    + (max == min
+                            ? height / 2
+                            : (int)
+                                    Math.round(
+                                            height
+                                                    * ((double) max - point)
+                                                    / ((double) max - min)));
+        }
+    }
+}
