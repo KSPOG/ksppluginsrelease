@@ -60,11 +60,18 @@ final class SlotBook {
 
     boolean canOpen(StandaloneFlipperScript.View v, int slot, int item) {
         return vacant(v, slot)
-                && open.size() < v.capacity
+                && entrySlots(
+                                v.capacity
+                                        - (int)
+                                                v.offers.keySet().stream()
+                                                        .filter(slotId -> slotId < v.capacity)
+                                                        .count(),
+                                v.capacity)
+                        > 0
                 && !items.contains(item)
                 && !v.inventory.containsKey(item)
                 && !v.occupied.contains(item)
-                && (open.isEmpty() || stable(v));
+                && safeForEntry(v);
     }
 
     int owned(StandaloneFlipperScript.View v) {
@@ -76,18 +83,35 @@ final class SlotBook {
         return count;
     }
 
-    boolean stable(StandaloneFlipperScript.View v) {
-        if (v == null || open.isEmpty()) return false;
-        for (Trade t : open)
-            if (t.abortAt > 0
-                    || t.slot >= v.capacity
+    // Keep room for each verified inventory position to return to the GE.
+    int entrySlots(int free, int capacity) {
+        long held = open.stream().filter(t -> t.phase == Trade.Phase.HELD).count();
+        return Math.max(0, Math.min(capacity - open.size(), free - (int) held));
+    }
+
+    boolean safeForEntry(StandaloneFlipperScript.View v) {
+        for (Trade t : open) {
+            if (t.phase == Trade.Phase.HELD) {
+                if (t.outstanding() <= 0
+                        || v.inventory.getOrDefault(t.item, 0) != t.outstanding()
+                        || v.occupied.contains(t.item)) return false;
+            } else if (t.slot >= v.capacity
+                    || t.abortAt > 0
                     || v.inventory.containsKey(t.item)
                     || !SessionPolicy.same(t, v.offers.get(t.slot))) return false;
+        }
         for (Trade.Offer o : v.offers.values())
             if (items.contains(o.item)
                     && open.stream().noneMatch(t -> t.item == o.item && t.slot == o.slot))
                 return false;
         return true;
+    }
+
+    boolean stable(StandaloneFlipperScript.View v) {
+        return v != null
+                && !open.isEmpty()
+                && open.stream().noneMatch(t -> t.phase == Trade.Phase.HELD)
+                && safeForEntry(v);
     }
 
     long shortestWait(ToLongFunction<Trade> delay) {
@@ -96,37 +120,77 @@ final class SlotBook {
         return open.isEmpty() ? 0 : minimum;
     }
 
-    // A pending receipt owns the inventory balance until reconciled. Never interleave collections.
+    // Receipts and unconfirmed submissions have exclusive use of the inventory balance.
     Trade next(
             StandaloneFlipperScript.View v,
             long now,
             int staleMinutes,
             boolean cancel,
             int cursor) {
+        return next(v, now, staleMinutes, cancel, cursor, Map.of());
+    }
+
+    Trade next(
+            StandaloneFlipperScript.View v,
+            long now,
+            int staleMinutes,
+            boolean cancel,
+            int cursor,
+            Map<String, Long> retryAfter) {
         Trade best = null;
         int priority = Integer.MAX_VALUE;
         for (int i = 0; i < open.size(); i++) {
             Trade t = open.get(Math.floorMod(cursor + i, open.size()));
             if (t.collecting()) return t;
             if (t.slot >= v.capacity && t.phase != Trade.Phase.HELD) continue;
-            int p;
-            if (t.phase == Trade.Phase.REVIEW) p = 6;
-            else if (t.phase == Trade.Phase.BUY_INTENT || t.phase == Trade.Phase.SELL_INTENT) p = 0;
-            else if (t.phase == Trade.Phase.HELD) p = v.spaces < 2 ? 1 : 2;
-            else if (!v.offers.containsKey(t.slot)) p = 1;
-            else if (!SessionPolicy.same(t, v.offers.get(t.slot))
-                    || v.inventory.containsKey(t.item)
-                    || v.offers.values().stream()
-                            .anyMatch(o -> o.item == t.item && o.slot != t.slot)) p = 2;
-            else if (t.abortAt > 0) p = 2;
-            else if (cancel && now - t.updated >= SessionPolicy.minutes(staleMinutes)) p = 2;
-            else continue;
+            int p =
+                    priority(
+                            t,
+                            v,
+                            now,
+                            staleMinutes,
+                            cancel,
+                            retryAfter.getOrDefault(t.id, 0L) > now);
             if (p < priority) {
                 best = t;
                 priority = p;
             }
         }
         return best;
+    }
+
+    private static int priority(
+            Trade t,
+            StandaloneFlipperScript.View v,
+            long now,
+            int staleMinutes,
+            boolean cancel,
+            boolean deferred) {
+        if (t.phase == Trade.Phase.BUY_INTENT || t.phase == Trade.Phase.SELL_INTENT) return 0;
+        if (t.phase == Trade.Phase.REVIEW) return 7;
+        if (t.phase == Trade.Phase.HELD) {
+            if (v.inventory.getOrDefault(t.item, 0) != t.outstanding()
+                    || v.occupied.contains(t.item)) return v.spaces < 2 ? 1 : 3;
+            return deferred ? Integer.MAX_VALUE : v.spaces < 2 ? 1 : 4;
+        }
+        Trade.Offer offer = v.offers.get(t.slot);
+        if (offer == null) return now - t.updated < 10000 ? 6 : 3;
+        boolean terminal =
+                "BOUGHT".equals(offer.state)
+                        || "SOLD".equals(offer.state)
+                        || "CANCELLED_BUY".equals(offer.state)
+                        || "CANCELLED_SELL".equals(offer.state);
+        if (terminal) {
+            if (!t.terminal.isEmpty() && deferred) return Integer.MAX_VALUE;
+            return v.spaces >= 2 ? 1 : 5;
+        }
+        if (!SessionPolicy.same(t, offer)
+                || v.inventory.containsKey(t.item)
+                || v.offers.values().stream().anyMatch(o -> o.item == t.item && o.slot != t.slot))
+            return 3;
+        if (t.abortAt > 0) return now - t.abortAt >= 15000 ? 2 : 6;
+        if (cancel && now - t.updated >= SessionPolicy.minutes(staleMinutes) && !deferred) return 4;
+        return Integer.MAX_VALUE;
     }
 
     // Fund the minimum viable quantity first. Only the highest ranked order is dispatched.
@@ -148,12 +212,37 @@ final class SlotBook {
             if (minimum.size() == slots) break;
         }
         if (minimum.size() < 2) return pool;
+        // Redistribute unused shares when a quantity, liquidity or item cap binds.
+        // Each pass either exhausts a candidate or leaves only rounding remainders.
+        while (remaining > 0 && total > 0) {
+            long start = remaining;
+            double weights = total;
+            boolean capped = false;
+            for (Map.Entry<MarketScan.Entry, Integer> plan : minimum.entrySet()) {
+                MarketScan.Entry e = plan.getKey();
+                int room = e.quantity - plan.getValue();
+                if (room <= 0) continue;
+                long share = Math.min(remaining, (long) (start * weight(e) / weights));
+                int extra = (int) Math.min(room, share / e.prices.buy);
+                plan.setValue(plan.getValue() + extra);
+                remaining -= (long) extra * e.prices.buy;
+                if (extra == room) capped = true;
+            }
+            total = 0;
+            for (Map.Entry<MarketScan.Entry, Integer> plan : minimum.entrySet()) {
+                MarketScan.Entry e = plan.getKey();
+                if (plan.getValue() < e.quantity && remaining >= e.prices.buy) total += weight(e);
+            }
+            if (!capped && start == remaining) break;
+        }
         MarketScan.Top top = new MarketScan.Top();
         for (Map.Entry<MarketScan.Entry, Integer> plan : minimum.entrySet()) {
             MarketScan.Entry e = plan.getKey();
             long margin = e.profit / e.quantity;
-            long share = (long) (remaining * weight(e) / total);
-            int qty = (int) Math.min(e.quantity, plan.getValue() + share / e.prices.buy);
+            int qty = plan.getValue();
+            int extra = (int) Math.min(e.quantity - qty, remaining / e.prices.buy);
+            qty += extra;
+            remaining -= (long) extra * e.prices.buy;
             top.add(
                     new MarketScan.Entry(
                             e.quote,

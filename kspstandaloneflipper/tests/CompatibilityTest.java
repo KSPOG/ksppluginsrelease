@@ -24,6 +24,7 @@ public final class CompatibilityTest {
                     StandaloneFlipperConfig.class,
                     Trade.class,
                     SlotBook.class,
+                    RebidLedger.class,
                     History.class,
                     Ranking.class,
                     BuyLimits.class,

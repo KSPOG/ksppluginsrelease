@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 2.2.0
+# KSP Standalone GE Flipper 2.2.1
 
 Start near a GE clerk with inventory coins and two empty inventory spaces. Scan mode is the default.
 Enable **Execute offers** to use available GE slots (three F2P or eight members). Avoid changing offers, coins or stock while
@@ -17,7 +17,12 @@ The worker tracks each transaction by ID. One item can have one managed position
 Manual offers occupy their slots and exclude their items from purchases. Multiple orders
 can fill together. The worker serializes GE actions and verifies each collection against
 inventory and GP before another collection or purchase. A sale may use a different free
-slot from the original buy. Changed fills, held stock and stale orders take priority over new buys.
+slot from the original buy. Ready collections take priority after pending receipts and
+submission checks. Equal-priority work rotates by transaction. A blocked resale reserves
+one free slot for the stock. After a four-second deferral it retries the checks. Other
+slots may buy while the held quantity matches exactly and spare slots remain.
+A failed pre-dispatch sale check restores the held position and its retry count.
+Once dispatch is uncertain the plugin requires review.
 A REVIEW pauses new purchases while other transactions can still settle. Verify missing
 zero-fill refunds only after other positions have settled.
 
@@ -38,7 +43,7 @@ the full bid until collection. Held and selling positions reserve cost less coll
 proceeds, floored at zero. Spendable GP is the smaller of inventory after reserve and
 remaining budget. The item cap still applies independently. The planner funds minimum
 viable quantities first, weights extra GP by estimated hourly profit, ROI and liquidity,
-then rescans after each submission. Slots can remain free when eligible items or GP run out.
+redistributes unused shares from capped items, then rescans after each submission. Slots can remain free when eligible items or GP run out.
 It allocates 75% for new or mixed results, 50% after a loss or while cumulative net is
 negative, and 100% after at least three completed trades with positive net and a majority
 of wins, provided the last trade was not a loss. Two consecutive losses exclude that
@@ -106,7 +111,9 @@ Use a single account and start close to a banker and GE clerk. Timing settings a
   can consider a higher strategy bid with a newer low observation on a flat or rising market.
   It cannot increase quantity and must win the normal ranking with all risk filters applied.
   Each buy has a new journal ID linked to the previous attempt. Restart, pause, logout,
-  world change or a changed GP balance drops the retry opportunity. Partial buys go to sale.
+  world change or an unexplained GP change drops the retry opportunity. Confirmed
+  sibling debits and settlements are tracked in memory without editing historical GP.
+  After restart the original full balance check still applies. Partial buys go to sale.
   Only automatically aborted sales with verified GP and returned stock qualify for resale.
   Each uses the lower of the fresh high and the prior price minus
   one GP, raised if needed to respect **Maximum loss per trade (GP)**. The default is zero.
@@ -230,7 +237,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 2.2.0 |
+| Area | Existing flipper | Standalone 2.2.1 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 27 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |
@@ -253,6 +260,11 @@ java -ea -cp "$out:$cp" net.runelite.client.plugins.microbot.kspstandaloneflippe
 ```
 
 ## Changelog and Discord release notes
+
+**KSP Standalone GE Flipper 2.2.1 • dev**
+- Prioritize collections, rotate same-priority work and defer blocked sales and stale actions.
+- Reserve space for held stock and redistribute GP left over from capped allocations.
+- Isolate verified refunds from other slots and restore unsent sales before dispatch.
 
 **KSP Standalone GE Flipper 2.2.0 • dev**
 - Use available F2P and members slots with independent recovery and serialized settlement.
