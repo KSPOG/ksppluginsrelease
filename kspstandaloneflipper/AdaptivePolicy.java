@@ -30,7 +30,8 @@ final class AdaptivePolicy {
         long committed = positions.reserved;
         // Pending bids may still be in the player's inventory. Never add those coins twice.
         for (Trade t : positions.open)
-            if (t.phase == Trade.Phase.BUY_INTENT) committed -= SlotBook.exposure(t);
+            if (t.phase == Trade.Phase.BUY_INTENT || positions.isolated.containsKey(t.id))
+                committed -= SlotBook.exposure(t);
         total =
                 (int)
                         Math.min(

@@ -112,6 +112,7 @@ final class StandaloneFlipperJournal {
         Trade prior = null;
         long submission = 0, verifiedDebit = 0;
         int records = 0;
+        boolean terminalDebit = false, buySide = false;
         String terminal = "";
         for (Properties row : rows(data)) {
             if (!selected.id.equals(row.getProperty("transactionId")) || !row.containsKey("trade"))
@@ -126,10 +127,20 @@ final class StandaloneFlipperJournal {
                 submission = t.submissionCoins;
             }
             long bid = (long) t.requested * t.buy;
+            if (t.phase != Trade.Phase.REVIEW)
+                buySide = t.phase == Trade.Phase.BUYING || t.phase == Trade.Phase.COLLECT_BUY;
             if (t.phase == Trade.Phase.BUYING && t.dispatched && submission >= bid
                     && Long.toString(submission - bid).equals(row.getProperty("gpBalance"))
                     && java.util.Arrays.asList(row.getProperty("gpDebits", "").split(","))
-                            .contains(t.id)) verifiedDebit = bid;
+                            .contains(t.id)) {
+                verifiedDebit = bid;
+                if ("BOUGHT".equals(t.terminal) && t.purchased == selected.purchased
+                        && t.cost == selected.cost && t.slot == selected.slot
+                        && Integer.toString(view.world).equals(row.getProperty("gpWorld")))
+                    terminalDebit = true;
+            }
+            if (t.collecting() || t.phase == Trade.Phase.HELD || t.phase == Trade.Phase.SELL_INTENT
+                    || t.phase == Trade.Phase.SELLING) terminalDebit = false;
             if (!t.terminal.isEmpty()) terminal = t.terminal;
             records++;
             prior = t;
@@ -137,7 +148,8 @@ final class StandaloneFlipperJournal {
         if (prior == null || !prior.snapshot().equals(selected.snapshot())
                 || prior.phase != Trade.Phase.REVIEW || prior.purchased <= 0) return null;
         Long base = receipts.baseline(prior.id);
-        return new ReviewEvidence(prior, view, now, records, submission, verifiedDebit, base, terminal);
+        return new ReviewEvidence(prior, view, now, records, submission, verifiedDebit,
+                terminalDebit, buySide, base, terminal);
     }
 
     private static Properties[] rows(Properties p) throws IOException {
@@ -164,6 +176,7 @@ final class StandaloneFlipperJournal {
         Map<String, Integer> latest = new HashMap<>();
         Map<String, Trade> prior = new HashMap<>();
         BitSet keep = new BitSet();
+        BitSet evidence = new BitSet();
         for (int i = 0; i < data.length; i++) {
             if (!data[i].containsKey("trade")) {
                 keep.set(i);
@@ -174,9 +187,12 @@ final class StandaloneFlipperJournal {
             Trade old = prior.put(t.id, t);
             if (old != null && (old.item != t.item || old.purchased > t.purchased))
                 throw new IOException("Inconsistent purchase history");
+            if (AutomaticReview.eligible(t) && old != null && old.phase != Trade.Phase.REVIEW)
+                evidence.set(latest.get(t.id));
             latest.put(t.id, i);
             if (t.purchased > (old == null ? 0 : old.purchased)) keep.set(i);
         }
+        keep.or(evidence);
         for (int index : latest.values()) keep.set(index);
         Properties result = new Properties();
         result.setProperty("schema", "3");
@@ -185,7 +201,7 @@ final class StandaloneFlipperJournal {
             Properties row = data[i];
             if (row.containsKey("trade")) {
                 String id = row.getProperty("transactionId");
-                if (!"REVIEW".equals(row.getProperty("state"))
+                if (!evidence.get(i) && !"REVIEW".equals(row.getProperty("state"))
                         && latest.get(id) != i
                         && prior.get(id).updated <= now - BuyLimits.WINDOW) continue;
             }
