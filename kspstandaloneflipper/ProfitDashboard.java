@@ -274,10 +274,34 @@ final class ProfitDashboard {
         capital.update(data.capital);
     }
 
+    // Bound repaint work while preserving both extremes in chronological order per bin.
+    static int[] chartIndices(long[] data, int bins) {
+        if (bins < 1) throw new IllegalArgumentException("Positive chart width required");
+        int last = data.length - 1;
+        if (data.length <= 2L * bins + 2)
+            return java.util.stream.IntStream.range(0, data.length).toArray();
+        int[] selected = new int[bins * 2 + 2];
+        int n = 1;
+        for (int b = 0; b < bins; b++) {
+            int from = 1 + (int) ((long) (last - 1) * b / bins);
+            int to = 1 + (int) ((long) (last - 1) * (b + 1) / bins);
+            int low = from, high = from;
+            for (int i = from + 1; i < to; i++) {
+                if (data[i] < data[low]) low = i;
+                if (data[i] > data[high]) high = i;
+            }
+            selected[n++] = Math.min(low, high);
+            if (low != high) selected[n++] = Math.max(low, high);
+        }
+        selected[n++] = last;
+        return java.util.Arrays.copyOf(selected, n);
+    }
+
     private static final class Chart extends JPanel {
         private static final long serialVersionUID = 1L;
         private final String title, empty;
         private long[] points = {0};
+        private int[] selected = {0};
         private long min, max;
 
         Chart(String title, String empty) {
@@ -293,6 +317,7 @@ final class ProfitDashboard {
         void update(long[] data) {
             if (points == data) return;
             points = data;
+            selected = chartIndices(data, 1024);
             min = max = data[0];
             for (long x : data) {
                 min = Math.min(min, x);
@@ -351,11 +376,12 @@ final class ProfitDashboard {
                 p.setColor(accent);
                 p.setStroke(new BasicStroke(2f));
                 int x = left, y = y0;
-                for (int i = 1; i <= n; i++) {
+                for (int j = 1; j < selected.length; j++) {
+                    int i = selected[j];
                     int next = left + (int) ((long) i * width / n), v = y(points[i], height);
                     p.setColor(
                             ink(
-                                    Long.compare(points[i], points[i - 1]),
+                                    Long.compare(points[i], points[selected[j - 1]]),
                                     getBackground(),
                                     getForeground()));
                     p.drawLine(x, y, next, v);

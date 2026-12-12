@@ -1,0 +1,96 @@
+package net.runelite.client.plugins.microbot.kspstandaloneflipper;
+
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.nio.file.*;
+import java.util.ArrayList;
+import java.util.List;
+import javax.imageio.ImageIO;
+import javax.swing.*;
+import javax.swing.table.DefaultTableModel;
+import net.runelite.client.ui.laf.RuneLiteLAF;
+
+/** Paint the production dashboard on the EDT using deterministic, synthetic records only. */
+public final class DashboardPreviewTest {
+    private static void layout(Container root) {
+        if (root instanceof JScrollPane) {
+            JScrollPane scroll = (JScrollPane) root;
+            Component view = scroll.getViewport().getView();
+            if (view instanceof JTable && scroll.getColumnHeader() == null)
+                scroll.setColumnHeaderView(((JTable) view).getTableHeader());
+        }
+        root.doLayout();
+        for (Component child : root.getComponents()) if (child instanceof Container) layout((Container) child);
+    }
+
+    private static Object field(History h, String name) throws ReflectiveOperationException {
+        var f = History.class.getDeclaredField(name);
+        f.setAccessible(true);
+        return f.get(h);
+    }
+
+    private static void capture(JPanel root, String file) throws Exception {
+        layout(root);
+        BufferedImage image = new BufferedImage(root.getWidth(), root.getHeight(), BufferedImage.TYPE_INT_RGB);
+        var graphics = image.createGraphics();
+        try {
+            root.printAll(graphics);
+        } finally {
+            graphics.dispose();
+        }
+        String out = System.getProperty("preview.dir");
+        if (out != null) ImageIO.write(image, "png", Path.of(out, file).toFile());
+    }
+
+    private static void render() throws Exception {
+        assert RuneLiteLAF.setup();
+        History history = new History();
+        JPanel root = history.content();
+        root.setSize(1280, 720);
+        long now = 1797098400000L;
+        var trades = new ArrayList<Trade>();
+        for (int i = 0; i < 24; i++) {
+            Trade t = new Trade(558, "Mind rune", 1000, 5, 6, 0);
+            t.created = now - (24 - i) * 1800000;
+            t.updated = t.created + 600000;
+            t.phase = Trade.Phase.COMPLETE;
+            t.openingCapital = 450000;
+            t.purchased = t.sold = 1000;
+            t.cost = 5000;
+            t.proceeds = t.saleValue = i % 5 == 2 ? 4500 : 6000;
+            t.membershipKnown = true;
+            trades.add(t);
+        }
+        Trade live = new Trade(554, "Fire rune", 5000, 5, 6, 0);
+        live.created = live.updated = now;
+        live.phase = Trade.Phase.BUYING;
+        trades.add(live);
+        var session = new History.Stats(trades, now - 7200000);
+        var lifetime = new History.Stats(trades, 0);
+        ProfitDashboard view = (ProfitDashboard) field(history, "profits");
+        view.render(new ProfitDashboard.Snapshot(trades), session, 7200);
+        view.balances(new SlotBook(trades), 491500, 439850);
+        History.refreshRows((DefaultTableModel) field(history, "periods"),
+                History.periods(trades, session, lifetime, now));
+        JTabbedPane tabs = (JTabbedPane) ((BorderLayout) root.getLayout()).getLayoutComponent(BorderLayout.CENTER);
+        assert tabs.getTabCount() == 7;
+        capture(root, "performance-v3.png");
+        tabs.setSelectedIndex(tabs.indexOfTab("Decisions"));
+        var policy = new AdaptivePolicy(new StandaloneFlipperConfig() {}, new SlotBook(trades),
+                491500, new Ranking(trades), now);
+        List<Object[]> rows = policy.decisions(MarketScan.EMPTY, 25000);
+        rows.add(new Object[]{"Journal integrity", "Verified / 121 records",
+                "Account and checksum verified at startup and commit. Previous backup is inspection only."});
+        rows.add(new Object[]{"Capital utilization", "4.8%", "Managed exposure / (inventory GP + managed exposure)"});
+        History.refreshRows((DefaultTableModel) field(history, "effective"), rows.toArray(Object[][]::new));
+        capture(root, "decisions-v3.png");
+        history.close();
+    }
+
+    public static void main(String[] args) throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            try { render(); } catch (Exception e) { throw new AssertionError(e); }
+        });
+        System.out.println("Full dashboard layout and two RuneLite look-and-feel views passed");
+    }
+}

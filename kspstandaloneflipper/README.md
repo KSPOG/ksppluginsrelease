@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 2.8.0
+# KSP Standalone GE Flipper 3.0.0
 
 [Illustrated user guide](docs/KSP_Standalone_GE_Flipper_Guide.md) · Setup, settings, overlay and dashboard screenshots
 
@@ -506,23 +506,43 @@ Invalid active capital, quantity, pricing, loss and exclusion settings pause new
 funding. Correct the setting shown in the status. Pending transfers and owned offers
 continue to reconcile. The scanner rechecks eligibility after saving an intent.
 
+## Journal verification
+
+Keep the entire account directory together. Legacy journals remain readable and gain
+a current mirror and commit receipt on the next save. Under the account lock the writer
+preserves the prior primary in .bak, writes .mirror, commits its account, count and
+checksum in .head and replaces the primary. Startup can rebuild either damaged copy
+from the other when it matches the receipt. Before replacing a damaged primary,
+startup replays the mirror, validates open positions and pending transfers, and keeps
+a .damaged-* copy. A stale .bak cannot authorize trading. Missing or invalid receipts
+for mirrored journals require investigation. Checksums guard against accidental damage.
+Keep independent backups for disk loss.
+
 ## Validation and parity
 
-Compile from this directory with a JDK and both supplied JARs outside the repo.
+Run from this directory with Python 3.9+, a JDK 21 and both original dependencies outside the repository.
 
 ```sh
-cp="../../microbot-2.6.74.jar:../../KSP_Source_Loader-v2.3.3.jar"
-out=$(mktemp -d)
-javac --release 11 -proc:none -cp "$cp" -d "$out" *.java tests/*.java
-for t in tests/*Test.java; do
-  java -ea -cp "$out:$cp" net.runelite.client.plugins.microbot.kspstandaloneflipper.$(basename "$t" .java)
-done
+python3 tools/validate.py --microbot ../../microbot-2.6.74.jar --loader ../../KSP_Source_Loader-v2.3.3.jar --out ../../dist
 ```
 
+The runner pins both dependencies by SHA-256, uses javac --release 11 by default
+(or pass --ecj /path/to/ecj.jar for ECJ -11), checks every plugin class and runs
+all suites against the packaged JAR. The KSP Debug probe runs separately with the
+sibling kspsupport sources. The output includes a plugin-only JAR and a ZIP with
+source, documentation, a JAR checksum and a test report. Neither dependency ships
+in the bundle. Regenerate the two synthetic previews by running DashboardPreviewTest
+with assertions enabled and -Dpreview.dir=docs/images.
+
+For hosted builds, set KSP_MICROBOT_URL and KSP_SOURCE_LOADER_URL as Actions secrets
+with read-only HTTPS downloads. Set the repository variable KSP_FLIPPER_CI to true
+to build on relevant pushes to dev. Manual dispatch also requires the dev ref.
+Pull requests never receive dependency URLs through this workflow.
+
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 38 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 41 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 2.8.0 is a development build
+profile return and hot unload require in-client validation. Version 3.0.0 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -530,7 +550,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 2.8.0 |
+| Area | Existing flipper | Standalone 3.0.0 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 32 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |
@@ -553,6 +573,14 @@ java -ea -cp "$out:$cp" net.runelite.client.plugins.microbot.kspstandaloneflippe
 ```
 
 ## Changelog and Discord release notes
+
+**KSP Standalone GE Flipper 3.0.0 • dev (includes 2.9.0)**
+
+- Verify account journals and repair matching copies at startup. See Decisions for status.
+- Reuse settlement rankings and period summaries, bound chart painting and condense the overlay.
+- Exercise three and eight slots across disconnects, simulate seven days of price updates
+  and check exact chart totals for 25,000 settlements.
+- Check API signatures, all 32 settings and packaged classes before distributing builds.
 
 **KSP Standalone GE Flipper 2.8.0 • dev (includes 2.7.0)**
 
