@@ -2,13 +2,9 @@ package net.runelite.client.plugins.microbot.kspf2pgatheringprofit;
 
 import java.io.BufferedReader;
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
-import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -20,6 +16,8 @@ final class GeCollectionJournal
     enum Side { BUY, SALE_RECEIPT }
 
     private final Path path;
+    private final JournalRecovery recovery;
+    private UUID stagedBatch;
     private final java.util.List<RecordedBuy> recentBuys = new java.util.ArrayList<>();
 
     private static final class RecordedBuy
@@ -93,6 +91,8 @@ final class GeCollectionJournal
         String prefix = Long.toUnsignedString(account);
         path = root.resolve(prefix + ".v2.csv");
         read(root.resolve(prefix + ".v1.csv"), true);
+        recovery = new JournalRecovery(path);
+        recovery.recover();
         read(path, false);
         openingMargin = basis.matched();
     }
@@ -222,6 +222,12 @@ final class GeCollectionJournal
 
     synchronized void batch(UUID id, long time, ProcessingProfitMethod method, int... values) throws IOException
     {
+        recordBatch(id, time, method, false, values);
+    }
+
+    synchronized void recordBatch(UUID id, long time, ProcessingProfitMethod method, boolean checkpoint,
+                                  int... values) throws IOException
+    {
         validateBatch(method, values);
         // Enforce on new writes only. Earlier versions did not check opening stock.
         if (time <= 0 || id == null || values[3] < values[0] * method.firstAmount
@@ -231,6 +237,13 @@ final class GeCollectionJournal
                 .append(",BATCH,").append(method.name());
         for (int value : values) row.append(',').append(value);
         if (replayed(id, row.toString())) return;
+        if (checkpoint)
+        {
+            if (stagedBatch != null && !stagedBatch.equals(id)) throw new IOException("Unfinished batch");
+            recovery.save(size, encoded(row.toString()), true);
+            stagedBatch = id;
+            return;
+        }
         write(id, row.toString());
         applyBatch(method, values);
     }
@@ -273,18 +286,16 @@ final class GeCollectionJournal
         return true;
     }
 
+    private static String encoded(String row)
+    {
+        return row + "," + checksum(row) + "\n";
+    }
+
     private void write(UUID id, String row) throws IOException
     {
-        ByteBuffer data = StandardCharsets.UTF_8.encode(row + "," + checksum(row) + "\n");
-        try (FileChannel file = FileChannel.open(path, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-             FileLock lock = file.tryLock())
-        {
-            if (lock == null || file.size() != size) throw new IOException("Journal changed in another session");
-            file.position(size);
-            while (data.hasRemaining()) file.write(data);
-            file.force(true);
-            size = file.position();
-        }
+        if (stagedBatch != null && !stagedBatch.equals(id)) throw new IOException("Unfinished batch");
+        size = recovery.save(size, encoded(row), false);
+        stagedBatch = null;
         seen.put(id, checksum(row));
     }
 }

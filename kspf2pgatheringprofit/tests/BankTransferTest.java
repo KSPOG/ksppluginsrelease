@@ -19,10 +19,16 @@ public final class BankTransferTest
         assert coins.observe(4, 900, 8, 23) == REVIEW;
         assert coins.observe(81, 2000, 9, 100) == WAIT;
         assert coins.observe(81, 13000, 9, 23) == REVIEW;
+        assert coins.observe(4, 2000, 8, 101) == REVIEW;
+        assert coins.observe(81, 2000, 8, 22) == REVIEW;
+        assert coins.observe(81, 2000, 7, 22) == WAIT;
         BankTransfer notes = new BankTransfer(1740, 8, 0, 1000, 7, 1739, 2);
         assert notes.bankItem == 1739 && notes.observe(0, 2000, 8, 2) == WAIT;
         assert notes.observe(0, 2200, 9, 10) == COMPLETE;
         BankTransfer hides = new BankTransfer(1739, 28, 0, 1000, 7, 1739, 3);
+        assert hides.observe(0, 3000, 8, 32) == REVIEW;
+        assert hides.observe(0, 3000, 8, 2) == REVIEW;
+        assert hides.observe(0, 3000, 8, 12) == WAIT;
         assert hides.observe(10, 3000, 8, 31) == WAIT;
         assert hides.observe(0, 4000, 8, 31) == COMPLETE;
         assert hides.observe(29, 4000, 8, 31) == REVIEW;

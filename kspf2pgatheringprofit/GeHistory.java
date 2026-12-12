@@ -132,12 +132,12 @@ final class GeHistory
         }
     }
 
-    void batch(ProcessingProfitMethod method, int... values)
+    void batch(UUID id, ProcessingProfitMethod method, boolean checkpoint, int... values)
     {
         if (journal == null) return;
         try
         {
-            journal.batch(UUID.randomUUID(), System.currentTimeMillis(), method, values);
+            journal.recordBatch(id, System.currentTimeMillis(), method, checkpoint, values);
         }
         catch (IOException | RuntimeException error)
         {

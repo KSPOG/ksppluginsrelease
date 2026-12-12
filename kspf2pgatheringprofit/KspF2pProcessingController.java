@@ -46,6 +46,9 @@ final class KspF2pProcessingController
 
     long yieldSamples() { return yieldSamples; }
     private BatchProgress progress;
+    private java.util.UUID batchId;
+    private int savedAttempts, savedOutputs, savedThread;
+    private int sampledAttempts, sampledOutputs, sampledBurns;
     private GeCollectionJournal batchJournal;
     private int firstBefore, secondBefore, threadBefore, outputBefore;
     private int recordedAttempts, recordedOutputs, recordedThread;
@@ -54,7 +57,7 @@ final class KspF2pProcessingController
     {
         if (batchJournal != null && ge != null && batchJournal == ge.history.journal()
                 && method != null && recordedAttempts > 0)
-            ge.history.batch(method, recordedAttempts, recordedOutputs, recordedThread,
+            ge.history.batch(batchId, method, false, recordedAttempts, recordedOutputs, recordedThread,
                     firstBefore, secondBefore, threadBefore, outputBefore);
         batchJournal = null;
         recordedAttempts = recordedOutputs = recordedThread = 0;
@@ -475,9 +478,8 @@ final class KspF2pProcessingController
         }
         confirmDepositedOutputs();
         int burntId = BakedFood.burntId(recipe.firstId);
-        int burnt = recipe == ProcessingProfitMethod.COOK_SALMON && (batchLevel > 0 || estimatedBurns())
-                ? Rs2Inventory.itemQuantity("Burnt fish", true)
-                : burntId == 0 ? 0 : Rs2Inventory.itemQuantity(burntId);
+        int burnt = rangeCooking ? RangeYield.burntCount(recipe, id -> Rs2Inventory.itemQuantity(id),
+                name -> Rs2Inventory.itemQuantity(name, true)) : 0;
         boolean unexpectedBurn = burnt > lastBurnt && lastProgressAt > 0 && !Rs2Bank.isOpen();
         lastBurnt = burnt;
         int produced = Rs2Inventory.itemQuantity(recipe.outputId);
@@ -534,7 +536,33 @@ final class KspF2pProcessingController
         }
         lastOutputCount = produced;
         lastInputCount = remaining;
-        if (unexpectedBurn && config.pauseOnBurn() && success(recipe) >= 1.0)
+        int secondary = recipe.secondId > 0 ? Rs2Inventory.itemQuantity(recipe.secondId) : 0;
+        boolean balanced = inventoryApproved && progress.settled(remaining, secondary, recordedAttempts,
+                recordedOutputs, burnt - startBurnt, rangeCooking);
+        if (balanced && recordedAttempts > 0 && !Rs2Bank.isOpen())
+        {
+            if (batchLevel > 0 && recordedAttempts > sampledAttempts)
+            {
+                yieldModel.observe(recipe, batchLevel, cookingLevel, recordedAttempts - sampledAttempts,
+                        recordedOutputs - sampledOutputs, burnt - startBurnt - sampledBurns);
+                batchLevel = cookingLevel;
+                sampledAttempts = recordedAttempts;
+                sampledOutputs = recordedOutputs;
+                sampledBurns = burnt - startBurnt;
+            }
+            // Never checkpoint a possible delayed output as a failed iron smelt.
+            if (batchJournal != null && batchJournal == ge.history.journal()
+                    && (rangeCooking || recipe.recipe.successProbability() == 1 || recordedOutputs == recordedAttempts)
+                    && (savedAttempts != recordedAttempts || savedOutputs != recordedOutputs || savedThread != recordedThread))
+            {
+                ge.history.batch(batchId, recipe, true, recordedAttempts, recordedOutputs, recordedThread,
+                        firstBefore, secondBefore, threadBefore, outputBefore);
+                savedAttempts = recordedAttempts;
+                savedOutputs = recordedOutputs;
+                savedThread = recordedThread;
+            }
+        }
+        if (unexpectedBurn && config.pauseOnBurn() && cookingLevel >= recipe.minimumSelectionLevel)
         {
             productionBlocked = true;
             status = "Unexpected burn: check Cooking level";
@@ -572,9 +600,7 @@ final class KspF2pProcessingController
                 || (recipe.productionType == ProcessingProfitMethod.ProductionType.ANVIL_SMITHING
                 && AnvilProduction.hasMixedBars(recipe.firstId, Rs2Inventory::itemQuantity)))
         {
-            int secondary = recipe.secondId > 0 ? Rs2Inventory.itemQuantity(recipe.secondId) : 0;
-            if (inventoryApproved && !progress.settled(remaining, secondary, recordedAttempts, recordedOutputs,
-                    burnt - startBurnt, batchLevel > 0 || burntId > 0))
+            if (inventoryApproved && !balanced)
             {
                 productionBlocked = Rs2Bank.isOpen() || now - lastProgressAt >= NO_PROGRESS_MS;
                 status = productionBlocked ? "Batch counts disagree: review" : "Waiting for final batch counts";
@@ -582,8 +608,6 @@ final class KspF2pProcessingController
             }
             // Bank travel and withdrawal are not processing stalls. Restart
             // the production watchdog only after the next actual click.
-            if (inventoryApproved && batchLevel > 0 && !Rs2Bank.isOpen() && remaining == 0)
-                yieldModel.observe(recipe, batchLevel, cookingLevel, recordedAttempts, recordedOutputs, burnt - startBurnt);
             batchLevel = 0;
             closeInventory();
             productionClickAt = lastConfirmedProductionAt = 0;
@@ -807,6 +831,9 @@ final class KspF2pProcessingController
             inventoryApproved = true;
             batchLevel = estimatedBurns() ? cookingLevel : 0;
             startBurnt = burnt;
+            batchId = java.util.UUID.randomUUID();
+            savedAttempts = savedOutputs = savedThread = 0;
+            sampledAttempts = sampledOutputs = sampledBurns = 0;
             batchJournal = ge == null ? null : ge.history.journal();
             if (batchJournal != null)
             {
