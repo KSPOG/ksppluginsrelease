@@ -1,0 +1,70 @@
+package net.runelite.client.plugins.microbot.kspstandaloneflipper;
+
+import java.time.Instant;
+import java.util.List;
+import javax.swing.*;
+
+public final class ReportingTest {
+    private static final long NOW = Instant.parse("2026-03-01T10:00:00Z").toEpochMilli();
+
+    private static Trade flip(int id, int net, boolean members) {
+        Trade t = new Trade(id, "Item " + id, 10, 100, 150, 0);
+        t.phase = Trade.Phase.COMPLETE;
+        t.membershipKnown = true;
+        t.membersItem = members;
+        t.purchased = t.sold = 10;
+        t.cost = 1000;
+        t.proceeds = t.saleValue = 1000 + net;
+        t.created = NOW - 120000;
+        t.buySettledAt = NOW - 90000;
+        t.firstSaleAt = NOW - 60000;
+        t.updated = NOW;
+        t.estimatedMinutes = 3;
+        t.estimatedNet = 100;
+        return Trade.read(t.snapshot());
+    }
+
+    public static void main(String[] args) throws Exception {
+        assert History.start(NOW, 0) == History.start(NOW, 2);
+        assert History.start(NOW, 1) == Instant.parse("2026-02-23T00:00:00Z").toEpochMilli();
+        Trade first = flip(1, 60, true), second = flip(2, -15, false), old = flip(3, 20, false);
+        old.membershipKnown = false;
+        old.updated = History.start(NOW, 2) - 1;
+        old.firstSaleAt = old.buySettledAt = old.estimatedMinutes = 0;
+        first.recovered = true;
+        Trade live = new Trade(4, "Live", 1, 1000, 1200, 0);
+        live.phase = Trade.Phase.BUYING;
+        assert new SlotBook(List.of(live)).utilization(3000).equals("25.0%");
+        assert SlotBook.EMPTY.utilization(0).equals("—");
+        live.review("Missing");
+        live.updated = NOW;
+        var trades = List.of(first, second, old, live);
+        var s = new History.Stats(trades, History.start(NOW, 2));
+        assert s.recovered == 1 && s.reviews == 1 && s.count == 2 && s.net == 45;
+        assert s.best.equals("Item 1 (60 GP)") && s.worst.equals("Item 2 (-15 GP)");
+        assert s.predicted == 200 && s.matched == 45;
+        assert new History.Stats(trades, 0, "Unknown").net == 20;
+        assert new History.Stats(trades, 0, "Members").net == 60;
+        assert new History.Stats(trades, 0, "F2P").net == -15;
+        var metrics = History.metrics("Month", s);
+        assert metrics[10].equals(30L) && metrics[11].equals(60L);
+        assert History.row(old)[26] == null && History.row(old)[27] == null;
+        assert History.row(first)[30].equals(-40L);
+        SwingUtilities.invokeAndWait(() -> {
+            var model = History.readOnly("Item", "Matched GP");
+            model.addRow(new Object[]{"=cmd\nmore", 5L});
+            model.addRow(new Object[]{"skip", -50L});
+            model.addRow(new Object[]{"keep", 10L});
+            JTable table = new JTable(model);
+            var sorter = new javax.swing.table.TableRowSorter<>(model);
+            table.setRowSorter(sorter);
+            sorter.setRowFilter(RowFilter.notFilter(RowFilter.regexFilter("skip")));
+            sorter.toggleSortOrder(1);
+            table.moveColumn(1, 0);
+            String csv = History.visibleCsv(table);
+            assert csv.startsWith("\"Matched GP\",\"Item\"") && !csv.contains("skip");
+            assert csv.contains("\"'=cmd") && csv.indexOf("cmd") < csv.indexOf("keep");
+        });
+        System.out.println("UTC periods, cohorts, utilization, recovery, durations and visible CSV passed");
+    }
+}

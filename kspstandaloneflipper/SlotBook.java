@@ -65,6 +65,11 @@ final class SlotBook {
         return Math.max(0, t.cost - t.proceeds);
     }
 
+    String utilization(long inventory) {
+        if (inventory < 0 || inventory + managedExposure == 0) return "—";
+        return String.format(Locale.ROOT, "%.1f%%", 100.0 * managedExposure / (inventory + managedExposure));
+    }
+
     int available(long inventory, int budget, int reserve) {
         // Inventory already excludes bids held by the GE. Only subtract exposure from the budget.
         return (int)
@@ -248,7 +253,7 @@ final class SlotBook {
                 || v.offers.values().stream().anyMatch(o -> o.item == t.item && o.slot != t.slot))
             return 3;
         if (t.abortAt > 0) return now - t.abortAt >= 15000 ? 2 : 6;
-        if (cancel && now - t.updated >= SessionPolicy.minutes(staleMinutes) && !deferred) return 4;
+        if (cancel && t.bankUnits == 0 && now - t.updated >= SessionPolicy.minutes(staleMinutes) && !deferred) return 4;
         return Integer.MAX_VALUE;
     }
 

@@ -13,7 +13,7 @@ import javax.swing.table.TableRowSorter;
 /** Builds immutable display data on the journal worker. Swing only receives copied values. */
 final class ProfitDashboard {
     static Long estimate(Trade t) {
-        if (t.finished()
+        if (t.bankUnits > 0 || t.finished()
                 || t.phase == Trade.Phase.REVIEW
                 || t.phase == Trade.Phase.BUY_INTENT
                 || t.sell <= 0) return null;
@@ -173,6 +173,8 @@ final class ProfitDashboard {
     private final JLabel unresolved = balance("Unresolved GP", "Review exposure already included in committed GP");
     private final JLabel archived = balance("Archived spend GP", "Lifetime archived purchases, excluded from commitments and realized profit");
 
+    private final JLabel utilization = balance("Utilization", "Managed exposure divided by total managed GP");
+
     private JLabel balance(String name, String description) {
         JPanel cell = new JPanel(new BorderLayout(6, 0));
         JLabel value = new JLabel("—", SwingConstants.RIGHT);
@@ -193,6 +195,7 @@ final class ProfitDashboard {
     }
 
     void balances(SlotBook book, int coins, int cash) {
+        utilization.setText(book.utilization(coins));
         display(inventory, coins);
         display(committed, book.reserved);
         display(available, coins < 0 ? -1 : cash);

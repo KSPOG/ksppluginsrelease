@@ -36,7 +36,8 @@ final class History {
         "Transaction",
         "Avg paid",
         "Avg received",
-        "Gross if known"
+        "Gross if known", "Updated UTC", "Market", "Forecast GP", "Forecast minutes",
+        "Buy seconds", "Sell seconds", "Recovered", "Bank units", "Realized minus forecast GP"
     };
 
     static final class ArchiveRequest {
@@ -166,7 +167,12 @@ final class History {
             stats.net,
             stats.count == 0 ? 0L : stats.net / stats.count,
             Math.round(stats.roi * 100.0) / 100.0,
-            stats.weightedRoi()
+            stats.weightedRoi(),
+            stats.buys == 0 ? null : stats.buyTime / stats.buys,
+            stats.sells == 0 ? null : stats.sellTime / stats.sells,
+            stats.best, stats.worst, stats.recovered, stats.reviews,
+            stats.forecasts == 0 ? null : stats.predicted,
+            stats.forecasts == 0 ? null : stats.matched, stats.bankSales
         };
     }
 
@@ -187,6 +193,13 @@ final class History {
         });
     }
 
+    static long start(long now, int period) {
+        var date = Instant.ofEpochMilli(now).atZone(java.time.ZoneOffset.UTC).toLocalDate();
+        if (period == 1) date = date.with(java.time.DayOfWeek.MONDAY);
+        if (period == 2) date = date.withDayOfMonth(1);
+        return date.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli();
+    }
+
     void dashboard(Collection<Trade> trades, Stats session, Stats lifetime, long now, long seconds) {
         if (dismissed || GraphicsEnvironment.isHeadless()) return;
         long epoch = generation.get();
@@ -198,7 +211,14 @@ final class History {
             metrics("Session", session),
             metrics("24 hours", new Stats(trades, now - 86400000L)),
             metrics("7 days", new Stats(trades, now - 604800000L)),
-            metrics("Lifetime", lifetime)
+            metrics("30 days", new Stats(trades, now - 2592000000L)),
+            metrics("Today UTC", new Stats(trades, start(now, 0))),
+            metrics("Week UTC", new Stats(trades, start(now, 1))),
+            metrics("Month UTC", new Stats(trades, start(now, 2))),
+            metrics("Lifetime", lifetime),
+            metrics("Members", new Stats(trades, 0, "Members")),
+            metrics("F2P", new Stats(trades, 0, "F2P")),
+            metrics("Unknown", new Stats(trades, 0, "Unknown"))
         };
         post(epoch,
                 () -> {
@@ -243,13 +263,15 @@ final class History {
             public Class<?> getColumnClass(int c) {
                 // Sorters can cache column types before any rows arrive or after a null.
                 switch (getColumnName(c)) {
-                    case "ID": case "Buy": case "Sell": case "Qty": case "Flow floor":
+                    case "Managed qty": case "ID": case "Buy": case "Sell": case "Qty": case "Flow floor":
                     case "Limit left": case "Requested": case "Bought": case "Sold":
                     case "5m samples": case "Stability %": case "Confidence":
                     case "Buy GP": case "Sell GP": case "Rebids": case "Resales":
                         return Integer.class;
                     case "Mean ROI %": case "Weighted ROI %":
                         return Double.class;
+                    case "Avg buy s": case "Avg sell s": case "Recovered": case "In review":
+                    case "Forecast GP": case "Matched GP": case "Bank sale GP": case "Bank qty":
                     case "Flips": case "Wins": case "Losses": case "Purchases GP":
                     case "Proceeds GP": case "Realized GP": case "Mean GP":
                     case "Est. net GP": case "Est. GP/h": case "Committed GP":
@@ -273,7 +295,7 @@ final class History {
             t.requested,
             t.purchased,
             t.sold,
-            t.buy,
+            t.bankUnits > 0 ? null : t.buy,
             t.sell,
             SlotBook.exposure(t),
             t.buyReprices,
@@ -285,13 +307,44 @@ final class History {
         };
     }
 
+    static String marketName(Trade t) {
+        return !t.membershipKnown ? "Unknown" : t.membersItem ? "Members" : "F2P";
+    }
+
+    static Long duration(long start, long end) {
+        return start > 0 && end >= start ? (end - start) / 1000 : null;
+    }
+
     static final class Stats {
         long net, cost, proceeds, wins, losses, count;
         double roi;
+        long buys, sells, buyTime, sellTime, recovered, reviews, forecasts, predicted, matched, bankSales;
+        String best = "", worst = "";
 
         Stats(Collection<Trade> trades, long since) {
+            this(trades, since, null);
+        }
+
+        Stats(Collection<Trade> trades, long since, String group) {
+            java.util.Map<Integer, Long> totals = new java.util.TreeMap<>();
+            java.util.Map<Integer, String> names = new java.util.HashMap<>();
             for (Trade t : trades) {
-                if (t.phase != Trade.Phase.COMPLETE || t.updated < since) continue;
+                if (t.updated < since || (group != null && !group.equals(marketName(t)))) continue;
+                if (t.phase == Trade.Phase.REVIEW && t.bankUnits == 0) reviews++;
+                if (t.recovered && t.phase != Trade.Phase.REVIEW) recovered++;
+                if (t.bankUnits > 0 && t.phase == Trade.Phase.ARCHIVED) bankSales += t.proceeds;
+                if (t.phase != Trade.Phase.COMPLETE) continue;
+                totals.merge(t.item, t.net(), Long::sum);
+                names.put(t.item, t.name);
+                Long buy = duration(t.created, t.buySettledAt);
+                Long sell = duration(t.firstSaleAt, t.updated);
+                if (buy != null) { buys++; buyTime += buy; }
+                if (sell != null) { sells++; sellTime += sell; }
+                if (t.estimatedMinutes > 0 && t.estimatedNet > 0) {
+                    forecasts++;
+                    predicted += t.estimatedNet;
+                    matched += t.net();
+                }
                 net += t.net();
                 cost += t.cost;
                 proceeds += t.proceeds;
@@ -301,6 +354,13 @@ final class History {
                 roi += 100.0 * t.net() / t.cost;
             }
             if (count > 0) roi /= count;
+            long max = Long.MIN_VALUE, min = Long.MAX_VALUE;
+            for (var entry : totals.entrySet()) {
+                long n = entry.getValue();
+                String label = names.get(entry.getKey()) + " (" + n + " GP)";
+                if (n > max) { best = label; max = n; }
+                if (n < min) { worst = label; min = n; }
+            }
         }
 
         Double weightedRoi() {
@@ -320,9 +380,9 @@ final class History {
             t.name,
             t.item,
             t.requested,
-            t.buy,
+            t.bankUnits > 0 ? null : t.buy,
             t.purchased,
-            t.cost,
+            t.bankUnits > 0 ? null : t.cost,
             t.sell,
             t.sold,
             t.saleValue,
@@ -336,7 +396,13 @@ final class History {
             t.id,
             t.purchased == 0 ? null : (double) t.cost / t.purchased,
             t.sold == 0 || t.proceeds == 0 ? null : (double) t.proceeds / t.sold,
-            done && t.tax >= 0 ? t.net() + t.tax : null
+            done && t.tax >= 0 ? t.net() + t.tax : null,
+            Instant.ofEpochMilli(t.updated).toString(), marketName(t),
+            t.estimatedMinutes > 0 ? t.estimatedNet : null,
+            t.estimatedMinutes > 0 ? t.estimatedMinutes : null,
+            duration(t.created, t.buySettledAt), done ? duration(t.firstSaleAt, t.updated) : null,
+            t.recovered ? "Yes" : "", t.bankUnits,
+            done && t.estimatedMinutes > 0 ? t.net() - t.estimatedNet : null
         };
     }
 
@@ -345,29 +411,49 @@ final class History {
         for (Object field : fields) {
             if (line.length() != 0) line.append(',');
             String value = field == null ? "" : field.toString();
-            if (field instanceof String && value.stripLeading().matches("[=+@-].*"))
+            if (field instanceof String && value.stripLeading().matches("(?s)[=+@-].*"))
                 value = "'" + value;
             line.append('"').append(value.replace("\"", "\"\"")).append('"');
         }
         return line.append("\r\n").toString();
     }
 
+    static String visibleCsv(JTable table) {
+        Object[] fields = new Object[table.getColumnCount()];
+        for (int i = 0; i < fields.length; i++) fields[i] = table.getColumnName(i);
+        StringBuilder data = new StringBuilder(csv(fields));
+        for (int i = 0; i < table.getRowCount(); i++) {
+            for (int j = 0; j < fields.length; j++) fields[j] = table.getValueAt(i, j);
+            data.append(csv(fields));
+        }
+        return data.toString();
+    }
+
     private void export(JTable table) {
         JFileChooser chooser = new JFileChooser();
         if (chooser.showSaveDialog(frame) != JFileChooser.APPROVE_OPTION) return;
         Path file = chooser.getSelectedFile().toPath();
-        StringBuilder data = new StringBuilder(csv(HEAD));
-        for (int i = 0; i < table.getRowCount(); i++) {
-            Object[] fields = new Object[HEAD.length];
-            int index = table.convertRowIndexToModel(i);
-            for (int j = 0; j < fields.length; j++) fields[j] = model.getValueAt(index, j);
-            data.append(csv(fields));
-        }
-        try {
-            Files.writeString(file, data, java.nio.file.StandardOpenOption.CREATE_NEW);
-        } catch (IOException ex) {
-            JOptionPane.showMessageDialog(frame, "Choose a new file. " + ex.getMessage());
-        }
+        String data = visibleCsv(table);
+        long ticket = generation.get();
+        new SwingWorker<Void, Void>() {
+            @Override
+            protected Void doInBackground() throws IOException {
+                Files.writeString(file, data, java.nio.file.StandardOpenOption.CREATE_NEW);
+                return null;
+            }
+
+            @Override
+            protected void done() {
+                if (generation.get() != ticket || frame == null) return;
+                try {
+                    get();
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                } catch (java.util.concurrent.ExecutionException failure) {
+                    JOptionPane.showMessageDialog(frame, "Choose a new file. " + failure.getCause());
+                }
+            }
+        }.execute();
     }
 
     void update(
@@ -417,6 +503,71 @@ final class History {
         return Long.compare(x.longValue(), y.longValue());
     }
 
+    private DefaultTableModel stockModel;
+    private JLabel stockInfo;
+    private java.util.List<BankSale> bankRows = java.util.List.of();
+    private final java.util.concurrent.atomic.AtomicReference<BankSale.Request> stockRequest =
+            new java.util.concurrent.atomic.AtomicReference<>();
+
+    BankSale.Request takeStock() {
+        return stockRequest.getAndSet(null);
+    }
+
+    void stockStatus(String message) {
+        post(() -> { if (stockInfo != null) stockInfo.setText(message); });
+    }
+
+    void stock(java.util.List<BankSale> rows) {
+        post(() -> {
+            if (stockModel == null) return;
+            if (rows.isEmpty()) stockRequest.set(null);
+            bankRows = rows;
+            refreshRows(stockModel, rows.stream().map(r -> new Object[] {r.item, r.name, r.stock,
+                    r.existing ? "Existing stock" : "Managed receipt", r.managedQuantity,
+                    r.target}).toArray(Object[][]::new));
+        });
+    }
+
+    private JPanel stockPanel() {
+        JPanel panel = new JPanel(new BorderLayout());
+        stockModel = readOnly("ID", "Item", "Bank qty", "Source", "Managed qty", "Sell GP");
+        JTable table = new JTable(stockModel);
+        ProfitDashboard.format(table);
+        panel.add(new JScrollPane(table));
+        stockInfo = new JLabel("Enable execution and reopen the GE bank. Use Note mode for multiple non-stackable items.");
+        panel.add(stockInfo, BorderLayout.NORTH);
+        JButton sell = new JButton("Withdraw and sell selected stock");
+        sell.addActionListener(e -> {
+            int index = table.getSelectedRow();
+            if (index < 0) return;
+            BankSale row = bankRows.get(table.convertRowIndexToModel(index));
+            long ticket = generation.get();
+            int qty = row.managedQuantity;
+            if (row.managedId == null) {
+                String input = JOptionPane.showInputDialog(frame, "Quantity of " + row.name + " (max " + row.stock + ")");
+                if (input == null) return;
+                try { qty = Integer.parseInt(input.trim()); }
+                catch (NumberFormatException invalid) { qty = 0; }
+            }
+            if (generation.get() != ticket) return;
+            if (qty < 1 || qty > row.stock) {
+                stockInfo.setText("Enter a positive quantity within the bank balance.");
+                return;
+            }
+            int result = JOptionPane.showConfirmDialog(frame,
+                    "Withdraw and sell " + qty + " × " + row.name + " (ID " + row.item + ") at "
+                            + row.target + " GP each?\n" + (row.existing
+                            ? "Unknown purchase cost. No profit calculation or automatic repricing."
+                            : "Resume this managed trade under its existing loss and retry limits."),
+                    "Confirm bank sale", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+            if (result == JOptionPane.YES_OPTION && generation.get() == ticket
+                    && stockRequest.compareAndSet(null, new BankSale.Request(row, qty)))
+                stockInfo.setText("Rechecking the live bank and GE slots…");
+        });
+        panel.add(sell, BorderLayout.SOUTH);
+        return panel;
+    }
+
     private void create() {
         frame = new JFrame("KSP • Standalone GE Flipper");
         frame.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
@@ -445,7 +596,7 @@ final class History {
             table.getColumnModel()
                     .getColumn(i)
                     .setPreferredWidth(i == 0 || i == 2 || i >= 16 ? 245 : 110);
-            if ((i != 0 && i != 2 && i < 16) || i > 18)
+            if ((i != 0 && i != 2 && i < 16) || (i > 18 && i != 22 && i != 23 && i != 28))
                 sorter.setComparator(i, History::compareNumbers);
         }
         ProfitDashboard.format(table, 13, 14, 21);
@@ -601,7 +752,8 @@ final class History {
                         "Realized GP",
                         "Mean GP",
                         "Mean ROI %",
-                        "Weighted ROI %");
+                        "Weighted ROI %", "Avg buy s", "Avg sell s", "Best item", "Worst item",
+                        "Recovered", "In review", "Forecast GP", "Matched GP", "Bank sale GP");
         JTable dashboard = new JTable(periods);
         ProfitDashboard.format(dashboard, 6, 7, 8, 9);
         dashboard.setRowHeight(32);
@@ -611,6 +763,8 @@ final class History {
             column.setPreferredWidth(widths[i]);
             column.setMinWidth(widths[i] - 8);
         }
+        for (int i = widths.length; i < periods.getColumnCount(); i++)
+            dashboard.getColumnModel().getColumn(i).setPreferredWidth(i == 12 || i == 13 ? 255 : 140);
         dashboard.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         dashboard.setPreferredScrollableViewportSize(new java.awt.Dimension(960, 128));
         opportunities =
@@ -710,13 +864,22 @@ final class History {
         JScrollPane turnover = new JScrollPane(dashboard);
         turnover.setBorder(BorderFactory.createTitledBorder("Completed flips • cumulative purchases and sale proceeds"));
         summary.add(turnover);
+        JButton periodCsv = new JButton("Export statistics CSV");
+        periodCsv.addActionListener(e -> export(dashboard));
+        summary.add(periodCsv, BorderLayout.SOUTH);
         results.add(summary, BorderLayout.NORTH);
         results.add(profits.charts);
         tabs.insertTab("Performance", null, results, null, 0);
         tabs.setSelectedIndex(0);
         tabs.addTab("Opportunities", market);
         tabs.addTab("Transactions", transactions);
-        tabs.addTab("Item performance", new JScrollPane(performance));
+        JPanel itemPanel = new JPanel(new BorderLayout());
+        itemPanel.add(new JScrollPane(performance));
+        JButton itemCsv = new JButton("Export item CSV");
+        itemCsv.addActionListener(e -> export(performance));
+        itemPanel.add(itemCsv, BorderLayout.SOUTH);
+        tabs.addTab("Item performance", itemPanel);
+        tabs.addTab("Bank stock", stockPanel());
         frame.add(tabs);
         frame.add(profits.header, BorderLayout.NORTH);
         frame.setSize(1160, 710);
@@ -736,6 +899,7 @@ final class History {
 
     private void invalidateWindow() {
         generation.incrementAndGet();
+        stockRequest.set(null);
         cached = null;
         synchronized (this) { requests.clear(); confirming = false; }
         if (SwingUtilities.isEventDispatchThread()) disposeWindow();
@@ -748,6 +912,9 @@ final class History {
         model = items = opportunities = periods = managed = effective = null;
         committed = archiveStatus = scanLabel = null;
         legacyIds = java.util.Collections.emptySet();
+        stockModel = null;
+        stockInfo = null;
+        bankRows = java.util.List.of();
         profits = null;
     }
 }

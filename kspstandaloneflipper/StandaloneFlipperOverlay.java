@@ -107,27 +107,33 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
                     Color.WHITE);
             line("Capital exposed", OfferTiming.exposure(trade, System.currentTimeMillis()) + " min",
                     Color.WHITE);
-            line("Buy / sell limit", number(trade.buy) + " / " + number(trade.sell), Color.WHITE);
-            if (trade.buyReprices > 0 || trade.reprices > 0)
+            if (trade.bankUnits > 0) {
+                line("Bank sale limit", gp(trade.sell), Color.WHITE);
+                line("Sale receipts", gp(trade.proceeds), Color.WHITE);
+                line("Purchase cost", "Unknown", Color.LIGHT_GRAY);
+            } else {
+                line("Buy / sell limit", number(trade.buy) + " / " + number(trade.sell), Color.WHITE);
+                if (trade.buyReprices > 0 || trade.reprices > 0)
+                    line(
+                            "Buy / sell reprices",
+                            trade.buyReprices + " / " + trade.reprices,
+                            Color.LIGHT_GRAY);
                 line(
-                        "Buy / sell reprices",
-                        trade.buyReprices + " / " + trade.reprices,
+                        "Paid / collected GP",
+                        number(trade.cost) + " / " + number(trade.proceeds),
+                        Color.WHITE);
+                line(
+                        "Stock / invested GP",
+                        trade.outstanding() + " / " + number(trade.invested()),
+                        Color.WHITE);
+                line(
+                        "Estimated stock net",
+                        gp(
+                                (trade.sell - StandaloneFlipperStrategy.tax(trade.sell))
+                                                * trade.outstanding()
+                                        - trade.invested()),
                         Color.LIGHT_GRAY);
-            line(
-                    "Paid / collected GP",
-                    number(trade.cost) + " / " + number(trade.proceeds),
-                    Color.WHITE);
-            line(
-                    "Stock / invested GP",
-                    trade.outstanding() + " / " + number(trade.invested()),
-                    Color.WHITE);
-            line(
-                    "Estimated stock net",
-                    gp(
-                            (trade.sell - StandaloneFlipperStrategy.tax(trade.sell))
-                                            * trade.outstanding()
-                                    - trade.invested()),
-                    Color.LIGHT_GRAY);
+            }
         }
         if (script.showSession()) {
             History.Stats session = script.session;

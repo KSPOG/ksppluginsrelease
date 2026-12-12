@@ -19,6 +19,8 @@ import net.runelite.client.config.ConfigProfile;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.Script;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
+import net.runelite.client.plugins.microbot.util.bank.enums.BankLocation;
+import net.runelite.client.plugins.microbot.util.player.Rs2Pvp;
 import net.runelite.client.plugins.microbot.util.combat.Rs2Combat;
 import net.runelite.client.plugins.microbot.util.grandexchange.GrandExchangeAction;
 import net.runelite.client.plugins.microbot.util.grandexchange.GrandExchangeRequest;
@@ -207,6 +209,10 @@ public final class StandaloneFlipperScript extends Script {
         reviewedBook = null;
         inspectedStock.clear();
         funded = closingBank = showing = false;
+        access = new ExchangeAccess();
+        withdrawing = null;
+        stockVisible = false;
+        nextStock = 0;
         funding.reset();
         bankReceipts.clear();
         confirmedFunding = 0;
@@ -361,7 +367,8 @@ public final class StandaloneFlipperScript extends Script {
         boolean freshBank, historyOpen;
         final Set<Integer> historyItems = new HashSet<>();
         int world;
-        boolean nearIdle;
+        boolean nearIdle, travelSafe;
+        int distance;
         String name;
         int capacity, spaces, tradeable;
         long coins, bank = -1;
@@ -379,6 +386,10 @@ public final class StandaloneFlipperScript extends Script {
                             if (client.getLocalPlayer() == null) return null;
                             v.name = client.getLocalPlayer().getName();
                             v.world = client.getWorld();
+                            var location = client.getLocalPlayer().getWorldLocation();
+                            v.distance = location.distanceTo(BankLocation.GRAND_EXCHANGE.getWorldPoint());
+                            v.travelSafe = !WorldType.isPvpWorld(client.getWorldType())
+                                    && !WorldType.isDeadmanWorld(client.getWorldType());
                             // History widgets have no managed transaction ID. Use only as context.
                             Widget list = client.getWidget(InterfaceID.GeHistory.LIST);
                             if (list != null && !list.isHidden()) {
@@ -557,6 +568,13 @@ public final class StandaloneFlipperScript extends Script {
         Trade previous = trades.get(active.id);
         if (previous != null && previous.snapshot().equals(active.snapshot())) return;
         active.updated = System.currentTimeMillis();
+        if (previous != null && previous.phase == Trade.Phase.REVIEW && active.bankUnits == 0
+                && active.phase != Trade.Phase.REVIEW) active.recovered = true;
+        if (active.buySettledAt == 0 && active.phase == Trade.Phase.HELD
+                && active.purchased > 0 && active.sold == 0 && active.firstSaleAt == 0
+                && (previous != null && (previous.phase == Trade.Phase.COLLECT_BUY
+                        || previous.receiptPhase == Trade.Phase.COLLECT_BUY)))
+            active.buySettledAt = active.updated;
         active.sessionStarted = sessionStart;
         active.elapsedSeconds = runtimeSeconds();
         Properties next = active.snapshot();
@@ -645,8 +663,128 @@ public final class StandaloneFlipperScript extends Script {
                 && !Thread.currentThread().isInterrupted();
     }
 
+    private ExchangeAccess access = new ExchangeAccess();
+    private String withdrawing;
+    private long nextStock;
+    private boolean stockVisible;
+
+    private void requestBank() {
+        if (!sessionAllowed() || unsafeInterface() || !access.request(ExchangeAccess.Target.BANK,
+                System.currentTimeMillis())) return;
+        var banker = Microbot.getRs2NpcCache().query().withName("Banker")
+                .fromWorldView().nearestOnClientThread();
+        if (banker == null) Rs2Bank.openBank();
+        else if (!banker.click("Bank")) report("Waiting for banker - verify bank window");
+    }
+
+    private boolean approach(View v, long now) {
+        if (Rs2Bank.isOpen() || Rs2GrandExchange.isOpen() || v.historyOpen || transfer != null
+                || closingBank || bankReceipts.sampling() || book.open.stream().anyMatch(Trade::collecting))
+            return false;
+        if (v.distance <= 8) {
+            access.arrived(ExchangeAccess.Target.WALK);
+            return false;
+        }
+        if (!v.travelSafe || Rs2Pvp.isInWilderness() || Rs2Player.IsInInstance() || unsafeInterface() || loginBlocker() != null) {
+            report("Travel blocked - move to the GE safely");
+            return true;
+        }
+        report("Approaching Varrock GE");
+        if (sessionAllowed() && !Rs2Player.isMoving() && access.request(ExchangeAccess.Target.WALK, now))
+            Rs2GrandExchange.walkToGrandExchange();
+        return true;
+    }
+
+    private void showStock(View v, long now) {
+        if (!showing || history.dismissed() || !v.freshBank || !sessionAllowed() || transfer != null) {
+            if (stockVisible) history.stock(List.of());
+            stockVisible = false;
+            nextStock = 0;
+            return;
+        }
+        if (now < nextStock) return;
+        nextStock = now + 2000;
+        List<BankSale> rows = new ArrayList<>();
+        for (Trade t : book.open)
+            if (t.bankedStock && t.bankStockBefore != null && t.receiptWorld == v.world
+                    && !v.inventory.containsKey(t.item) && !v.occupied.contains(t.item)
+                    && v.bankItems.getOrDefault(t.item, 0L) == t.bankStockBefore + t.outstanding())
+                rows.add(new BankSale(v, t.item, t.name, t, t.sell, now));
+        if (book.open.isEmpty()) {
+            AdaptivePolicy p = policy(book);
+            Set<Integer> excluded = excludedItems();
+            for (int id : v.bankItems.keySet()) {
+                if (excluded.contains(id) || id == ItemID.COINS) continue;
+                var q = market.quote(id);
+                if (q == null || q.members && (v.capacity != 8 || !config.allowMembers())
+                        || v.inventory.containsKey(id) || v.occupied.contains(id)
+                        || v.bankItems.get(id) <= 0 || !freshSale(q)) continue;
+                int price = q.analysis.prices(q.low, q.high, p.rules(q).pricing).sell;
+                if (price > 0) rows.add(new BankSale(v, id, q.name, null, price, now));
+            }
+        }
+        rows.sort(Comparator.comparing(row -> row.name));
+        history.stock(rows);
+        stockVisible = true;
+    }
+
+    private boolean stockReady(BankSale.Request request, View v) {
+        BankSale row = request.row;
+        if (!sessionAllowed() || !showing || history.dismissed() || !Microbot.isLoggedIn()
+                || unsafeInterface() || transfer != null || closingBank || !Rs2Bank.isOpen()
+                || !row.valid(v, book, request.quantity, System.currentTimeMillis())
+                || v.bankEpoch != Rs2Bank.getBankLiveEpoch()
+                || !Rs2Bank.verifyBankMirrorAfterOpen(false, closedBankEpoch)) return false;
+        var q = market.quote(row.item);
+        if (q == null || !row.name.equals(q.name) || (q.members && v.capacity != 8)
+                || SessionPolicy.effectiveInvalid(config) != null) return false;
+        if (row.existing && (!freshSale(q) || (q.members && !config.allowMembers())
+                || excludedItems().contains(row.item)
+                || q.analysis.prices(q.low, q.high, policy(book).rules(q).pricing).sell != row.target))
+            return false;
+        boolean noted = Rs2Bank.hasWithdrawAsNote();
+        return Microbot.getClientThread().runOnClientThreadOptional(() -> {
+            var def = client.getItemDefinition(row.item);
+            return def != null && def.isGeTradeable() && def.getNote() == -1
+                    && (def.isStackable() || request.quantity == 1
+                            || (def.getLinkedNoteId() > 0 && noted));
+        }).orElse(false);
+    }
+
+    private void withdrawStock(BankSale.Request request, View v, long now) throws java.io.IOException {
+        BankSale row = request.row;
+        if (withdrawing != null || !stockReady(request, v) || !stockReady(request, snapshot())) {
+            history.stockStatus("Check bank, price, free slots and Note mode. Refresh your selection.");
+            return;
+        }
+        if (row.managedId == null) {
+            active = row.intent(request.quantity, now);
+            var quote = market.quote(row.item);
+            if (quote == null) return;
+            active.membershipKnown = true;
+            active.membersItem = quote.members;
+            persist();
+        }
+        View check = snapshot();
+        Trade saved = trades.get(row.managedId == null ? active.id : row.managedId);
+        BankSale pending = saved == null ? null
+                : new BankSale(v, row.item, row.name, saved, row.target, row.observed);
+        if (pending == null || check == null || !saved.bankedStock
+                || !stockReady(new BankSale.Request(pending, request.quantity), check)) {
+            history.stockStatus("Evidence changed. No withdrawal sent. Inspect Managed slots.");
+            return;
+        }
+        withdrawing = saved.id;
+        withdrawDeadline = now + 15000;
+        Rs2Bank.withdrawX(row.item, request.quantity);
+        history.stockStatus("Checking exact bank and inventory changes for " + row.name);
+        nextAction = System.currentTimeMillis() + 1500;
+    }
+
+    private long withdrawDeadline;
+
     private boolean unsafeInterface() {
-        return Rs2Combat.inCombat()
+        return Rs2Bank.isBankPinWidgetVisible() || Rs2Combat.inCombat()
                 || Rs2Widget.isWidgetVisible(30474266)
                 || Rs2Widget.isWidgetVisible(InterfaceID.Trademain.ACCEPT)
                 || Rs2Widget.isWidgetVisible(InterfaceID.Tradeconfirm.TRADE2ACCEPT)
@@ -691,7 +829,7 @@ public final class StandaloneFlipperScript extends Script {
             }
             report("Opening bank for GP");
             openingEpoch = Rs2Bank.getBankLiveEpoch();
-            Rs2Bank.openBank();
+            requestBank();
             nextAction = System.currentTimeMillis() + 3000;
             return false;
         }
@@ -940,6 +1078,10 @@ public final class StandaloneFlipperScript extends Script {
                 report("Awaiting cancellation");
                 return;
             case ABORT:
+                if (t.bankUnits > 0) {
+                    report("Bank sale at confirmed price - inspect manually");
+                    return;
+                }
                 if (t.phase == Trade.Phase.SELLING && t.reprices < retryLimit()
                         && !OfferTiming.canLower(t, resaleTarget(t, market.quote(t.item)), config.maxLossGp())) {
                     report("Keeping sale - no verified lower price within loss limit");
@@ -1142,6 +1284,8 @@ public final class StandaloneFlipperScript extends Script {
         try {
             marketState = market.status();
             if (!Microbot.isLoggedIn()) {
+                history.takeStock();
+                withdrawing = null;
                 closedBankEpoch = -1;
                 automaticReview.reset();
                 returningOffer.clear();
@@ -1227,6 +1371,8 @@ public final class StandaloneFlipperScript extends Script {
             if (journal == null && !blocked) load(v);
             if (v.freshBank) v.freshBank = v.bankEpoch == Rs2Bank.getBankLiveEpoch()
                     && Rs2Bank.isOpen() && Rs2Bank.verifyBankMirrorAfterOpen(false, closedBankEpoch);
+            if (Rs2Bank.isOpen()) access.arrived(ExchangeAccess.Target.BANK);
+            if (Rs2GrandExchange.isOpen()) access.arrived(ExchangeAccess.Target.CLERK);
             bankReceipts.remember(v, tickTime);
             if (!blocked && (automaticReview.refresh(book, v)
                     || !book.isolated.equals(automaticReview.isolated)
@@ -1246,6 +1392,7 @@ public final class StandaloneFlipperScript extends Script {
             ownedSlots = book.owned(v);
             if (showing) history.rate(session, runtimeSeconds(), book, availableCoins, capital());
             if (Microbot.pauseAllScripts.get()) {
+                history.takeStock();
                 automaticReview.cancel();
                 returningOffer.clear();
                 bankReceipts.clear();
@@ -1274,9 +1421,13 @@ public final class StandaloneFlipperScript extends Script {
                 return;
             }
             String invalid = SessionPolicy.effectiveInvalid(config);
+            if (invalid == null) showStock(v, now);
+            else history.takeStock();
             if (showing && !history.dismissed() && invalid == null && now >= nextDecisions) {
                 AdaptivePolicy p = policy(book);
                 java.util.List<Object[]> rows = p.decisions(scan, book.reserved);
+                rows.add(new Object[] {"Capital utilization", book.utilization(availableCoins),
+                        "Managed exposure / (inventory GP + managed exposure), excluding unverified bids"});
                 rows.add(new Object[] {"Verified bank funding", confirmedFunding + " GP",
                         "Lifetime confirmed withdrawals, excluded from realized profit"});
                 rows.add(new Object[] {"Reserved outside managed GP",
@@ -1307,6 +1458,7 @@ public final class StandaloneFlipperScript extends Script {
                 }
             }
             if (!config.execute()) {
+                history.takeStock();
                 automaticReview.cancel();
                 returningOffer.clear();
                 bankReceipts.clear();
@@ -1335,6 +1487,7 @@ public final class StandaloneFlipperScript extends Script {
                 if (exchangeReturn.pending()) report("Waiting for Microbot to resume GE return");
                 return;
             }
+            if (invalid == null && approach(v, now)) return;
             if (exchangeReturn.pending() && returning(v, now)) return;
             drive(v, now, invalid == null);
         } catch (Exception ex) {
@@ -1369,7 +1522,7 @@ public final class StandaloneFlipperScript extends Script {
                 report(exchangeReturn.reason);
                 if (sessionAllowed() && config.smartWaiting() && Microbot.isLoggedIn()
                         && loginBlocker() == null && exchangeReturn.matches(profileId(), client.getWorld())) {
-                    Rs2GrandExchange.openExchange();
+                    open();
                     nextAction = System.currentTimeMillis() + 2000;
                 }
                 return true;
@@ -1406,7 +1559,12 @@ public final class StandaloneFlipperScript extends Script {
         if (bankResult != null) {
             if (!sessionAllowed() || !Rs2Bank.isOpen() || Rs2Bank.getBankLiveEpoch() != v.bankEpoch
                     || !Rs2Bank.verifyBankMirrorAfterOpen(false, closedBankEpoch)) return;
-            boolean close = automaticReview.opening || (orphan != null && orphanEpoch >= 0);
+            boolean requested = bankResult.id.equals(withdrawing);
+            boolean close = requested || automaticReview.opening || (orphan != null && orphanEpoch >= 0);
+            if (requested) {
+                withdrawing = null;
+                history.stockStatus("Verified withdrawal for " + bankResult.name + " - " + bankResult.phase);
+            }
             automaticReview.finish(now);
             orphan = null;
             commitReceipt(bankResult, v.coins);
@@ -1416,6 +1574,20 @@ public final class StandaloneFlipperScript extends Script {
             report(recoveryStatus);
             if (close && sessionAllowed()) Rs2Bank.closeBank();
             nextAction = now + 1500;
+            return;
+        }
+        if (withdrawing != null) {
+            history.takeStock();
+            if (now < withdrawDeadline && Rs2Bank.isOpen()) {
+                report("Verifying bank withdrawal");
+                return;
+            }
+            withdrawing = null;
+            history.stockStatus("Withdrawal unconfirmed. Reopen bank to reconcile before retrying.");
+        }
+        BankSale.Request request = history.takeStock();
+        if (request != null && valid && !automaticReview.opening && orphan == null) {
+            withdrawStock(request, v, now);
             return;
         }
         if (automaticReview.opening || automaticReview.sampling()) {
@@ -1475,6 +1647,10 @@ public final class StandaloneFlipperScript extends Script {
         if (next != null) {
             cursor = positions.open.indexOf(next) + 1;
             if (active.phase == Trade.Phase.REVIEW) {
+                if (active.bankUnits > 0) {
+                    report("Bank sale review - verify bank, inventory and offer");
+                    return;
+                }
                 if (active.bankedStock) {
                     report(active.diagnostic());
                     return;
@@ -1610,6 +1786,8 @@ public final class StandaloneFlipperScript extends Script {
             active.buyReprices = refunded.buyReprices + 1;
             active.priorBuyId = refunded.id;
         }
+        active.membershipKnown = true;
+        active.membersItem = q.members;
         active.openingCapital = capital();
         active.submissionCoins = v.coins;
         active.legStarted = active.created;
@@ -1796,7 +1974,7 @@ public final class StandaloneFlipperScript extends Script {
                     Rs2GrandExchange.closeExchange();
                 } else {
                     automaticReview.opening = true;
-                    Rs2Bank.openBank();
+                    requestBank();
                 }
                 nextAction = now + 2000;
                 report("Checking bank for missing purchases");
@@ -1864,7 +2042,7 @@ public final class StandaloneFlipperScript extends Script {
         if (!sessionAllowed()) return;
         switch (action) {
             case OPEN_GE:
-                Rs2GrandExchange.openExchange();
+                open();
                 nextAction = now + 2000;
                 break;
             case CLOSE_GE:
@@ -1873,7 +2051,7 @@ public final class StandaloneFlipperScript extends Script {
                 break;
             case OPEN_BANK:
                 orphanEpoch = Rs2Bank.getBankLiveEpoch();
-                Rs2Bank.openBank();
+                requestBank();
                 nextAction = now + 2500;
                 break;
             case ARCHIVE:
@@ -2022,9 +2200,19 @@ public final class StandaloneFlipperScript extends Script {
                 review("No sale price within loss limit");
                 return;
             }
+            if (t.bankUnits > 0) {
+                var current = market.quote(t.item);
+                if (current == null || excludedItems().contains(t.item) || (current.members && (v.capacity != 8 || !config.allowMembers()))
+                        || !freshSale(current) || !current.name.equals(t.name)
+                        || (long) price * t.outstanding() > Integer.MAX_VALUE - v.coins) {
+                    report("Check bank sale price, membership, fresh quote and GP room");
+                    return;
+                }
+            }
             Trade checkpoint = trades.get(t.id);
             t.beginSale(slot.ordinal(), price);
             t.legStarted = now;
+            if (t.firstSaleAt == 0) t.firstSaleAt = now;
             persist();
             if (!unchanged(v, t, t.outstanding(), prior)
                     || !t.permits(price, config.maxLossGp())
@@ -2133,11 +2321,27 @@ public final class StandaloneFlipperScript extends Script {
 
     private boolean open() {
         if (Rs2GrandExchange.isOpen()) return true;
-        report("Opening GE - start near a clerk");
+        if (!sessionAllowed() || unsafeInterface() || Rs2Bank.isOpen()
+                || !access.request(ExchangeAccess.Target.CLERK, System.currentTimeMillis())) {
+            report("Waiting for GE clerk or clear interface");
+            return false;
+        }
+        report("Opening GE at clerk");
         boolean dispatched = Rs2GrandExchange.openExchange();
         LOG.debug("Standalone Flipper | open GE dispatched={}", dispatched);
         nextAction = System.currentTimeMillis() + 3000;
         return false;
+    }
+
+    private Set<Integer> excludedItems() {
+        Set<Integer> excluded = new HashSet<>();
+        for (String token : config.excludedIds().split(",")) {
+            try {
+                excluded.add(Integer.parseInt(token.trim()));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return excluded;
     }
 
     private MarketScan.Entry choose(long now) {
@@ -2157,13 +2361,7 @@ public final class StandaloneFlipperScript extends Script {
                                 .runOnClientThreadOptional(
                                         () -> client.getWorldType().contains(WorldType.MEMBERS))
                                 .orElse(false);
-        Set<Integer> excluded = new HashSet<>();
-        for (String token : config.excludedIds().split(",")) {
-            try {
-                excluded.add(Integer.parseInt(token.trim()));
-            } catch (NumberFormatException ignored) {
-            }
-        }
+        Set<Integer> excluded = excludedItems();
         cooldown.entrySet().removeIf(e -> e.getValue() <= now);
         MarketScan.Top top = new MarketScan.Top();
         int lowFlow = 0, volatilePrice = 0;

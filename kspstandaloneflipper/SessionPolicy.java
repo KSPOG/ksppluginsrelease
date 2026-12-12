@@ -199,7 +199,7 @@ final class SessionPolicy {
         boolean buy = t.phase == Trade.Phase.BUYING;
         return (buy || t.phase == Trade.Phase.SELLING)
                 && t.phase.name().equals(o.state)
-                && o.quantity == (buy ? t.requested : t.purchased - t.soldBefore)
+                && o.quantity == (buy ? t.requested : t.units() - t.soldBefore)
                 && o.price == (buy ? t.buy : t.sell)
                 && o.filled == (buy ? t.purchased : t.sold - t.soldBefore)
                 && o.value == (buy ? t.cost : t.saleValue - t.valueBefore);
