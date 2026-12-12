@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper v1.0.4
+# KSP Standalone GE Flipper v1.0.5
 
 Independent plugin. Does not read or require Flipping CoPilot, its overlays, login, or service.
 
@@ -19,3 +19,19 @@ Unrelated occupied slots no longer block a new flip when a usable slot is free. 
 ## v1.0.4 transaction audit
 
 The account-scoped local journal atomically saves the most recent matched offer snapshot, including slot, state, quantity, filled quantity, price and reported transaction value. On startup the prior record is loaded for review; it is not proof of ownership and does not authorize actions. Overlay shows audit status and last observed completed buy and sale values separately, not realized profit. Automatic recovery, a complete historical ledger and net profit accounting are not included.
+
+## v1.0.5 — persistent observation ledger (partial M1/M2)
+
+The journal now preserves consecutive distinct observations and pre-dispatch intents
+with a schema version, record IDs, timestamps, transaction IDs and an atomic backup.
+Legacy snapshots are retained as review-only records. Malformed or unresolved
+journals block automatic execution rather than permitting new offers. Backups are
+retained for manual recovery; they are not automatically trusted. A completed
+observed sale permits another session, but is not proof of realized net profit.
+Inventory must match a terminal observed purchase before sale dispatch.
+
+Compiled with Eclipse Java compiler targeting Java 11 against the supplied
+Microbot 2.6.74 and Source Loader 2.3.3 JARs. The standalone journal test covers
+account separation, duplicate observations, backup creation and corruption detection.
+Runtime hot reload, automatic recovery, actual tax and profit accounting and history
+UI remain unverified or unimplemented. This is not a stable release.
