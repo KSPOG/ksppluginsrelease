@@ -56,6 +56,7 @@ final class StandaloneFlipperMarket implements AutoCloseable {
     }
     private volatile long attempts, failures, lastMillis, requests, requestFailures;
     private boolean archive;
+    volatile RiskModel risk = RiskModel.EMPTY;
 
     String metrics() {
         return "Market " + status() + "   age " + ageSeconds() + " s   HTTP requests " + requests
@@ -537,8 +538,10 @@ final class StandaloneFlipperMarket implements AutoCloseable {
             long expires = degraded ? fiveStart + 2L * FIVE_MINUTES - 1 : hourExpiry(cachedStamp);
             if (clock.getAsLong() / 1000 > expires)
                 throw new IllegalStateException("Volume expired during refresh");
+            RiskModel riskSnapshot = archive ? tape.risk(next.values(), clock.getAsLong(), degraded) : RiskModel.EMPTY;
             synchronized (this) {
                 if (executor.isShutdown()) return;
+                risk = riskSnapshot;
                 if (renew) {
                     mapping = candidates;
                     mappingAt = now;

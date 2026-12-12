@@ -35,6 +35,10 @@ final class MarketTape {
         return new AutoResearch(dir.resolve("auto-v1"));
     }
 
+    RiskModel risk(Collection<StandaloneFlipperMarket.Quote> quotes, long now, boolean degraded) {
+        return RiskStore.update(dir, quotes, now, degraded);
+    }
+
     private long written = -1;
     volatile PortfolioHistory portfolio = PortfolioHistory.EMPTY;
     volatile StrategyBook strategies = StrategyBook.EMPTY;

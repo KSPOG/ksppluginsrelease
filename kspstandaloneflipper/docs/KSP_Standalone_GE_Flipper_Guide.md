@@ -392,7 +392,30 @@ before intervening. Avoid moving GP during verification.
    If a balance or quantity differs, check GE history and bank stock before any manual
    action. The plugin keeps uncertain exposure reserved. Never archive solely to clear a slot.
 
-## Use Research in 4.3.0
+## Use Research in 4.4.0
+
+### Check why the plugin is holding back GP
+
+1. Open **Dashboard → Research → Risk**. Check **Market ceiling** first.
+   At 0% automatic entries and new automatic funding wait. Existing positions
+   still receive normal collection, review and exit handling.
+2. Check **Exposure** and the two estimated losses. A stressed item receives an
+   extra loss allowance in each scenario. These estimates do not change realized
+   profit. You can still lose more GP than the simulation shows.
+3. Compare the severe estimate with the allowance. For example, Balanced uses
+   18% of 1,000,000 GP, or 180,000 GP. If existing positions would lose 150,000 GP,
+   the remaining 30,000 GP supports at most 150,000 GP of ordinary bids at a 20%
+   shock. Your reserve, item cap and other safeguards can reduce that further.
+4. Look up the item ID under **Restricted items**. The list shows up to 100 items,
+   most restricted first. A 0% item ceiling blocks only that item if the market
+   remains open. Check **Decisions** for the effective budget and rejection counts.
+5. Watch **clean samples**. Each set of three qualifying readings raises the
+   ceiling by 25 percentage points. Repeated quotes and five-minute-only fallback
+   feeds cannot accelerate recovery. Closing the dashboard leaves research active.
+
+With manual capital settings, the scenarios are informational. The plugin
+does not change your saved settings. Public sampling and virtual experiments
+can continue with **Execute offers** off, during Smart Logout or during REVIEW.
 
 ### Check real offer predictions
 

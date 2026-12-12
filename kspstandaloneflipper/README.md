@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 4.3.0
+# KSP Standalone GE Flipper 4.4.0
 
 [Illustrated user guide](docs/KSP_Standalone_GE_Flipper_Guide.md) · Setup, settings, overlay and dashboard screenshots
 
@@ -507,6 +507,42 @@ Invalid active capital, quantity, pricing, loss and exclusion settings pause new
 funding. Correct the setting shown in the status. Pending transfers and owned offers
 continue to reconcile. The scanner rechecks eligibility after saving an intent.
 
+## Adaptive risk and capital protection in 4.4.0
+
+**Research → Risk** reports market breadth, current restrictions and hypothetical
+losses. Automatic capital applies the tighter of the existing drawdown ceiling
+and the market ceiling. Manual capital keeps the existing settings. No new keys
+or journal fields are required. No risk signal sells, cancels or reprices an order.
+
+- The public worker compares the latest low price and slower-side liquidity with
+  moving references. Each qualifying update gives the latest value one eighth
+  of the weight. Both price stamps must advance and the older stamp must move
+  at least five minutes. References restart after a day without observations.
+  Restrictions can tighten on any fresh hourly-backed refresh. Price shocks also
+  use the existing short-term and hourly drawdown measurement.
+- A stressed or falling market or 30% flow decline caps a new item allocation at
+  75% of normal. A 5% price drop or 50% flow decline cuts it to 50%. A 10% price
+  drop or 75% flow collapse blocks new bids for that item. Existing filters,
+  exposure limits, loss limits and members-first ordering still apply.
+- Breadth uses at least 20 fresh items with reference flow of at least 500 and
+  reference low of at least 10 GP. When 10%, 20% or 40% meet the 50% or stronger
+  restriction threshold, the automatic market ceiling becomes 75%, 50% or zero.
+  Zero also pauses new automatic bank funding. Pending receipts still reconcile.
+- Recovery adds 25 percentage points after three clean observations at least
+  five minutes apart. A new adverse reading or a gap over 15 minutes resets progress.
+  Market recovery requires 20 independently advancing healthy items per step.
+  Degraded feeds cannot advance recovery. Public state persists in market-v1/risk-v1.bin
+  using a file lock, gzip integrity checks and atomic replacement. Inactive items
+  expire after 30 days. A damaged snapshot is backed up and recovery starts at zero.
+  Storage errors pause automatic entries while research and settlement continue.
+- Stress tests use the greater of reserved GP and outstanding cost per trade.
+  Model losses at 10% and 20%, plus one percentage point per five points removed
+  from each item ceiling. Display aggregate losses rounded up to whole GP. The severe allowance is
+  14%, 18% or 20% of managed capital for Conservative, Balanced or Aggressive.
+  New bids must fit remaining loss capacity at their own stress rate. The budget
+  is recalculated before dispatch and after each commitment. These assumptions
+  are scenario parameters. Actual losses can exceed them.
+
 ## Adaptive execution intelligence in 4.3.0
 
 Open **Research → Execution** to see account-specific first-offer forecasts.
@@ -645,7 +681,7 @@ Members-first sorting and F2P fallback stay in effect.
 ## Automatic public research
 
 Start the plugin and open **Research → Automatic research** to see progress.
-[Read the illustrated walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-430).
+[Read the illustrated walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-440).
 
 - **Discovery** runs on the existing public market worker in scan and execution modes,
   even with the dashboard closed. A successful hourly-backed feed refresh supplies up
@@ -713,9 +749,9 @@ Closed history remains available for reporting and export.
 - The report worker caches chart ranges and up to 1,538 extrema-preserving indices per
   line. Tab repaints reuse those indices. Settlement totals retain full precision.
 
-## Research and portfolio controls (M6–M10, v4.3.0)
+## Research and portfolio controls (M6–M10, v4.4.0)
 
-See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-430).
+See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-440).
 The 32 existing config keys are unchanged. The optional profile field in a trade is absent
 in older journals. Analysis runs on demand outside the game thread.
 
@@ -785,9 +821,9 @@ to build on relevant pushes to dev. Manual dispatch also requires the dev ref.
 Pull requests never receive dependency URLs through this workflow.
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 74 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 80 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 4.3.0 is a development build
+profile return and hot unload require in-client validation. Version 4.4.0 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -795,7 +831,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 4.3.0 |
+| Area | Existing flipper | Standalone 4.4.0 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 32 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |

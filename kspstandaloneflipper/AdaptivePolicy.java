@@ -6,6 +6,7 @@ import net.runelite.client.plugins.microbot.kspstandaloneflipper.StandaloneFlipp
 final class AdaptivePolicy {
     final boolean capitalAuto, marketAuto, timingAuto, defensive;
     final Pricing profile;
+    final CapitalRisk protection;
     final long pauseSeconds;
     final int exposurePercent;
     final int total, budget, reserve, cap, cash, minTotal, baseStale, waitMinutes, restMinutes;
@@ -26,6 +27,11 @@ final class AdaptivePolicy {
 
     AdaptivePolicy(StandaloneFlipperConfig c, SlotBook positions, long inventory, Ranking ranking,
             long now) {
+        this(c, positions, inventory, ranking, now, RiskModel.EMPTY);
+    }
+
+    AdaptivePolicy(StandaloneFlipperConfig c, SlotBook positions, long inventory, Ranking ranking,
+            long now, RiskModel model) {
         this.ranking = ranking;
         boolean auto = c.automatic();
         capitalAuto = auto && !c.manualCapital();
@@ -45,10 +51,13 @@ final class AdaptivePolicy {
         pauseSeconds = capitalAuto ? ranking.pauseSeconds(now) : 0;
         int trigger = 2 + 2 * risk;
         double drop = ranking.drawdownPct();
-        exposurePercent = !capitalAuto ? 100 : pauseSeconds > 0 ? 0
+        protection = new CapitalRisk(model, positions, total, risk);
+        int realizedLimit = !capitalAuto ? 100 : pauseSeconds > 0 ? 0
                 : drop >= 2 * trigger ? 50 : drop >= trigger ? 75 : 100;
+        exposurePercent = capitalAuto ? Math.min(realizedLimit, model.market.percent) : 100;
         int baseBudget = capitalAuto ? total - reserve : c.budget();
-        budget = (int) ((long) baseBudget * exposurePercent / 100);
+        budget = capitalAuto ? Math.min(protection.ceiling, (int) ((long) baseBudget * exposurePercent / 100))
+                : baseBudget;
         cap =
                 capitalAuto
                         ? (int) (total * (30L + 10 * risk - (defensive ? 5 : 0))
@@ -153,6 +162,7 @@ final class AdaptivePolicy {
         int exposure = cap > 0 || capitalAuto ? Math.min(cap, cash) : cash;
         int allocation = ranking.allocation(q.id, exposure);
         if (reduceForMarket(q)) allocation = (int) (allocation * 3L / 4);
+        if (capitalAuto) allocation = protection.allocation(q, allocation);
         int quantity = capitalAuto ? Math.max(1, flow / (100 - 20 * risk)) : manualQty;
         if (!marketAuto)
             return new Rules(
@@ -220,10 +230,11 @@ final class AdaptivePolicy {
         rows.add(new Object[] {"Exposure limit", exposurePercent + "% of budget",
                 !capitalAuto ? "Manual capital settings"
                         : pauseSeconds > 0 ? "Three losses / new buys paused for " + pauseSeconds + " s"
-                        : exposurePercent < 100 ? "Drawdown reduced budget and item cap"
+                        : exposurePercent < 100 ? "Market or drawdown restriction"
                         : "Full profile limits"});
-        rows.add(
-                new Object[] {"Minimum net", minTotal + " GP", market + " / after estimated fees"});
+        rows.add(new Object[] {"Portfolio stress", protection.severe + " / " + protection.allowance + " GP",
+                protection.model.status + (capitalAuto ? " • see Research → Risk" : " • manual capital")});
+        rows.add(new Object[] {"Minimum net", minTotal + " GP", market + " / after estimated fees"});
         rows.add(
                 new Object[] {
                     "Stale / online / rest",
