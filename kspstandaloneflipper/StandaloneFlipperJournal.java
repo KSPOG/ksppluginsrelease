@@ -104,6 +104,42 @@ final class StandaloneFlipperJournal {
         return new Snapshot(latest(data), trades, receipts);
     }
 
+    // Read only on a user inspection. Retained rows are cumulative, never additive.
+    synchronized ReviewEvidence inspect(Trade selected, StandaloneFlipperScript.View view,
+            long now, Properties expected, ReceiptRecovery receipts) throws IOException {
+        Properties data = ledger();
+        if (!latest(data).equals(expected)) return null;
+        Trade prior = null;
+        long submission = 0, verifiedDebit = 0;
+        int records = 0;
+        String terminal = "";
+        for (Properties row : rows(data)) {
+            if (!selected.id.equals(row.getProperty("transactionId")) || !row.containsKey("trade"))
+                continue;
+            Trade t = Trade.read(row);
+            if (t.item != selected.item || t.requested != selected.requested || t.buy != selected.buy
+                    || (prior != null && (prior.finished() || prior.purchased > t.purchased
+                            || prior.cost > t.cost || prior.sold > t.sold || prior.proceeds > t.proceeds)))
+                return null;
+            if (t.submissionCoins > 0) {
+                if (submission != 0 && submission != t.submissionCoins) return null;
+                submission = t.submissionCoins;
+            }
+            long bid = (long) t.requested * t.buy;
+            if (t.phase == Trade.Phase.BUYING && t.dispatched && submission >= bid
+                    && Long.toString(submission - bid).equals(row.getProperty("gpBalance"))
+                    && java.util.Arrays.asList(row.getProperty("gpDebits", "").split(","))
+                            .contains(t.id)) verifiedDebit = bid;
+            if (!t.terminal.isEmpty()) terminal = t.terminal;
+            records++;
+            prior = t;
+        }
+        if (prior == null || !prior.snapshot().equals(selected.snapshot())
+                || prior.phase != Trade.Phase.REVIEW || prior.purchased <= 0) return null;
+        Long base = receipts.baseline(prior.id);
+        return new ReviewEvidence(prior, view, now, records, submission, verifiedDebit, base, terminal);
+    }
+
     private static Properties[] rows(Properties p) throws IOException {
         Map<String, Properties> rows = new LinkedHashMap<>();
         for (String key : p.stringPropertyNames()) {

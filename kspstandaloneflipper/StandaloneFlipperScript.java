@@ -188,7 +188,7 @@ public final class StandaloneFlipperScript extends Script {
         transfer = null;
         orphan = null;
         funded = closingBank = showing = false;
-        openingEpoch = -1;
+        openingEpoch = closedBankEpoch = -1;
         sessionAction = "Monitoring";
         book = SlotBook.EMPTY;
         session = lifetime = new History.Stats(Collections.emptyList(), 0);
@@ -288,7 +288,11 @@ public final class StandaloneFlipperScript extends Script {
         return config.showLifetime();
     }
 
+    private volatile int closedBankEpoch = -1;
+
     static final class View {
+        int bankEpoch;
+        boolean freshBank;
         int world;
         boolean nearIdle;
         String name;
@@ -330,9 +334,11 @@ public final class StandaloneFlipperScript extends Script {
                                 v.inventory.merge(id, item.getQuantity(), Math::addExact);
                             }
                             ItemContainer bank = client.getItemContainer(InventoryID.BANK);
-                            if (bank != null
-                                    && Rs2Bank.isOpen()
-                                    && Rs2Bank.getBankLiveEpoch() > 0) {
+                            v.bankEpoch = Rs2Bank.getBankLiveEpoch();
+                            boolean bankOpen = Rs2Bank.isOpen();
+                            if (!bankOpen) closedBankEpoch = v.bankEpoch;
+                            if (bank != null && bankOpen && v.bankEpoch > 0) {
+                                v.freshBank = closedBankEpoch >= 0 && v.bankEpoch > closedBankEpoch;
                                 v.bank = 0;
                                 for (Item i : bank.getItems())
                                     if (i != null && i.getId() > 0) {
@@ -989,6 +995,7 @@ public final class StandaloneFlipperScript extends Script {
         try {
             marketState = market.status();
             if (!Microbot.isLoggedIn()) {
+                closedBankEpoch = -1;
                 lateReceipt.clear();
                 refunds.clear();
                 orphan = null;
@@ -1184,7 +1191,7 @@ public final class StandaloneFlipperScript extends Script {
                 if (positions.open.size() == 1) recoverReview(v, now);
                 else {
                     recoveryStatus = active.name + " - " + active.reason;
-                    report("Review pending - new buys paused");
+                    report("Review pending - new buys paused | Check Managed slots");
                 }
                 return;
             }
@@ -1362,6 +1369,8 @@ public final class StandaloneFlipperScript extends Script {
             History.ArchiveRequest request, Trade t, View v, boolean execute) {
         if (t == null || !t.id.equals(request.id) || t.phase != Trade.Phase.REVIEW)
             return "Selected trade is no longer the active REVIEW";
+        if (t.purchased > 0 && request.originalGP == 0)
+            return ReviewEvidence.conflict(t, v, execute);
         if (OrphanRecovery.legacy(t)) {
             if (!execute) return "Enable Execute offers before confirming the legacy refund";
             if (request.originalGP <= 0) return "Original GP confirmation required";
@@ -1406,6 +1415,26 @@ public final class StandaloneFlipperScript extends Script {
             orphanEpoch = -1;
             return "Original GP confirmed - checking GE and bank";
         }
+        if (active.purchased > 0) {
+            if (request.confirmed == null) {
+                ReviewEvidence evidence = journal.inspect(active, v, now, last, lateReceipt);
+                if (evidence == null) return "Journal evidence changed or inconsistent. Restart to verify.";
+                history.confirmReview(evidence);
+                return "Check the evidence for " + active.name + " before confirming";
+            }
+            View fresh = snapshot();
+            Trade resolved = request.confirmed.resolve(active, fresh, config.execute(),
+                    System.currentTimeMillis());
+            if (resolved == null || !running || !Microbot.isLoggedIn()
+                    || !Rs2Bank.verifyBankMirrorAfterOpen(false, closedBankEpoch)
+                    || Rs2Bank.getBankLiveEpoch() != fresh.bankEpoch)
+                return "Trade or bank evidence changed. Inspect again.";
+            long released = SlotBook.exposure(active);
+            active = resolved;
+            persist();
+            return resolved.name + " archived without profit. Released " + released
+                    + " GP of exposure, " + book.reserved + " GP still committed";
+        }
         if (!Rs2Bank.isOpen() || !Rs2Bank.verifyBankMirrorAfterOpen(true, -1))
             return "Bank stock not verified - reopen the bank";
         Trade resolved = Trade.read(active.snapshot());
@@ -1431,7 +1460,7 @@ public final class StandaloneFlipperScript extends Script {
         sessionAction = "Review";
         if (!OrphanRecovery.eligible(t)) {
             recoveryStatus = t.reason;
-            report("Review - " + t.reason);
+            report("Review - " + t.reason + (t.purchased > 0 ? " | Check Managed slots" : ""));
             return;
         }
         if (!sessionAllowed() || !Microbot.isLoggedIn() || unsafeInterface()) {

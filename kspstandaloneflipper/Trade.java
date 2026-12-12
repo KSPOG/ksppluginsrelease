@@ -89,7 +89,9 @@ final class Trade {
 
     String diagnostic() {
         if (stockReview()) return "Stock review - require " + outstanding() + " in inventory";
-        if (awaitingReceipt()) return "Verify receipt from " + coinsBefore + " GP";
+        if (awaitingReceipt()) return "Receipt from " + coinsBefore + " GP — review selected purchase";
+        if (phase == Phase.REVIEW && purchased > 0 && OrphanRecovery.MISSING.equals(reason))
+            return "Missing offer after fill — review selected purchase";
         if (phase == Phase.REVIEW) return "Review blocks new buys";
         if (collecting()) return "Settling from " + coinsBefore + " GP";
         if (phase == Phase.HELD) return "Sale slot reserved";
