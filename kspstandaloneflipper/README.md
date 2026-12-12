@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 2.4.0
+# KSP Standalone GE Flipper 2.4.1
 
 [Illustrated user guide](docs/KSP_Standalone_GE_Flipper_Guide.md) · Setup, settings, overlay and dashboard screenshots
 
@@ -233,8 +233,10 @@ Unconfirmed buy intents and reviews are excluded. Estimates never enter realized
 
 The **Managed slots** tab lists open positions, fills, prices, repricing counts, review reasons and GP exposure.
 Performance compares session, rolling 24-hour, rolling seven-day and lifetime settlements.
-Opportunities shows up to 25 eligible entries in estimated GP/hour order with lower item ID
-breaking ties. Column sorting is local to the table and cannot change order selection.
+Opportunities shows up to 25 eligible entries. With **Allow members items** enabled on a
+members world, members-only items rank first, with F2P fallback. Within each group, estimated
+GP/hour ranks higher first and lower item ID breaks ties. Eligibility and risk checks apply
+before ranking. Allocation can use fewer slots to retain an affordable members bid. Column sorting is local to the table and cannot change order selection.
 The snapshot time is UTC. The table refreshes at most once per five seconds during ordinary
 scanning and can refresh after transitions. Hover over the snapshot label for rejection
 counts and the top candidate’s historical margins. The table is read-only and can retain
@@ -279,6 +281,18 @@ bank for a read-only stock check, even when automatic GP funding is off. Start n
 GE clerk and banker. Each view must remain clear over multiple readings spanning at least
 three seconds. The account, world and inventory GP must match, with no matching stock in
 inventory or bank. The plugin checks again before writing the archive.
+
+Multiple zero-fill reviews share a read-only GE, inventory and fresh bank check. A journal
+checkpoint must identify the verified outstanding debits on the current world. The inventory
+increase above that checkpoint must equal exactly one combination of those bids. Each verified
+archive advances the checkpoint by that bid in the same journal write, so restarting cannot
+reuse the refund. Stock conflicts keep the affected item reserved. Empty slots, an unverified
+bank deposit, missing evidence or ambiguous combinations cannot establish a refund.
+The worker logs each unresolved item and retries after a minute. To resolve an independently
+verified full refund, disable **Execute offers**, reopen the bank, then select the row in
+**Transactions** and choose **Archive reviewed trade**. For a legacy record choose
+**Manual settlement**. After the last blocking archive, the next trading cycle rechecks
+opt-in bank funding within the existing limits.
 
 New buys save actual inventory GP before dispatch. For older journals, the plugin can use
 recorded opening capital only when the reserve is zero, the value is positive and below
@@ -368,9 +382,9 @@ done
 ```
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 29 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 31 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 2.4.0 is a development build
+profile return and hot unload require in-client validation. Version 2.4.1 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -378,7 +392,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 2.4.0 |
+| Area | Existing flipper | Standalone 2.4.1 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 32 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |
@@ -401,6 +415,12 @@ java -ea -cp "$out:$cp" net.runelite.client.plugins.microbot.kspstandaloneflippe
 ```
 
 ## Changelog and Discord release notes
+
+**KSP Standalone GE Flipper 2.4.1 • dev**
+
+- Automatically inspect simultaneous zero-fill reviews and consume verified refunds once.
+- Show stock and GP conflicts in recovery logs and recheck opt-in funding after resolution.
+- Prefer eligible members items on members worlds when enabled, with F2P fallback.
 
 **KSP Standalone GE Flipper 2.4.0 • dev**
 

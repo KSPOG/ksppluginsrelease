@@ -291,6 +291,12 @@ final class SlotBook {
         long[][] costs = minimumCosts(pool.entries, slots, minTotal);
         while (slots > 1 && costs[0][slots] > cash) slots--;
         if (slots == 1) return pool;
+        // A cheaper F2P combination must not displace every eligible members bid.
+        if (pool.best().quote.members) {
+            long first = minimumUnits(pool.best(), minTotal) * pool.best().prices.buy;
+            while (slots > 1 && costs[1][slots - 1] > cash - first) slots--;
+            if (slots == 1) return pool;
+        }
         long remaining = cash;
         double total = 0;
         Map<MarketScan.Entry, Integer> minimum = new LinkedHashMap<>();

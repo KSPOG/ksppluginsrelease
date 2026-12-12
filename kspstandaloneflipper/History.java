@@ -482,7 +482,18 @@ final class History {
                         enqueue(new ArchiveRequest(id, 0));
                         return;
                     }
-                    if (legacyIds.contains(id)) {
+                    boolean legacy = legacyIds.contains(id);
+                    if (legacy) {
+                        int option = JOptionPane.showOptionDialog(frame,
+                                "Choose how to verify " + item + ". For multiple reviews, verify each"
+                                        + " refund independently before using manual settlement.",
+                                "Zero-fill review", JOptionPane.DEFAULT_OPTION,
+                                JOptionPane.WARNING_MESSAGE, null,
+                                new String[] {"Original GP", "Manual settlement", "Cancel"}, "Cancel");
+                        if (option != 0 && option != 1) return;
+                        legacy = option == 0;
+                    }
+                    if (legacy) {
                         String input =
                                 JOptionPane.showInputDialog(
                                         frame,
@@ -510,8 +521,8 @@ final class History {
                     } else if (JOptionPane.showConfirmDialog(
                                     frame,
                                     item
-                                            + " — confirm manual settlement in scan mode with the"
-                                            + " bank open.\n"
+                                            + " — confirm you verified no fills and a full refund."
+                                            + " Disable Execute offers and reopen the bank.\n"
                                             + "No matching stock or offers may remain. This"
                                             + " excludes the trade from profit.",
                                     "Archive review",
