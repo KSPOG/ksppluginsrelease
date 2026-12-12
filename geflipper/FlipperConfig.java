@@ -77,4 +77,7 @@ public interface FlipperConfig extends Config
     {
         return 2500;
     }
+    @ConfigItem(keyName = "showOverlay", name = "Show overlay",
+        description = "Display runtime, session profit and GE activity", position = 6)
+    default boolean showOverlay() { return true; }
 }
