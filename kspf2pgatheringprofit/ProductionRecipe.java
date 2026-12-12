@@ -13,16 +13,31 @@ import net.runelite.api.Skill;
 import net.runelite.client.plugins.microbot.kspf2pgatheringprofit.ProcessingProfitMethod.Ingredient;
 import net.runelite.client.plugins.microbot.kspf2pgatheringprofit.ProcessingProfitMethod.ProductionType;
 
-record ProductionRecipe(Skill skill, int level, ProductionType type, int outputId,
+final class ProductionRecipe
+{
+    private final Skill skill;
+    private final int level;
+    private final ProductionType type;
+    private final int outputId;
+    private final int outputQuantity;
+    private final List<Ingredient> ingredients;
+    private final List<Integer> reusableTools;
+    private final List<Ingredient> consumables;
+    private final double xpPerSuccess;
+    private final int attemptsPerHour;
+    private final double successProbability;
+    private final Station station;
+    private final Interface interaction;
+    private final int feePerAttempt;
+
+    enum Station { NONE, FURNACE, SPINNING_WHEEL, RANGE, ANVIL, TANNER }
+    enum Interface { SINGLE_ACTION, MAKE_QUANTITY, FURNACE_SMELTING, GOLD_JEWELLERY, ANVIL_SMITHING }
+
+    ProductionRecipe(Skill skill, int level, ProductionType type, int outputId,
                         int outputQuantity, List<Ingredient> ingredients,
                         List<Integer> reusableTools, List<Ingredient> consumables,
                         double xpPerSuccess, int attemptsPerHour, double successProbability,
                         Station station, Interface interaction, int feePerAttempt)
-{
-    enum Station { NONE, FURNACE, SPINNING_WHEEL, RANGE, ANVIL, TANNER }
-    enum Interface { SINGLE_ACTION, MAKE_QUANTITY, FURNACE_SMELTING, GOLD_JEWELLERY, ANVIL_SMITHING }
-
-    ProductionRecipe
     {
         Objects.requireNonNull(skill);
         Objects.requireNonNull(type);
@@ -45,6 +60,65 @@ record ProductionRecipe(Skill skill, int level, ProductionType type, int outputI
         for (Ingredient ingredient : ingredients) addItem(ids, ingredient.itemId);
         for (Ingredient consumable : consumables) addItem(ids, consumable.itemId);
         for (int tool : reusableTools) addItem(ids, tool);
+
+        this.skill = skill;
+        this.level = level;
+        this.type = type;
+        this.outputId = outputId;
+        this.outputQuantity = outputQuantity;
+        this.ingredients = ingredients;
+        this.reusableTools = reusableTools;
+        this.consumables = consumables;
+        this.xpPerSuccess = xpPerSuccess;
+        this.attemptsPerHour = attemptsPerHour;
+        this.successProbability = successProbability;
+        this.station = station;
+        this.interaction = interaction;
+        this.feePerAttempt = feePerAttempt;
+    }
+
+    public Skill skill() { return skill; }
+    public int level() { return level; }
+    public ProductionType type() { return type; }
+    public int outputId() { return outputId; }
+    public int outputQuantity() { return outputQuantity; }
+    public List<Ingredient> ingredients() { return ingredients; }
+    public List<Integer> reusableTools() { return reusableTools; }
+    public List<Ingredient> consumables() { return consumables; }
+    public double xpPerSuccess() { return xpPerSuccess; }
+    public int attemptsPerHour() { return attemptsPerHour; }
+    public double successProbability() { return successProbability; }
+    public Station station() { return station; }
+    public Interface interaction() { return interaction; }
+    public int feePerAttempt() { return feePerAttempt; }
+
+    @Override
+    public boolean equals(Object obj)
+    {
+        if (this == obj) return true;
+        if (!(obj instanceof ProductionRecipe)) return false;
+        ProductionRecipe other = (ProductionRecipe) obj;
+        return skill == other.skill
+                && level == other.level
+                && type == other.type
+                && outputId == other.outputId
+                && outputQuantity == other.outputQuantity
+                && ingredients.equals(other.ingredients)
+                && reusableTools.equals(other.reusableTools)
+                && consumables.equals(other.consumables)
+                && Double.compare(xpPerSuccess, other.xpPerSuccess) == 0
+                && attemptsPerHour == other.attemptsPerHour
+                && Double.compare(successProbability, other.successProbability) == 0
+                && station == other.station
+                && interaction == other.interaction
+                && feePerAttempt == other.feePerAttempt;
+    }
+
+    @Override
+    public int hashCode()
+    {
+        return Objects.hash(skill, level, type, outputId, outputQuantity, ingredients, reusableTools,
+                consumables, xpPerSuccess, attemptsPerHour, successProbability, station, interaction, feePerAttempt);
     }
 
     private static void addItem(Set<Integer> ids, int itemId)

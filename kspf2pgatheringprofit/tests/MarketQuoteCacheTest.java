@@ -34,9 +34,12 @@ public final class MarketQuoteCacheTest
         cache.clear();
         check(cache.quote(1).sell() == 100 && calls.get() == 6);
 
-        for (int id = 2; id <= 513; id++) check(cache.quote(id).sell() == 100);
+        for (int id = 2; id <= 512; id++) check(cache.quote(id).sell() == 100);
         int before = calls.get();
+        check(cache.quote(1).sell() == 100 && calls.get() == before);
+        check(cache.quote(513).sell() == 100 && calls.get() == before + 1);
         check(cache.quote(1).sell() == 100 && calls.get() == before + 1);
+        check(cache.quote(2).sell() == 100 && calls.get() == before + 2);
         System.out.println("Shared market quote cache tests passed.");
     }
 

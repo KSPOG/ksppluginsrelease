@@ -1,6 +1,7 @@
 package net.runelite.client.plugins.microbot.kspf2pgatheringprofit;
 
 import java.util.LinkedHashMap;
+import java.util.Objects;
 import java.util.function.IntFunction;
 import java.util.function.LongSupplier;
 import org.slf4j.Logger;
@@ -16,8 +17,36 @@ final class MarketQuoteCache
     private static final int CAPACITY = 512;
     private static final Quote UNAVAILABLE = new Quote(0, 0);
 
-    record Quote(int buy, int sell)
+    static final class Quote
     {
+        private final int buy;
+        private final int sell;
+
+        Quote(int buy, int sell)
+        {
+            this.buy = buy;
+            this.sell = sell;
+        }
+
+        public int buy() { return buy; }
+        public int sell() { return sell; }
+
+        @Override
+        public boolean equals(Object obj)
+        {
+            if (this == obj) return true;
+            if (!(obj instanceof Quote)) return false;
+            Quote other = (Quote) obj;
+            return buy == other.buy
+                    && sell == other.sell;
+        }
+
+        @Override
+        public int hashCode()
+        {
+            return Objects.hash(buy, sell);
+        }
+
         int conservativeValue()
         {
             return Math.min(buy, sell);
@@ -52,7 +81,7 @@ final class MarketQuoteCache
         long requestedAt = clock.getAsLong();
         long now = requestedAt;
         Observation observation = observations.computeIfAbsent(id, ignored -> new Observation(requestedAt));
-        if (observations.size() > CAPACITY) observations.pollFirstEntry();
+        if (observations.size() > CAPACITY) observations.remove(observations.keySet().iterator().next());
 
         if (now >= observation.nextRequestAt)
         {

@@ -17,7 +17,7 @@ public final class ProductionRecipeTest
             check(KspF2pGatheringProfitConfig.ProcessingTarget.valueOf(method.name()) != null);
             ProductionRecipe recipe = method.recipe;
             check(recipe.outputQuantity() == 1 && recipe.outputId() == method.outputId);
-            check(recipe.ingredients().getFirst().itemId == method.firstId);
+            check(recipe.ingredients().get(0).itemId == method.firstId);
             if (method.secondId > 0)
                 check(recipe.ingredients().get(1).quantity == method.secondAmount);
         }
