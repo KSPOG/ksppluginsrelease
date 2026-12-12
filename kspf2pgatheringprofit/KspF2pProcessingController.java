@@ -45,6 +45,7 @@ final class KspF2pProcessingController
     private volatile long yieldSamples;
 
     long yieldSamples() { return yieldSamples; }
+    private BatchProgress progress;
     private GeCollectionJournal batchJournal;
     private int firstBefore, secondBefore, threadBefore, outputBefore;
     private int recordedAttempts, recordedOutputs, recordedThread;
@@ -461,7 +462,8 @@ final class KspF2pProcessingController
         var preferredBank = tanning ? TanningProduction.BANK : spinning ? WoolSpinningProduction.BANK : rangeCooking ? FishRangeProduction.BANK : null;
         if (transfer != null)
         {
-            BankTransfer.Result result = transfer.observe(Rs2Inventory.itemQuantity(transfer.item), now, Rs2Bank.getBankLiveEpoch());
+            BankTransfer.Result result = transfer.observe(Rs2Inventory.itemQuantity(transfer.item), now,
+                    Rs2Bank.getBankLiveEpoch(), ge.transferCount(transfer.bankItem));
             if (result != BankTransfer.Result.COMPLETE)
             {
                 bankActionBlocked = result == BankTransfer.Result.REVIEW;
@@ -516,7 +518,7 @@ final class KspF2pProcessingController
             made += gain;
             unsoldProduced += gain;
             grossOutputValue += gain * (long) unitPrice(recipe.outputId);
-            int attempts = recipe.recipe.attemptsConsumed(lastInputCount, remaining);
+            int attempts = progress.newAttempts(remaining, recordedAttempts);
             batchAttempts += attempts;
             recordedAttempts += attempts;
             recordedOutputs += gain;
@@ -570,6 +572,13 @@ final class KspF2pProcessingController
                 || (recipe.productionType == ProcessingProfitMethod.ProductionType.ANVIL_SMITHING
                 && AnvilProduction.hasMixedBars(recipe.firstId, Rs2Inventory::itemQuantity)))
         {
+            if (inventoryApproved && !progress.settled(remaining, recordedAttempts, recordedOutputs,
+                    burnt - startBurnt, batchLevel > 0))
+            {
+                productionBlocked = Rs2Bank.isOpen() || now - lastProgressAt >= NO_PROGRESS_MS;
+                status = productionBlocked ? "Batch counts disagree: review" : "Waiting for final batch counts";
+                return;
+            }
             // Bank travel and withdrawal are not processing stalls. Restart
             // the production watchdog only after the next actual click.
             if (inventoryApproved && batchLevel > 0 && !Rs2Bank.isOpen() && remaining == 0)
@@ -792,6 +801,7 @@ final class KspF2pProcessingController
                 return;
             }
             policy.commit(projection.getAsInt(), recipe.unitsHour, held);
+            progress = new BatchProgress(recipe, remaining);
             inventoryApproved = true;
             batchLevel = estimatedBurns() ? cookingLevel : 0;
             startBurnt = burnt;
@@ -998,13 +1008,15 @@ final class KspF2pProcessingController
 
     private void trackBankAction(int itemId, int withdrawal)
     {
+        Rs2ItemModel carried = withdrawal == 0 ? Rs2Inventory.get(itemId) : null;
+        int bankItem = carried != null && carried.isNoted() ? carried.getUnNotedId() : itemId;
         transfer = new BankTransfer(itemId, Rs2Inventory.itemQuantity(itemId), withdrawal,
-                System.currentTimeMillis(), Rs2Bank.getBankLiveEpoch());
+                System.currentTimeMillis(), Rs2Bank.getBankLiveEpoch(), bankItem, ge.transferCount(bankItem));
     }
 
     boolean awaitingAction()
     {
-        return transfer != null || feePending || productionClickAt > 0;
+        return transfer != null || feePending || productionClickAt > 0 || inventoryApproved;
     }
 
     void appendCarriedSales(Map<Integer, Integer> carried)

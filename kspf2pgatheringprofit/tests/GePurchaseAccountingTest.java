@@ -13,6 +13,9 @@ public final class GePurchaseAccountingTest
         check(!GePurchaseAccounting.validFill(10, 4, 50, 200, false, true));
         check(GePurchaseAccounting.validFill(10, 0, 50, 0, false, false));
         check(GePurchaseAccounting.validFill(2, 2, Integer.MAX_VALUE, 4000000000L, true, true));
+        check(GePurchaseAccounting.returnedStock(20, 20, 0, 0));
+        check(!GePurchaseAccounting.returnedStock(20, 20, 0, 1));
+        check(!GePurchaseAccounting.returnedStock(20, 0, 0, 20));
         check(GePurchaseAccounting.returnedStock(50, 20, 10, 30));
         check(GePurchaseAccounting.returnedStock(30, 0, 30, 30));
         check(!GePurchaseAccounting.returnedStock(50, 20, 10, 20));
