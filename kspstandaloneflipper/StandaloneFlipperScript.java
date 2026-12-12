@@ -56,6 +56,48 @@ public final class StandaloneFlipperScript extends Script {
     private String itemName,account;
     private boolean buySubmitted,sellSubmitted;
     private long nextAction;
+    private StandaloneFlipperJournal journal;
+    private Properties lastObserved=new Properties();
+    private volatile String recoveryStatus="Not loaded";
+    private volatile long observedBuyCost, observedSaleValue;
+    String recoveryStatus(){return recoveryStatus;}
+    long observedBuyCost(){return observedBuyCost;}
+    long observedSaleValue(){return observedSaleValue;}
+
+    private void observeTransaction(GrandExchangeOffer offer, int slot){
+        if(journal==null)return;
+        Properties snapshot=new Properties();
+        snapshot.setProperty("itemId",Integer.toString(offer.getItemId()));
+        snapshot.setProperty("slot",Integer.toString(slot));
+        snapshot.setProperty("state",offer.getState().name());
+        snapshot.setProperty("quantity",Integer.toString(offer.getTotalQuantity()));
+        snapshot.setProperty("filled",Integer.toString(offer.getQuantitySold()));
+        snapshot.setProperty("price",Integer.toString(offer.getPrice()));
+        snapshot.setProperty("spent",Integer.toString(offer.getSpent()));
+        if(snapshot.equals(lastObserved))return;
+        try{
+            journal.save(snapshot);
+            lastObserved=snapshot;
+            recoveryStatus="Observed offer recorded";
+            LOG.info("Standalone Flipper | journal observed slot={} item={} state={} filled={} spent={}",slot,offer.getItemId(),offer.getState(),offer.getQuantitySold(),offer.getSpent());
+        }catch(java.io.IOException ex){
+            recoveryStatus="Journal write failed";
+            LOG.warn("Standalone Flipper | journal write failed",ex);
+        }
+    }
+
+    private void loadJournal(String name){
+        if(journal!=null)return;
+        journal=new StandaloneFlipperJournal(name);
+        try{
+            lastObserved=journal.load();
+            recoveryStatus=lastObserved.isEmpty()?"No previous record":"Previous offer recorded - review";
+            LOG.info("Standalone Flipper | journal loaded state={} item={} slot={}",lastObserved.getProperty("state","none"),lastObserved.getProperty("itemId","-"),lastObserved.getProperty("slot","-"));
+        }catch(java.io.IOException|IllegalArgumentException ex){
+            recoveryStatus="Journal read failed";
+            LOG.warn("Standalone Flipper | journal read failed",ex);
+        }
+    }
     private int ownedSlot=-1;
     private Set<Integer> occupiedItemIds=Collections.emptySet();
     private String previousSlots="";
@@ -98,6 +140,7 @@ public final class StandaloneFlipperScript extends Script {
         if(name.isEmpty()){report("Waiting for player data");return;}
         if(account!=null&&!account.equals(name)){report("Account changed - restart required");return;}
         account=name;
+        loadJournal(name);
         long now=System.currentTimeMillis();
         if(now<nextAction)return;
         GrandExchangeOffer[] offers=Microbot.getClientThread().runOnClientThreadOptional(()->client.getGrandExchangeOffers().clone()).orElse(null);
@@ -132,6 +175,7 @@ public final class StandaloneFlipperScript extends Script {
                 report("Offer identity mismatch - manual review");return;
             }
             ownedSlot=matchSlot;ownedSlots=1;
+            observeTransaction(active,matchSlot);
         }else{ownedSlots=0;ownedSlot=-1;}
         if(active!=null){
             GrandExchangeOfferState state=active.getState();
@@ -139,6 +183,8 @@ public final class StandaloneFlipperScript extends Script {
                 report("Waiting for "+state+" "+itemName+" ("+active.getQuantitySold()+"/"+active.getTotalQuantity()+")");return;
             }
             if(state==GrandExchangeOfferState.BOUGHT||state==GrandExchangeOfferState.SOLD||state==GrandExchangeOfferState.CANCELLED_BUY||state==GrandExchangeOfferState.CANCELLED_SELL){
+                if(state==GrandExchangeOfferState.BOUGHT)observedBuyCost=active.getSpent();
+                if(state==GrandExchangeOfferState.SOLD)observedSaleValue=active.getSpent();
                 if(!open())return;
                 report("Collecting "+itemName);
                 if(ownedSlot<0||ownedSlot>=GrandExchangeSlots.values().length){report("Owned slot unavailable");return;}
