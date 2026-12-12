@@ -100,7 +100,7 @@ final class StandaloneFlipperMarket implements AutoCloseable {
         return this.quote(quote.id) == quote;
     }
 
-    private synchronized Quote quote(int id) {
+    synchronized Quote quote(int id) {
         return usable() ? quotes.get(id) : null;
     }
 

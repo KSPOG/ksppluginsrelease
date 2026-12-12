@@ -65,9 +65,17 @@ public final class CompatibilityTest {
                         "showLifetime",
                         "showHistory",
                         "volatility",
-                        "itemCap"));
-        assert keys.size() == 22;
+                        "itemCap",
+                        "fundFromBank",
+                        "abortStale",
+                        "staleMinutes",
+                        "smartWaiting",
+                        "waitMinutes",
+                        "restMinutes"));
+        assert keys.size() == 25
+                && keys.containsAll(Set.of("maxLossGp", "maxReprices", "repriceStale"));
         StandaloneFlipperConfig defaults = new StandaloneFlipperConfig() {};
+        assert !defaults.repriceStale() && defaults.maxLossGp() == 0 && defaults.maxReprices() == 2;
         assert !defaults.fundFromBank() && !defaults.abortStale() && !defaults.smartWaiting();
         assert StandaloneFlipperPlugin.class
                 .getAnnotation(net.runelite.client.plugins.PluginDescriptor.class)

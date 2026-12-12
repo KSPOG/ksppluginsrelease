@@ -46,6 +46,51 @@ final class Trade {
     int item, requested, buy, sell, slot, purchased, sold;
     boolean partial;
     long abortAt;
+    boolean dispatched, abortSent;
+    int soldBefore, reprices;
+    long valueBefore;
+
+    boolean uncertainIntent() {
+        return !dispatched && (phase == Phase.BUY_INTENT || phase == Phase.SELL_INTENT);
+    }
+
+    boolean retrySale() {
+        return phase == Phase.HELD && "CANCELLED_SELL".equals(terminal);
+    }
+
+    boolean permits(int price, int maxLoss) {
+        return price > 0
+                && outstanding() > 0
+                && (price - StandaloneFlipperStrategy.tax(price)) * outstanding()
+                        >= cost - proceeds - Math.max(0, maxLoss);
+    }
+
+    int replacement(int high, int maxLoss) {
+        if (!retrySale() || high <= 0 || sell <= 1) return 0;
+        int target = Math.min(high, sell - 1);
+        if (!permits(sell - 1, maxLoss)) return 0;
+        int upper = sell - 1;
+        while (target < upper) {
+            int mid = target + (upper - target) / 2;
+            if (permits(mid, maxLoss)) upper = mid;
+            else target = mid + 1;
+        }
+        return target;
+    }
+
+    void beginSale(int nextSlot, int price) {
+        if (phase != Phase.HELD || outstanding() <= 0 || price <= 0)
+            throw new IllegalStateException("Invalid sale");
+        if (retrySale()) reprices++;
+        slot = nextSlot;
+        sell = price;
+        soldBefore = sold;
+        valueBefore = saleValue;
+        abortAt = 0;
+        abortSent = dispatched = false;
+        terminal = "";
+        phase = Phase.SELL_INTENT;
+    }
 
     Trade(int item, String name, int requested, int buy, int sell, int slot) {
         this.item = item;
@@ -113,9 +158,9 @@ final class Trade {
             review("Unexpected offer transition");
             return;
         }
-        int count = b ? requested : purchased;
-        int previous = b ? purchased : sold;
-        long value = b ? cost : saleValue;
+        int count = b ? requested : purchased - soldBefore;
+        int previous = b ? purchased : sold - soldBefore;
+        long value = b ? cost : saleValue - valueBefore;
         boolean cancelled = (b ? "CANCELLED_BUY" : "CANCELLED_SELL").equals(o.state);
         boolean done = (b ? "BOUGHT" : "SOLD").equals(o.state);
         if (o.item != item
@@ -138,8 +183,8 @@ final class Trade {
             cost = o.value;
             if (purchased > 0 && boughtAt == 0) boughtAt = System.currentTimeMillis();
         } else {
-            sold = o.filled;
-            saleValue = o.value;
+            sold = soldBefore + o.filled;
+            saleValue = Math.addExact(valueBefore, o.value);
         }
         phase = b ? Phase.BUYING : Phase.SELLING;
         if (done || cancelled) {
@@ -158,6 +203,10 @@ final class Trade {
     }
 
     void settle(int held, long coins) {
+        settle(held, coins, 0);
+    }
+
+    void settle(int held, long coins, int retryLimit) {
         if (phase == Phase.COLLECT_BUY) {
             if (held != purchased || coins - coinsBefore != (long) buy * requested - cost) {
                 review("Purchase inventory or refund mismatch");
@@ -166,18 +215,29 @@ final class Trade {
             phase = purchased == 0 ? Phase.CANCELLED : Phase.HELD;
         } else if (phase == Phase.COLLECT_SELL) {
             long received = coins - coinsBefore;
-            long maxFee = Math.min(5_000_000L * sold, saleValue / 50);
+            long gross = saleValue - valueBefore;
+            int units = sold - soldBefore;
+            long maxFee = Math.min(5_000_000L * units, gross / 50);
             if (held != outstanding()
-                    || received < saleValue - maxFee
-                    || received > saleValue
-                    || (sold > 0 && received <= 0)) {
+                    || received < gross - maxFee
+                    || received > gross
+                    || (units > 0 && received <= 0)) {
                 review("Sale inventory or GP mismatch");
                 return;
             }
-            proceeds = received;
-            if (received < saleValue) tax = saleValue - received;
+            proceeds = Math.addExact(proceeds, received);
+            if (units > 0)
+                tax = received < gross && (soldBefore == 0 || tax >= 0) ? saleValue - proceeds : -1;
+            if (outstanding() > 0) {
+                if (abortSent
+                        && abortAt > 0
+                        && "CANCELLED_SELL".equals(terminal)
+                        && reprices < retryLimit) phase = Phase.HELD;
+                else review("Cancelled sale with returned stock");
+                return;
+            }
+            if (reprices > 0 && sold == requested && "SOLD".equals(terminal)) partial = false;
             phase = partial ? Phase.CANCELLED : Phase.COMPLETE;
-            if (outstanding() > 0) review("Cancelled sale with returned stock");
         } else {
             review("Collection was never requested");
         }
@@ -210,6 +270,12 @@ final class Trade {
                 || t.purchased > t.requested
                 || t.sold < 0
                 || t.sold > t.purchased
+                || t.soldBefore < 0
+                || t.soldBefore > t.sold
+                || t.valueBefore < 0
+                || t.valueBefore > t.saleValue
+                || t.reprices < 0
+                || t.reprices > 10
                 || t.cost < 0
                 || t.proceeds < 0
                 || t.saleValue < 0

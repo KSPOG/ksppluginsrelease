@@ -187,7 +187,7 @@ public interface StandaloneFlipperConfig extends Config {
             name = "Fund from bank",
             description =
                     "Once per start, withdraw only the missing GP up to the configured cap plus"
-                        + " reserve.",
+                            + " reserve.",
             position = 17,
             section = sessionSection)
     default boolean fundFromBank() {
@@ -197,7 +197,8 @@ public interface StandaloneFlipperConfig extends Config {
     @ConfigItem(
             keyName = "abortStale",
             name = "Cancel stale offers",
-            description = "Abort only the verified managed slot. Returned sale stock needs review.",
+            description =
+                    "Abort only the verified managed slot. Repricing is configured separately.",
             position = 18,
             section = sessionSection)
     default boolean abortStale() {
@@ -219,7 +220,7 @@ public interface StandaloneFlipperConfig extends Config {
             name = "Smart logout",
             description =
                     "Log out during unchanged offers and return once using the same active"
-                        + " profile.",
+                            + " profile.",
             position = 20,
             section = sessionSection)
     default boolean smartWaiting() {
@@ -244,5 +245,39 @@ public interface StandaloneFlipperConfig extends Config {
             section = sessionSection)
     default int restMinutes() {
         return 5;
+    }
+
+    @ConfigItem(
+            keyName = "repriceStale",
+            name = "Reprice stale sales",
+            description =
+                    "After automatic cancellation, sell only verified returned stock at a fresh"
+                        + " price.",
+            position = 23,
+            section = sessionSection)
+    default boolean repriceStale() {
+        return false;
+    }
+
+    @ConfigItem(
+            keyName = "maxReprices",
+            name = "Maximum sale reprices",
+            description = "Maximum replacement offers per transaction (0 to 10).",
+            position = 24,
+            section = sessionSection)
+    default int maxReprices() {
+        return 2;
+    }
+
+    @ConfigItem(
+            keyName = "maxLossGp",
+            name = "Maximum loss per trade (GP)",
+            description =
+                    "Projected net loss allowed across all sale attempts after estimated tax. Zero"
+                        + " requires break-even or better.",
+            position = 25,
+            section = sessionSection)
+    default int maxLossGp() {
+        return 0;
     }
 }

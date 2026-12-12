@@ -42,6 +42,26 @@ final class SessionPolicy {
             deadline = now + 12000;
         }
 
+        java.util.Properties snapshot(String state) {
+            java.util.Properties p = new java.util.Properties();
+            p.setProperty("state", state);
+            p.setProperty("inventory", Long.toString(inventory));
+            p.setProperty("bank", Long.toString(bank));
+            p.setProperty("amount", Integer.toString(amount));
+            p.setProperty("deadline", Long.toString(deadline));
+            return p;
+        }
+
+        static Withdrawal restore(java.util.Properties p) {
+            if (!"BANK_PENDING".equals(p.getProperty("state")))
+                throw new IllegalArgumentException();
+            return new Withdrawal(
+                    Long.parseLong(p.getProperty("inventory")),
+                    Long.parseLong(p.getProperty("bank")),
+                    Integer.parseInt(p.getProperty("amount")),
+                    Long.parseLong(p.getProperty("deadline")) - 12000);
+        }
+
         Receipt check(long coins, long remaining, long now) {
             if (coins == inventory + amount && remaining == bank - amount) return Receipt.CONFIRMED;
             if (now >= deadline
@@ -78,10 +98,10 @@ final class SessionPolicy {
         boolean buy = t.phase == Trade.Phase.BUYING;
         return (buy || t.phase == Trade.Phase.SELLING)
                 && t.phase.name().equals(o.state)
-                && o.quantity == (buy ? t.requested : t.purchased)
+                && o.quantity == (buy ? t.requested : t.purchased - t.soldBefore)
                 && o.price == (buy ? t.buy : t.sell)
-                && o.filled == (buy ? t.purchased : t.sold)
-                && o.value == (buy ? t.cost : t.saleValue);
+                && o.filled == (buy ? t.purchased : t.sold - t.soldBefore)
+                && o.value == (buy ? t.cost : t.saleValue - t.valueBefore);
     }
 
     static final class Rest {

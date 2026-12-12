@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 2.0.1
+# KSP Standalone GE Flipper 2.0.3
 
 Start near a GE clerk with inventory coins and two empty inventory spaces. Scan mode is the default.
 Enable **Execute offers** for one managed order at a time. Avoid changing offers, coins or stock while
@@ -13,18 +13,27 @@ A purchase starts a conservative four-hour item cooldown. Bank funding is option
 
 ## Session controls
 
-All three automatic actions are off by default. They also require Execute offers.
+All automatic actions are off by default. They also require Execute offers.
 Use a single account and start close to a banker and GE clerk. Timing settings are clamped to 1–1,440 minutes.
 
 * **Fund from bank** checks the balance once per start when no order needs recovery.
   Target GP is the smaller positive investment cap plus the reserve. The plugin withdraws
   the shortfall up to the available bank GP. It never deposits your inventory or sells bank stock.
-  Both balances must reconcile within 12 seconds. Inspect an uncertain withdrawal before restarting.
+  Before withdrawal the journal stores both balances and the amount. On restart a pending
+  transfer requires a live bank snapshot. If funding is disabled, open the bank manually.
+  Matching deltas confirm receipt even after restart. Unchanged balances after 12 seconds
+  skip funding for this session. Conflicting balances block execution for review.
 * **Cancel stale offers** requests one abort after 15 minutes without progress by default.
   The plugin checks slot, item, side, quantity, price, fill, value and available widget action.
   A missing action leaves the order untouched. An unconfirmed abort moves to review after 15 seconds.
   A zero-fill cancelled buy gets a cooldown equal to the stale interval.
-  Automatic repricing and loss-taking are excluded.
+* **Reprice stale sales** also requires **Cancel stale offers**. Only automatically aborted
+  sales with verified GP and returned stock qualify. The default allows two replacements
+  per trade (range 0–10). Each uses the lower of the fresh high and the prior price minus
+  one GP, raised if needed to respect **Maximum loss per trade (GP)**. The default is zero.
+  The limit uses confirmed proceeds plus projected remaining proceeds after estimated tax,
+  less actual purchase cost. If no lower price fits, the trade stops for review.
+  The limit applies at submission and cannot guarantee the realized result.
 * **Smart logout** waits five minutes online by default. It closes the GE and checks the
   pending order again before logging out. A changed fill restarts the timer. Stale handling
   takes priority. The default offline wait is five minutes. A confirmed logout permits one
@@ -37,10 +46,12 @@ Use a single account and start close to a banker and GE clerk. Timing settings a
 The account-name journal lives under ~/.runelite/ksp/standalone-flipper. Each change writes a cumulative
 snapshot with a checksum, an atomic replacement and a previous-file backup. An observed order must
 match slot, side, item, price, quantity and monotonic fills. The game exposes no unique order ID, so
-a manually recreated identical order cannot be distinguished. Interrupted unconfirmed intents, missing
+a manually recreated identical order cannot be distinguished. After restart, a recorded successful dispatch still requires an exact matching offer.
+The plugin never automatically repeats an interrupted submission. Unconfirmed intents, missing
 offers, conflicting stock and unresolved old snapshots require manual review. A recorded collection
 can settle after restart if the slot cleared and inventory agrees. Partial buy cancellation can sell
-only the confirmed stock. Partial sales with returned stock stop for review.
+only the confirmed stock. A replacement starts with zero fills and only the remaining stock. The
+journal carries prior sale totals forward. Manual cancellations with returned stock require review.
 
 For manual review, disable execution and stop the plugin. Check the GE, inventory and bank. Preserve
 the account file and .bak before any repair. A backup can be restored by copying it over the primary
@@ -51,7 +62,7 @@ Toggle **Open history and CSV export** to open the sortable table. Type a filter
 Export writes visible rows to a new file. Time windows are rolling 24 hours and 7 days.
 The sale field is the API value. Received GP is the inventory increase during collection.
 Tax is blank if the field and received amount coincide. No second estimated fee is deducted.
-Net and ROI include only completely settled, uncancelled trades. Simultaneous external coin changes
+Net and ROI include only fully settled requested quantities, including completed replacements. Simultaneous external coin changes
 can invalidate this measurement. GP/hour uses plugin uptime. Projected stock profit uses the target price.
 
 ## Validation and parity
@@ -68,9 +79,9 @@ done
 ```
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The seven assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The eight assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 2.0.1 is a development build
+profile return and hot unload require in-client validation. Version 2.0.3 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Parity with geflipper
@@ -78,13 +89,18 @@ on dev pending that validation. No stable binary has been published.
 | Area | Standalone behavior |
 |---|---|
 | Recommendations | Independent Wiki scanner and ranking. External service, overlay reading and account integration excluded. |
-| Offers | One verified slot, individual collection and optional stale abort. No bulk collection or price modification. |
+| Offers | One verified slot, individual collection and optional stale abort. Optional replacement of verified returned stock. |
 | Banking | Optional capped GP withdrawal, noted stock normalization and inventory guards. No bulk deposit or unrelated liquidation. |
 | Statistics | Persistent account ledger, period results, CSV and per-trade review. Ambiguous settlements excluded. |
 | Session | Optional same-profile return after an unchanged offer. Manual login after interrupted sessions. |
 | Diagnostics | Overlay, transition logs, settlement evidence, bank receipts and market errors. |
 
 ## Changelog and Discord release notes
+
+**KSP Standalone GE Flipper 2.0.2–2.0.3**
+- Recover dispatched orders and bank withdrawals from the account journal.
+- Reconcile partial sale proceeds across restarts without counting prior fills twice.
+- Keep all 22 previous settings and add repriceStale, maxReprices and maxLossGp.
 
 **KSP Standalone GE Flipper 2.0.1**
 - Retry a delayed or invalid hourly response using the previous completed UTC hour. Reuse validated hourly data only while fresh. Logs include the endpoint, received and expected Unix timestamps and age in seconds.

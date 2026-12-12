@@ -328,10 +328,15 @@ public final class StandaloneFlipperScript extends Script {
             Trade t = Trade.read(last);
             if (!t.finished()) {
                 active = t;
-                if (t.phase == Trade.Phase.BUY_INTENT || t.phase == Trade.Phase.SELL_INTENT)
+                if (t.uncertainIntent())
                     review("Interrupted submission without confirmed ownership");
             }
-        } else if (!last.isEmpty() && !"CLOSED_OBSERVED".equals(last.getProperty("state"))) {
+        } else if ("BANK_PENDING".equals(last.getProperty("state"))) {
+            transfer = SessionPolicy.Withdrawal.restore(last);
+        } else if (!"BANK_CONFIRMED".equals(last.getProperty("state"))
+                && !"BANK_UNCHANGED".equals(last.getProperty("state"))
+                && !last.isEmpty()
+                && !"CLOSED_OBSERVED".equals(last.getProperty("state"))) {
             blocked = true;
         }
         recoveryStatus =
@@ -421,20 +426,63 @@ public final class StandaloneFlipperScript extends Script {
                         .orElse(true);
     }
 
-    private boolean fund(View v, long now) {
+    private boolean bankReady(View v, long now) {
+        if (!config.fundFromBank() && !Rs2Bank.isOpen()) {
+            report("Open bank to verify previous withdrawal");
+            return false;
+        }
+        if (unsafeInterface()) {
+            report("Waiting for safe banking");
+            return false;
+        }
+        if (bankDeadline == 0) bankDeadline = now + 45000;
+        if (now >= bankDeadline) {
+            report("Bank unavailable - restart or disable funding");
+            return false;
+        }
+        if (Rs2GrandExchange.isOpen()) {
+            Rs2GrandExchange.closeExchange();
+            nextAction = now + 2000;
+            return false;
+        }
+        if (!Rs2Bank.isOpen()) {
+            report("Opening bank for GP");
+            openingEpoch = Rs2Bank.getBankLiveEpoch();
+            Rs2Bank.openBank();
+            nextAction = System.currentTimeMillis() + 3000;
+            return false;
+        }
+        if (v.bank < 0 || !Rs2Bank.verifyBankMirrorAfterOpen(openingEpoch < 0, openingEpoch)) {
+            report("Waiting for bank balance");
+            return false;
+        }
+        return true;
+    }
+
+    private void saveTransfer(String state) throws java.io.IOException {
+        Properties next = transfer.snapshot(state);
+        journal.save(next, last);
+        last = next;
+    }
+
+    private boolean fund(View v, long now) throws java.io.IOException {
         if (transfer != null) {
+            if (!bankReady(v, now)) return true;
             SessionPolicy.Receipt receipt = transfer.check(v.coins, v.bank, now);
             if (receipt == SessionPolicy.Receipt.PENDING) {
                 report("Verifying GP transfer");
                 return true;
             }
             LOG.info("Standalone Flipper | bank receipt={} amount={}", receipt, transfer.amount);
-            transfer = null;
-            if (receipt == SessionPolicy.Receipt.MISMATCH) {
+            boolean unchanged = v.coins == transfer.inventory && v.bank == transfer.bank;
+            if (receipt == SessionPolicy.Receipt.MISMATCH && !unchanged) {
                 blocked = true;
                 recoveryStatus = "Unconfirmed GP transfer";
                 return true;
             }
+            saveTransfer(unchanged ? "BANK_UNCHANGED" : "BANK_CONFIRMED");
+            transfer = null;
+            recoveryStatus = unchanged ? "No GP moved - funding skipped" : "Withdrawal confirmed";
             funded = true;
             closingBank = true;
             bankDeadline = now + 15000;
@@ -481,31 +529,7 @@ public final class StandaloneFlipperScript extends Script {
             report("Need inventory space before banking");
             return true;
         }
-        if (unsafeInterface()) {
-            report("Waiting for safe banking");
-            return true;
-        }
-        if (bankDeadline == 0) bankDeadline = now + 45000;
-        if (now >= bankDeadline) {
-            report("Bank unavailable - restart or disable funding");
-            return true;
-        }
-        if (Rs2GrandExchange.isOpen()) {
-            Rs2GrandExchange.closeExchange();
-            nextAction = now + 2000;
-            return true;
-        }
-        if (!Rs2Bank.isOpen()) {
-            report("Opening bank for GP");
-            openingEpoch = Rs2Bank.getBankLiveEpoch();
-            Rs2Bank.openBank();
-            nextAction = System.currentTimeMillis() + 3000;
-            return true;
-        }
-        if (v.bank < 0 || !Rs2Bank.verifyBankMirrorAfterOpen(openingEpoch < 0, openingEpoch)) {
-            report("Waiting for bank balance");
-            return true;
-        }
+        if (!bankReady(v, now)) return true;
         int amount = (int) Math.min(needed, v.bank);
         if (amount == 0) {
             funded = true;
@@ -522,6 +546,15 @@ public final class StandaloneFlipperScript extends Script {
                 || !config.fundFromBank()
                 || !Rs2Bank.isOpen()) return true;
         transfer = new SessionPolicy.Withdrawal(v.coins, v.bank, amount, now);
+        saveTransfer("BANK_PENDING");
+        check = snapshot();
+        if (check == null
+                || !account.equals(check.name)
+                || v.coins != check.coins
+                || v.bank != check.bank
+                || !sessionAllowed()
+                || !config.fundFromBank()
+                || !Rs2Bank.isOpen()) return true;
         boolean sent = Rs2Bank.withdrawX(ItemID.COINS, amount);
         LOG.info("Standalone Flipper | bank GP requested={} dispatched={}", amount, sent);
         nextAction = System.currentTimeMillis() + 1000;
@@ -582,6 +615,8 @@ public final class StandaloneFlipperScript extends Script {
                         .itemId(-1)
                         .forceLeftClick(false);
         Microbot.doInvoke(entry, bounds);
+        t.abortSent = true;
+        persist();
         LOG.info("Standalone Flipper | abort requested transaction={} slot={}", t.id, t.slot);
         nextAction = now + 2000;
     }
@@ -718,9 +753,7 @@ public final class StandaloneFlipperScript extends Script {
         if (!running) return;
         try {
             if (!Microbot.isLoggedIn()) {
-                if (active != null
-                        && (active.phase == Trade.Phase.BUY_INTENT
-                                || active.phase == Trade.Phase.SELL_INTENT))
+                if (active != null && active.uncertainIntent())
                     review("Logout before confirmation");
                 if (showing) {
                     history.close();
@@ -900,7 +933,27 @@ public final class StandaloneFlipperScript extends Script {
                                 .price(q.low)
                                 .build());
         if (!sent) review("Buy dispatch uncertain");
+        else {
+            active.dispatched = true;
+            persist();
+        }
         nextAction = System.currentTimeMillis() + 3000;
+    }
+
+    private int retryLimit() {
+        return config.abortStale() && config.repriceStale()
+                ? Math.min(10, Math.max(0, config.maxReprices()))
+                : 0;
+    }
+
+    private boolean freshSale(StandaloneFlipperMarket.Quote q) {
+        long now = System.currentTimeMillis() / 1000;
+        return q != null
+                && market.current(q)
+                && q.volume >= Math.max(1, config.minVolume())
+                && (config.volatility() <= 0 || q.deviation <= config.volatility())
+                && StandaloneFlipperStrategy.fresh(q.lowTime, now, config.maxAge())
+                && StandaloneFlipperStrategy.fresh(q.highTime, now, config.maxAge());
     }
 
     private void reconcile(View v, long now) throws java.io.IOException {
@@ -933,7 +986,7 @@ public final class StandaloneFlipperScript extends Script {
                 return;
             }
             Trade candidate = Trade.read(t.snapshot());
-            candidate.settle(held, v.coins);
+            candidate.settle(held, v.coins, retryLimit());
             if (candidate.phase == Trade.Phase.REVIEW && now - t.updated < 10000) {
                 report("Waiting for inventory settlement");
                 return;
@@ -944,7 +997,7 @@ public final class StandaloneFlipperScript extends Script {
             return;
         }
         if (t.phase == Trade.Phase.HELD) {
-            if (held != t.purchased || v.occupied.contains(t.item)) {
+            if (held != t.outstanding() || v.occupied.contains(t.item)) {
                 review("Stock mismatch");
                 return;
             }
@@ -957,12 +1010,30 @@ public final class StandaloneFlipperScript extends Script {
             if (slot == null
                     || slot.ordinal() >= v.capacity
                     || v.offers.containsKey(slot.ordinal())) return;
-            t.slot = slot.ordinal();
-            t.abortAt = 0;
-            t.phase = Trade.Phase.SELL_INTENT;
-            t.terminal = "";
+            boolean retry = t.retrySale();
+            StandaloneFlipperMarket.Quote quote = null;
+            int price = t.sell;
+            if (retry) {
+                if (t.reprices >= retryLimit()) {
+                    review("Repricing disabled or exhausted");
+                    return;
+                }
+                quote = market.quote(t.item);
+                if (!freshSale(quote)) {
+                    report("Waiting for fresh resale quote");
+                    return;
+                }
+                price = t.replacement(quote.high, config.maxLossGp());
+            }
+            if (!t.permits(price, config.maxLossGp())) {
+                review("No sale price within loss limit");
+                return;
+            }
+            t.beginSale(slot.ordinal(), price);
             persist();
-            if (!unchanged(v, t, t.purchased)) {
+            if (!unchanged(v, t, t.outstanding())
+                    || !t.permits(price, config.maxLossGp())
+                    || (retry && (t.reprices > retryLimit() || !freshSale(quote)))) {
                 review("Sale interrupted before dispatch");
                 return;
             }
@@ -971,18 +1042,18 @@ public final class StandaloneFlipperScript extends Script {
                     Rs2GrandExchange.processOffer(
                             GrandExchangeRequest.builder()
                                     .action(GrandExchangeAction.SELL)
+                                    .slot(slot)
                                     .itemName(t.name)
                                     .exact(true)
-                                    .quantity(t.purchased)
+                                    .quantity(t.outstanding())
                                     .price(t.sell)
                                     .build());
             if (!sent) review("Sell dispatch uncertain");
+            else {
+                t.dispatched = true;
+                persist();
+            }
             nextAction = System.currentTimeMillis() + 3000;
-            return;
-        }
-        if ((t.phase == Trade.Phase.BUY_INTENT || t.phase == Trade.Phase.SELL_INTENT)
-                && now - t.updated > 60000) {
-            review("Submission confirmation expired");
             return;
         }
         if (offer == null && now - t.updated < 10000) {
@@ -1023,6 +1094,8 @@ public final class StandaloneFlipperScript extends Script {
                 || !account.equals(latest.name)
                 || latest.coins != t.coinsBefore
                 || latest.inventory.containsKey(t.item)
+                || latest.offers.values().stream()
+                        .anyMatch(o -> o.item == t.item && o.slot != t.slot)
                 || check.item != offer.item
                 || check.filled != offer.filled
                 || check.quantity != offer.quantity
