@@ -18,6 +18,7 @@ public final class MarketQuoteCacheTest
         }, time::get);
         check(cache.quote(0).buy() == 0 && calls.get() == 0);
         check(cache.quote(1).buy() == 120);
+        check(cache.cachedSell(1) == 100 && cache.cachedSell(2) == 0 && calls.get() == 1);
         check(cache.quote(1).sell() == 100 && calls.get() == 1);
         time.set(120_000);
         check(cache.quote(1).conservativeValue() == 100 && calls.get() == 2);
@@ -28,6 +29,7 @@ public final class MarketQuoteCacheTest
         time.set(480_000);
         check(cache.quote(1).sell() == 100 && calls.get() == 4);
         time.set(600_001);
+        check(cache.cachedSell(1) == 0);
         check(cache.quote(1).sell() == 0 && calls.get() == 4);
         time.set(960_000);
         check(cache.quote(1).sell() == 100 && calls.get() == 5);

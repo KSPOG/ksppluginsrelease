@@ -7,7 +7,9 @@ plugin=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/src"
-cp -R "$plugin" "$plugin/../kspsupport" "$work/src/"
+mkdir "$work/src/kspf2pgatheringprofit" "$work/src/kspsupport"
+cp "$plugin"/*.java "$work/src/kspf2pgatheringprofit/"
+cp "$plugin/../kspsupport"/*.java "$work/src/kspsupport/"
 cat > "$work/LoaderCheck.java" <<'JAVA'
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -39,6 +41,10 @@ public class LoaderCheck
     }
 }
 JAVA
+java -Duser.home="$work" -cp "$loader:$client" "$work/LoaderCheck.java" "$work/src"
+# Keep test code off the production classpath during the first loader invocation.
+mkdir "$work/src/kspf2pgatheringprofit/tests"
+cp "$plugin"/tests/*.java "$work/src/kspf2pgatheringprofit/tests/"
 java -Duser.home="$work" -cp "$loader:$client" "$work/LoaderCheck.java" "$work/src"
 package=net.runelite.client.plugins.microbot.kspf2pgatheringprofit
 for test in "$plugin"/tests/*Test.java; do

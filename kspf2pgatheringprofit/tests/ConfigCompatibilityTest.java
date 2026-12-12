@@ -6,7 +6,7 @@ import net.runelite.client.config.ConfigItem;
 
 public final class ConfigCompatibilityTest
 {
-    // Saved keys in the dev build at f073ce0, before the loader fix.
+    // Saved keys in the dev build at PR 490.
     private static final String ORIGINAL =
             "skillMode objective gpWeight xpWeight reevaluateMinutes " +
             "miningTarget woodcuttingTarget fishingTarget bankWhenFull stopIfMembersWorld " +
@@ -16,7 +16,11 @@ public final class ConfigCompatibilityTest
             "combatEatAtPercent combatMinLootGp combatAreaRadius combatLootRadius combatAllowDangerousAuto " +
             "autoIncludeProcessing processingTarget geAutoTrade geAutoBuy geAutoSell " +
             "geBatchUnits geMinProcessingBatchUnits geMaxSpendGp geCoinReserve geCoinReservePercent " +
-            "geMinProfitGpHour geSellIntervalMinutes geRepriceMinutes geRepricePercent geMaxReprices";
+            "geMinProfitGpHour geSellIntervalMinutes geRepriceMinutes geRepricePercent geMaxReprices " +
+            "miningGoal woodcuttingGoal fishingGoal cookingGoal craftingGoal " +
+            "smithingGoal coinGoal showFinance showSkills showProduction " +
+            "showDetails saveGeHistory allowTrainingLoss maxLossHour maxLossSession " +
+            "maxRestockUnits adaptivePace marketScreen";
 
     public static void main(String[] args)
     {
@@ -28,7 +32,7 @@ public final class ConfigCompatibilityTest
         }
         for (String key : ORIGINAL.split(" "))
             if (!keys.contains(key)) throw new AssertionError("Missing key " + key);
-        for (String name : "MAX_GP MAX_XP BALANCED GP_PRIORITY XP_PRIORITY COMBINED CUSTOM".split(" "))
+        for (String name : "MAX_GP MAX_XP BALANCED GP_PRIORITY XP_PRIORITY COMBINED CUSTOM CAPITAL_GROWTH".split(" "))
             KspF2pGatheringProfitConfig.Objective.valueOf(name);
         KspF2pGatheringProfitConfig config = new KspF2pGatheringProfitConfig() {};
         if (config.allowRangeBurns() || config.stockOnly() || config.protectCoinGoal()

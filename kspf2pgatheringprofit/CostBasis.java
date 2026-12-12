@@ -26,7 +26,23 @@ final class CostBasis
     private final Map<Integer, Stock> stock = new HashMap<>();
     private final Map<ProcessingProfitMethod, Long> byRecipe = new EnumMap<>(ProcessingProfitMethod.class);
     private final Map<Long, Long> daily = new HashMap<>();
-    private long matched, soldCost, unknownSales;
+    private long matched, soldCost, unknownSales, writeOffs;
+
+    synchronized long writeOffs() { return writeOffs; }
+
+    synchronized java.util.OptionalLong unrealized(java.util.function.IntUnaryOperator cachedPrice)
+    {
+        long margin = 0;
+        for (var entry : stock.entrySet())
+        {
+            int price = cachedPrice.applyAsInt(entry.getKey());
+            if (price <= 0) return java.util.OptionalLong.empty();
+            Stock item = entry.getValue();
+            long net = Math.multiplyExact(item.units, price - price / 50L);
+            margin = Math.addExact(margin, net - item.cost);
+        }
+        return java.util.OptionalLong.of(margin);
+    }
 
     synchronized long inventoryCost()
     {
@@ -87,10 +103,14 @@ final class CostBasis
         long first = remove(method.firstId, attempts * method.firstAmount, firstBefore);
         long second = remove(method.secondId, attempts * method.secondAmount, secondBefore);
         long consumable = remove(1734, thread, threadBefore);
-        if (outputs == 0) return;
         long total = first < 0 || second < 0 || consumable < 0 ? -1
                 : Math.addExact(Math.addExact(first, second),
                         Math.addExact(consumable, (long) attempts * method.recipe.feePerAttempt()));
+        if (outputs == 0)
+        {
+            if (total >= 0) writeOffs = Math.addExact(writeOffs, total);
+            return;
+        }
         add(method.outputId, outputs, total, outputBefore, method);
     }
 

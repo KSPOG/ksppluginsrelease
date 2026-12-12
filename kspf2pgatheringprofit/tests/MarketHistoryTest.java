@@ -18,6 +18,9 @@ public final class MarketHistoryTest
         var result = MarketHistory.summarize(List.of(c, b, a, b, future, old), now);
         check(result != null && result.mean == 100 && result.trend < 0);
         check(result.hourlyVolume == 75 && result.capacity(150) == 0.5);
+        check(result.marketSeconds(75, false) == 3600);
+        check(result.marketSeconds(37, true) == 3600);
+        check(result.marketSeconds(0, true) == 0);
         check(result.capacity(50) == 1 && result.capacity(0) == 0);
         check(result.conservativePrice(120) == 91 && result.conservativePrice(80) == 80);
         check(!result.fresh(now + 7201));

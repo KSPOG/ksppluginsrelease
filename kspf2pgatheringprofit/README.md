@@ -634,3 +634,21 @@ With **Save GE history**, the local journal also stores completed batch results 
 This option is disabled by default. It uses ordinary-range probabilities for shrimps, anchovies, sardine, herring, trout, pike, tuna, lobster, bread, meat pie, apple pie, plain pizza and cake. Salmon, swordfish and redberry pie still require their no-burn thresholds. Estimates use the real Cooking level, without boosts or special ranges. They reduce XP and saleable output while charging for every attempt. Expected burns are banked with zero projected sale value.
 
 The interpolation in `RangeChance` fits ordinary-range points in the OSRS Wiki item charts, including [bread](https://oldschool.runescape.wiki/w/Bread), [plain pizza](https://oldschool.runescape.wiki/w/Plain_pizza), [trout](https://oldschool.runescape.wiki/w/Trout) and [lobster](https://oldschool.runescape.wiki/w/Lobster). It is a projection. Confirm observed yields in the client before using a narrow estimated margin.
+
+## Interpreting market and cost statistics
+
+**Est. unrealized** values tracked holdings at cached sell quotes after estimated tax and subtracts recorded cost. If any quote is missing or stale, the estimate is withheld. The overlay never requests a quote. **Matched GP/h** uses only matched sales since history opened and appears after one minute. **Failed batch costs** reports fully costed batches with no successful outputs separately.
+
+With market history enabled, volume time is the time the whole market would need to trade one batch at its recent average rate. Acquisition uses missing input quantities and high-price volume. Sale uses expected output and low-price volume. These are optimistic market-wide estimates. They cannot predict an individual offer's position, fill time or price.
+
+## Discord update for dev since PR 490
+
+**KSP F2P Gathering Profit • testing build**
+
+- 89 recipes, including bread, three pies, plain pizza and cake.
+- Optional early cooking with level-based XP and profit projections for 13 foods.
+- Account-specific inventory costs, partial sales, historical production results and gathering-site measurements.
+- AUTO scopes, skill priority, coin protection, restock percentage and goal ETA.
+- Existing saved settings retained. Local history, early cooking and adaptive ranking stay off by default.
+
+Live validation is still required for station widgets, bank transfers, partial GE collections and restart recovery with an active offer.

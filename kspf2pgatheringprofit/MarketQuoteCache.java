@@ -75,6 +75,14 @@ final class MarketQuoteCache
 
     void clear() { observations.clear(); }
 
+    int cachedSell(int id)
+    {
+        Observation observed = observations.get(id);
+        if (observed == null || observed.quote == null) return 0;
+        long age = clock.getAsLong() - observed.observedAt;
+        return age >= 0 && age <= MAX_AGE_MS ? observed.quote.sell() : 0;
+    }
+
     Quote quote(int id)
     {
         if (id <= 0) return UNAVAILABLE;
