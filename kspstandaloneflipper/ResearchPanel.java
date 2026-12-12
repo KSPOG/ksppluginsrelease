@@ -34,6 +34,24 @@ final class ResearchPanel extends JPanel {
     private SwingWorker<Research.Report, Void> worker;
     private boolean closed;
     final JTextArea executionText = new JTextArea("Waiting for the account journal");
+    final JTextArea riskText = new JTextArea("Waiting for market observations");
+    private long nextRisk;
+    private RiskModel lastRisk;
+    private SlotBook lastBook;
+
+    void publishRisk(AdaptivePolicy policy, SlotBook book, long now) {
+        if (lastRisk == policy.protection.model && book == lastBook && now < nextRisk) return;
+        nextRisk = now + 5000;
+        lastRisk = policy.protection.model;
+        lastBook = book;
+        String snapshot = policy.protection.report(policy, book);
+        SwingUtilities.invokeLater(() -> {
+            if (closed || snapshot.equals(riskText.getText())) return;
+            riskText.setText(snapshot);
+            riskText.setCaretPosition(0);
+        });
+    }
+
     private ExecutionModel displayed;
     private long nextExecution;
     private String currentOffers;
@@ -96,6 +114,8 @@ final class ResearchPanel extends JPanel {
         views.addTab("Strategy evaluation", strategies);
         executionText.setEditable(false);
         views.addTab("Execution", new JScrollPane(executionText));
+        riskText.setEditable(false);
+        views.addTab("Risk", new JScrollPane(riskText));
         views.setSelectedComponent(discovery);
         add(views);
         for (JButton button : List.of(refresh, start, resume, stop, apply, caps)) button.addActionListener(e -> {

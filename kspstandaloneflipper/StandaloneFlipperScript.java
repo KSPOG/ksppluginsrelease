@@ -323,7 +323,9 @@ public final class StandaloneFlipperScript extends Script {
     }
 
     private AdaptivePolicy policy(SlotBook positions) {
-        return new AdaptivePolicy(config, positions, availableCoins, ranking);
+        StandaloneFlipperMarket feed = market;
+        return new AdaptivePolicy(config, positions, availableCoins, ranking, System.currentTimeMillis(),
+                feed == null ? RiskModel.EMPTY : feed.risk);
     }
 
     private int staleMinutes(Trade t) {
@@ -365,7 +367,7 @@ public final class StandaloneFlipperScript extends Script {
             java.util.List<Trade> others = new ArrayList<>(book.open);
             others.remove(t);
             AdaptivePolicy hypothetical = new AdaptivePolicy(config, new SlotBook(others),
-                    availableCoins + released, ranking);
+                    availableCoins + released, ranking, now, market.risk);
             MarketScan.Entry alternative = choose(now, book, hypothetical, (int) released);
             ResearchSignal signal = ResearchSignal.evaluate(
                     market.automated.snapshot.profiles.get(q.id), q, now, hypothetical);
@@ -948,7 +950,13 @@ public final class StandaloneFlipperScript extends Script {
             report(research.limitStatus());
             return true;
         }
-        long pause = policy(book).pauseSeconds;
+        AdaptivePolicy fundingPolicy = policy(book);
+        if (fundingPolicy.capitalAuto && (fundingPolicy.protection.model.market.percent == 0
+                || (config.fundFromBank() && fundingPolicy.protection.model == RiskModel.EMPTY))) {
+            report("Market risk - automatic funding and entries paused");
+            return true;
+        }
+        long pause = fundingPolicy.pauseSeconds;
         if (pause > 0) {
             report("Loss protection - new buys paused (see Decisions)");
             return true;
@@ -1018,6 +1026,7 @@ public final class StandaloneFlipperScript extends Script {
                 || !Rs2Bank.isOpen()) return true;
         if (SessionPolicy.effectiveInvalid(config) != null
                 || research.paused() || !research.verifyCaps() || policy(book).pauseSeconds > 0
+                || (policy(book).capitalAuto && market.risk.market.percent == 0)
                 || amount
                         != SessionPolicy.topUp(
                                 check.coins,
@@ -1348,6 +1357,7 @@ public final class StandaloneFlipperScript extends Script {
             panel.discovery.publish(market.automated.snapshot, ranking, market.status());
             panel.strategies.publish(market.tape.strategies);
             panel.publishExecution(execution, now, ExecutionModel.active(book.open));
+            panel.publishRisk(policy(book), book, now);
         }
         ResearchPanel.Request request = showing && !history.dismissed() && panel != null
                 ? panel.pending.getAndSet(null) : null;
@@ -2561,7 +2571,11 @@ public final class StandaloneFlipperScript extends Script {
                 unaffordable = 0;
         AutoResearch.Snapshot observations = market.automated.snapshot;
         StrategyBook strategies = market.tape.strategies;
-        for (StandaloneFlipperMarket.Quote q : market.quotes()) {
+        var candidates = market.quotes();
+        // Never mix a new feed with an earlier capital decision during dispatch revalidation.
+        if (p.capitalAuto && p.protection.model != market.risk) return null;
+        int riskBlocked = 0;
+        for (StandaloneFlipperMarket.Quote q : candidates) {
             scanned++;
             AdaptivePolicy.Rules r = p.rules(q);
             if (positions.items.contains(q.id)
@@ -2570,6 +2584,10 @@ public final class StandaloneFlipperScript extends Script {
                     || (q.members && !members)
                     || excluded.contains(q.id)) {
                 filtered++;
+                continue;
+            }
+            if (p.capitalAuto && p.protection.model.percent(q.id) == 0) {
+                riskBlocked++;
                 continue;
             }
             if (q.analysis.liquidity < Math.max(1, r.volume)) {
@@ -2676,6 +2694,7 @@ public final class StandaloneFlipperScript extends Script {
                         + stale
                         + " | margin "
                         + marginRejected
+                        + " | risk blocked " + riskBlocked
                         + " | concentration capped " + concentration
                         + " | capital/ROI "
                         + unaffordable;
