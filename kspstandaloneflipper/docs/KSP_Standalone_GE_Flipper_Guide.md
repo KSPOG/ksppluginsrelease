@@ -1,756 +1,278 @@
-# KSP Standalone GE Flipper — User Guide
+# KSP Standalone GE Flipper — How to Use
 
-This guide explains how to use **KSP Standalone GE Flipper** based on the screenshots you provided. It covers the main configuration panels, the overlay, and every dashboard tab so you can understand what the plugin is doing while it runs.
+A practical guide to setting up, running and monitoring the standalone Grand Exchange flipper in Microbot. No Flipping CoPilot plugin is required.
 
----
+The screenshots illustrate the interface; their prices, profits and saved settings are examples, not required values or guaranteed results.
 
-## 1. What this plugin does
+## Contents
 
-KSP Standalone GE Flipper is a **standalone Grand Exchange flipping plugin** for Microbot that:
+- [1. Before you start](#1-before-you-start)
+- [2. Configure the plugin](#2-configure-the-plugin)
+- [3. Start your first session](#3-start-your-first-session)
+- [4. Read the overlay](#4-read-the-overlay)
+- [5. Use the dashboard](#5-use-the-dashboard)
+- [6. Customize your settings](#6-customize-your-settings)
+- [7. Stop and resume safely](#7-stop-and-resume-safely)
+- [8. Troubleshooting](#8-troubleshooting)
 
-- scans market opportunities on its own,
-- opens and manages GE offers,
-- tracks profit and performance,
-- handles multiple GE slots,
-- uses safety and recovery systems,
-- optionally uses **Smart Logout** while waiting on offers.
+## 1. Before you start
 
-It does **not** depend on Flipping CoPilot.
+1. Load KSP Standalone GE Flipper in Microbot.
+2. Log into the account you intend to use and stand near a Grand Exchange clerk and banker.
+3. Put the GP you want available for trading in your inventory.
+4. Leave at least two inventory spaces empty.
+5. Disable other GE trading plugins. Do not run multiple instances on the same account.
+6. Check your existing GE offers. Manual offers occupy slots and are not managed by the Flipper.
 
----
+F2P accounts have three GE slots; members accounts have eight. The plugin may leave slots empty when there is insufficient capital or no suitable opportunity.
 
-## 2. Recommended starting setup
+## 2. Configure the plugin
 
-For most users, the easiest way to start is:
+Open the plugin settings in Microbot. Start with the following settings rather than copying all the values in the screenshots.
 
-- **Automatic configuration**: Enabled
-- **Risk profile**: `Balanced`
-- **Allow members items**: Disabled if you are F2P
-- **Execute offers**: Enabled
-- **Fund from bank**: Disabled unless you want the plugin to pull coins from your bank
-- **Cancel stale offers**: Enabled
-- **Reprice stale offers**: Enabled
-- **Smart logout**: Enabled
+![General and advanced settings](images/configuration.png)
 
-That is also very close to the setup shown in your screenshots.
+| Setting | Recommended first session |
+| --- | --- |
+| Automatic configuration | On |
+| Risk profile | Balanced |
+| Allow members items | Off for F2P; optional for members |
+| Excluded item IDs | Empty unless you need exclusions |
+| Execute offers | Off initially |
+| Use manual capital settings | Off, or On to enforce a specific budget |
+| Use manual market settings | Off |
+| Use manual timing | Off |
+| Fund from bank | Off |
+| Cancel stale offers | Off initially |
+| Reprice stale offers | Off initially |
+| Smart logout | Off initially |
+| Maximum loss per trade (GP) | 0 |
+| Open dashboard and history | On |
+| Show session results | On |
+| Show lifetime results | On |
 
----
+**Important:** Automatic configuration derives trading capital from inventory GP and managed exposure. The saved manual budget is not a hard cap in automatic mode. To enforce a specific limit, enable **Use manual capital settings** and enter your budget, reserve, item cap and maximum quantity.
 
-## 3. Main plugin configuration
+Keep optional session actions disabled until you understand the normal trade lifecycle. They can be enabled individually later.
 
-### 3.1 General and Advanced Capital
+## 3. Start your first session
 
-![General and Advanced Capital Settings](images/configuration.png)
+### Step 1 — Scan before trading
+
+Enable the plugin while **Execute offers** is off. Open the dashboard and select **Opportunities**. Wait for usable market data and inspect the proposed buy prices, sell prices, quantities and estimated profits.
+
+If the list is empty, check **Decisions** for the effective budget and rejection reasons. Do not assume an empty list means the plugin is broken.
+
+### Step 2 — Enable trading
+
+When satisfied with the settings, enable **Execute offers**. The plugin can now place offers in available slots. Keep the account near the GE, leave inventory space available and avoid changing coins, stock or offers manually while it runs.
+
+### Step 3 — Follow a trade
+
+A typical trade progresses through these stages:
+
+1. The scanner selects an eligible item and allocates GP.
+2. A buy offer is submitted and monitored.
+3. Confirmed purchased items and any applicable refund are collected.
+4. Purchased stock is offered for sale.
+5. Sale proceeds are collected and verified.
+6. The completed trade appears in the realized profit statistics.
+
+Partial fills, cancellations and recovery may add intermediate stages. A sale can use a different slot from its original buy. Do not place a replacement offer yourself merely because a slot appears empty.
+
+### Step 4 — Monitor the first completed trade
+
+Open **Managed slots** to follow active offers and **Transactions** to inspect completed trades. Use **Performance** to check realized net GP. Estimated open profit is not money already earned.
+
+## 4. Read the overlay
+
+![In-game overlay](images/overlay.webp)
+
+The overlay is the quickest way to see what the plugin is doing.
+
+| Field | How to use it |
+| --- | --- |
+| Time running / Mode | Confirm runtime and whether the plugin is executing offers or scanning. |
+| Session | Read the current action, waiting reason or recovery status. |
+| Free spaces / GE stacks | Check inventory capacity for collections. |
+| Occupied / free | See whether any GE slots remain available. |
+| Owned offers | Distinguish managed offers from other occupied slots. |
+| Inventory coins | Check available GP in the inventory. |
+| Budget after reserve / Committed GP | See how much trading capital is available or already allocated. |
+| Bank coins / Recovery | Check bank visibility and transaction reconciliation. |
+| Managed transactions | Follow item, phase, fills, prices and exposure. |
+| Market | Check quote freshness and eligible item counts. |
+| Session / lifetime results | Review completed trade results when enabled. |
+
+For example, **Waiting for BUYING Feather** means a buy offer is being monitored, not that the plugin must immediately submit another order. If occupied/free is 3/0 on F2P, waiting can be entirely normal.
+
+## 5. Use the dashboard
+
+Enable **Open dashboard and history** in Statistics to open the dashboard. Closing its window does not stop trading; toggle the setting off and on to reopen it.
+
+### Performance — check actual results
+
+![Performance dashboard](images/performance.webp)
+
+Use this tab to compare session, rolling 24-hour, rolling seven-day and lifetime performance. The charts show cumulative realized profit and recorded trading capital growth.
+
+- **Session profit / Lifetime profit:** net results from completed transactions.
+- **Realized GP/hour:** completed net profit divided by recorded session runtime.
+- **Session win rate:** profitable flips divided by completed flips, including break-even trades in the denominator.
+- **Estimated open profit:** projected results of eligible open positions; not realized profit.
+
+For example, 15,365 GP realized and 61,276 GP estimated does not mean 76,641 GP has already been earned. The estimate can change before settlement.
+
+### Managed slots — follow current offers
+
+![Managed slots](images/managed-slots.webp)
+
+Select this tab to see each active position, requested/bought/sold quantities, buy and sell prices, committed GP, estimated profit and any review reason. Check pending collections before concluding that a position is stuck.
+
+### Decisions — understand why the plugin is waiting
+
+![Decisions](images/decisions.png)
+
+Check this tab when a purchase is not being made or the effective settings differ from saved values. It shows the current capital allocation, reserve, item cap, pricing logic, market filters, timing thresholds, scan rejection counts and top candidate.
+
+Automatic configuration can adjust these values; the effective values shown here are more relevant than inactive manual fields.
+
+### Opportunities — inspect potential trades
+
+![Opportunities](images/opportunities.png)
+
+This read-only table lists up to 25 eligible candidates ranked by estimated GP/hour. Compare proposed buy and sell prices, quantity, net GP, flow floor, remaining locally tracked buy limit and trend. Sorting the displayed columns does not change the plugin's selection order. Estimates are not guarantees of price, volume or completion time.
+
+### Transactions — inspect and export trade history
+
+![Transactions](images/transactions.png)
+
+Type a filter and press Enter to find records. Sort columns to inspect fills, cost, received GP and net results. Use the CSV export to save the visible rows. Archive controls are for independently resolved REVIEW transactions only; see troubleshooting below.
+
+### Item performance — compare historical results by item
+
+![Item performance](images/item-performance.png)
+
+Use this tab to compare completed flips, wins, losses, units sold, net GP, ROI, allocation percentage and temporary exclusion end times. Historical results may influence future allocation; they do not guarantee that an item will remain profitable.
+
+## 6. Customize your settings
 
 ### General
 
-#### Automatic configuration
-When enabled, the plugin automatically calculates and adapts:
+| Setting | When to change it |
+| --- | --- |
+| Automatic configuration | Leave enabled for adaptive settings; disable to use all manual values. |
+| Risk profile | Choose Conservative for stricter automatic limits, Balanced for the middle profile, or Aggressive for looser limits. |
+| Allow members items | Enable only on a members account and world when you want members items included. |
+| Excluded item IDs | Enter comma-separated numeric item IDs to prevent new purchases of those items. |
+| Execute offers | Off for recommendations only; On to permit trading actions. |
 
-- usable trading capital,
-- reserve amount,
-- per-item exposure,
-- pricing behavior,
-- quantity sizing,
-- stale timing and market thresholds.
+The automatic profiles use the following base values before adjustments:
 
-This is the easiest mode to use.
+| Profile | Reserve | Item cap | Base ROI | Hourly flow per side | Quote age | Base stale time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Conservative | 20% | 30% | 2% | 1,000 | 180 s | 20 min |
+| Balanced | 10% | 40% | 1% | 500 | 300 s | 15 min |
+| Aggressive | 5% | 50% | 0.5% | 250 | 450 s | 10 min |
 
-#### Risk profile
-Available profiles:
+### Advanced capital — set your spending limits
 
-- **Conservative** — safer, slower, lower exposure.
-- **Balanced** — the best default for most users.
-- **Aggressive** — more risk, faster reactions, looser thresholds.
+Enable **Use manual capital settings** to override automatic capital calculations while keeping automatic market and timing settings.
 
-#### Allow members items
-- **Off** for F2P accounts.
-- **On** only if you are on a members world and want members items included.
+| Setting | Purpose |
+| --- | --- |
+| Total trading budget GP | Caps total committed trading GP. |
+| Maximum quantity | Caps units per order. |
+| GP reserve | Keeps GP outside the trading allocation. |
+| Per-item capital cap GP (0 uses budget) | Limits exposure to a single item. |
 
-#### Excluded item IDs
-Use this if you want to permanently block specific items from being traded.
+Example: With 350,000 GP in inventory, a 20,000 GP reserve, a 250,000 GP manual budget and a 100,000 GP item cap, the total commitment is capped at 250,000 GP and any single item at 100,000 GP, subject to further eligibility checks. The budget does not require the plugin to spend all available GP.
 
-#### Execute offers
-This must be enabled if you want the plugin to actually place and manage GE offers.
-If disabled, it will effectively remain in scan / information mode.
+### Advanced market — control candidate selection
 
----
+Enable **Use manual market settings** to apply your saved filters and pricing strategy.
 
-### Advanced capital
+| Setting | Purpose |
+| --- | --- |
+| Minimum net GP per item | Minimum estimated after-fee margin per unit. |
+| Minimum hourly volume per side | Minimum buying and selling liquidity. |
+| Minimum batch profit GP | Minimum expected net result for the full order. |
+| Minimum ROI in basis points | Minimum estimated return; 100 basis points equals 1%. |
+| Maximum quote age in seconds | Rejects old price observations. |
+| Maximum price deviation percent (0 disables) | Limits deviation between available price averages. |
+| Pricing strategy | Conservative preserves more spread; Balanced and Aggressive may compete more on price. |
+| Block price drops (%) | Blocks new purchases when available prices show a sufficiently large decline. |
 
-These saved values apply when manual capital settings are enabled or automatic configuration is disabled. The saved budget and reserve also affect optional bank funding.
+Filters operate together. Raising one can eliminate candidates even when the others are satisfied. Market-data fallback may impose stricter limits.
 
-#### Use manual capital settings
-Enable this only if you want to override the automatic capital logic.
-
-#### Total trading budget GP
-The total amount of GP you want the plugin to trade with.
-
-In your screenshot:
-
-- `350,000 GP`
-
-This is the saved manual budget, not the effective automatic budget.
-
-#### Maximum quantity
-Caps how many units a single trade can request.
-
-In your screenshot:
-
-- `10,000`
-
-Useful to stop the plugin from buying overly large stacks.
-
-#### GP reserve
-GP kept aside and not actively committed to trades.
-
-In your screenshot:
-
-- `20,000 GP`
-
-This gives you a safety buffer.
-
-#### Per-item capital cap GP
-The maximum GP allowed in one item position.
-
-In your screenshot:
-
-- `150,000 GP`
-
-This is important because it prevents one single item from consuming too much of your total budget.
-
----
-
-### 3.2 Advanced Market and Session
-
-![Advanced market settings](images/configuration.png)
+### Session — optional actions
 
 ![Session settings](images/session.png)
 
-### Advanced market
+| Setting | How it works |
+| --- | --- |
+| Use manual timing | Apply saved stale, online and offline minutes instead of automatic timings. |
+| Fund from bank | Once per start, can withdraw the missing GP toward the saved budget plus reserve, subject to funding limits. It does not sell bank stock. |
+| Cancel stale offers | Permits cancellation of verified managed offers after the effective stale threshold. |
+| Stale after minutes | Saved manual threshold without fill progress. |
+| Reprice stale offers | Requires cancellation enabled; permits qualifying replacement bids or sales. |
+| Maximum reprices per side | Limits replacements per buy or sell side (0–10). |
+| Maximum loss per trade (GP) | Projected net loss limit after estimated fees; zero requires break-even or better at submission. |
+| Smart logout | Optional logout while eligible managed offers are unchanged. |
+| Online wait minutes | Saved manual online wait before logout eligibility. |
+| Maximum offline minutes | Saved maximum rest; the actual rest can be shorter. |
 
-#### Use manual market settings
-Enable this only if you want to fully override automatic market logic.
+Automatic configuration does not turn on any of these action switches. With automatic timing, Balanced uses a 15-minute base stale time, a two-minute online wait and a five-minute maximum rest. Check Decisions for effective per-offer timing. A loss limit is not a guarantee against losses.
 
-#### Minimum net GP per item
-The minimum expected net profit per item unit.
+Smart logout requires a compatible active Microbot login profile for automatic return. Manual or unexpected logout does not trigger automatic return. If login or GE reopening cannot complete, log in or open the GE yourself as indicated by the status.
 
-In your screenshot:
+### Statistics
 
-- `2 GP`
+**Show session results** and **Show lifetime results** control the displayed statistics. **Open dashboard and history** opens the detailed window described above.
 
-#### Minimum hourly volume
-The minimum required liquidity.
+## 7. Stop and resume safely
 
-In your screenshot:
+1. Inspect Managed slots and Transactions for unfinished offers and pending collections.
+2. Disable Execute offers to stop automated trading actions, or disable the plugin to stop its worker.
+3. Do not assume stopping the plugin cancels existing GE offers. They may remain active.
+4. Keep the account journal and its backup. Do not delete them to clear a review.
+5. On the next session, use the same account and inspect recovery status before making manual changes.
 
-- `500`
+The journal is stored under `~/.runelite/ksp/standalone-flipper`. Unfinished transactions are restored and reconciled; uncertain activity is not automatically repeated.
 
-Higher volume usually means easier fills and safer flipping.
+## 8. Troubleshooting
 
-#### Minimum batch profit GP
-The minimum estimated profit for the full trade batch.
+| Symptom | What to do |
+| --- | --- |
+| No purchases | Confirm Execute offers is enabled, then check Decisions, free slots, GP, filters and market freshness. |
+| All slots occupied | Inspect Managed slots. Waiting for fills can be normal. |
+| No eligible opportunities | Check exclusions, membership, buy limits, capital and effective market thresholds. |
+| Market data delayed or degraded | Check the Market status. A verified fallback has stricter rules; without usable data new purchases stop. |
+| Bank unavailable | If a recovery or funding check requests it, open the bank manually near the GE. |
+| Dashboard closed | Toggle Open dashboard and history off and on. |
+| Profit differs from estimate | Compare confirmed cost and received GP in Transactions; open profit is only projected. |
+| REVIEW / isolated REVIEW | Inspect the recorded reason and actual GE, inventory and bank evidence. Do not recreate the offer or delete the journal. |
 
-In your screenshot:
+### Resolve a REVIEW transaction
 
-- `500 GP`
+A review means the plugin cannot safely confirm the transaction outcome. Some verified isolated reviews allow unrelated trades to continue; others prevent new purchases.
 
-#### Minimum ROI in basis points
-`100 basis points = 1%`
+For missing zero-fill buys, the plugin can recover automatically only when its journal, GE, inventory GP and bank checks agree. For older records requiring original pre-buy GP confirmation, use the documented procedure only if you independently verified the original balance and full refund.
 
-In your screenshot:
+For an independently resolved purchased-item review:
 
-- `100 bps` = `1%`
+1. Disable **Execute offers** but keep the plugin running.
+2. Check GE history and actual stock. Leave the bank closed for two seconds, then open it yourself.
+3. Select the affected row in **Managed slots** and click **Review selected purchase**, or use **Archive reviewed trade** in Transactions.
+4. Inspect the transaction ID, fills, cost and GP evidence.
+5. Confirm within two minutes only when the outcome is independently resolved, keeping the bank open. Matching stock or offers block archiving.
 
-#### Maximum quote age in seconds
-How old quote data is allowed to be before it is treated as stale.
+Archiving preserves history, releases verified exposure and does not book profit. If the outcome is unknown, leave it in REVIEW. See the [technical README](../README.md#recovery-and-accounting) for the full recovery rules, including legacy zero-fill records.
 
-#### Maximum price deviation
-Controls how far prices are allowed to drift before the plugin avoids the item.
+### Reporting a problem
 
-#### Pricing strategy
-Controls how cautiously or aggressively entry / exit prices are set.
-
-In your screenshot:
-
-- `Balanced`
-
-#### Block price drops (%)
-Prevents new buys on items that look like they are dropping too hard.
-
-In your screenshot:
-
-- `10%`
-
----
-
-### Session controls
-
-With automatic timing enabled and manual timing disabled, Balanced uses a 15-minute base stale threshold (adjusted per offer), a two-minute online wait and a five-minute maximum rest. The saved timing fields below are manual values.
-
-#### Use manual timing
-Enable this if you want to manually override automatic timing.
-
-#### Fund from bank
-If enabled, the plugin can withdraw GP from your bank when needed.
-Leave this **off** if you only want it to use inventory coins.
-
-#### Cancel stale offers
-If enabled, old stuck offers can be cancelled.
-
-#### Stale after minutes
-How long an unchanged offer may sit before being treated as stale.
-
-In your screenshot:
-
-- `15 minutes`
-
-#### Smart logout
-If enabled, the plugin can log out while waiting for offers.
-
-#### Online wait minutes
-How long the plugin stays online before it considers a Smart Logout.
-
-In your screenshot:
-
-- `5 minutes`
-
-#### Maximum offline minutes
-The maximum time the plugin is allowed to remain logged out during Smart Logout.
-
-In your screenshot:
-
-- `5 minutes`
-
-#### Reprice stale offers
-If enabled, stale offers can be retried at adjusted prices instead of only being cancelled.
-
-#### Maximum reprices per offer
-Limits how often an offer may be repriced.
-
-In your screenshot:
-
-- `3`
-
-#### Maximum loss per trade
-Stops repricing or selling below the configured acceptable loss threshold.
-
-In your screenshot:
-
-- `0 GP`
-
-This means the plugin tries to avoid any intentional loss.
+Include the plugin version, the overlay status, relevant Managed slots and Decisions screenshots, transaction details and relevant client logs. Remove credentials and unrelated personal information before sharing.
 
 ---
 
-## 4. The in-game overlay
-
-![In-game Overlay](images/overlay.webp)
-
-The overlay is your quick live status panel.
-
-### Key sections
-
-#### Time running / Mode
-Shows how long the plugin has been active and whether it is running in automatic mode.
-
-#### Session
-Shows the current high-level activity.
-
-In your screenshot it shows:
-
-- `Monitoring`
-- `Waiting for BUYING Feather`
-- `next logout check 01:47`
-
-This means the plugin is currently waiting for one of its active buy offers and is counting down to the next Smart Logout eligibility check.
-
-#### Free spaces / GE stacks
-Shows your inventory space and tradeable stack situation.
-
-#### Occupied / free
-Shows GE slots in use vs free slots.
-
-In your screenshot:
-
-- `3 / 0`
-
-Meaning all available F2P slots are currently used.
-
-#### Owned offers
-How many offers belong to the plugin.
-
-#### Inventory coins
-How much GP is currently in your inventory.
-
-#### Capital & Recovery
-This section explains how capital is currently divided.
-
-Example fields:
-
-- **Budget after reserve**
-- **Bank coins**
-- **Committed GP**
-- **Restoring transactions**
-
-If you see `Restoring transactions - GP verified`, the plugin is confirming or maintaining transaction state safely.
-
-#### Managed transactions
-Each active trade is shown here.
-
-For each item you see values like:
-
-- item name,
-- phase (`BUYING`, `SELLING`, `REVIEW`, etc.),
-- quantity requested / bought / sold,
-- buy and sell prices,
-- net / GP per hour,
-- capital growth,
-- lifetime net,
-- flips / mean ROI.
-
-#### Market
-Shows quote snapshot freshness and how many items were scanned / considered eligible.
-
----
-
-## 5. Dashboard overview
-
-The dashboard gives a much deeper view than the overlay.
-
-![Performance Dashboard](images/performance.webp)
-
-At the top you can see the most important summary cards:
-
-- **Session profit**
-- **Realized GP/hour**
-- **Lifetime profit**
-- **Session win rate**
-- **Estimated open profit**
-
-From your screenshot:
-
-- Session profit: `+15,365 GP`
-- Realized GP/hour: around `+9.8k GP/hour`
-- Lifetime profit: `+15,365 GP`
-- Win rate: `87.5% (7/8)`
-- Estimated open profit: `+61,276 GP`
-
-### Important note
-
-- **Realized profit** = already confirmed profit from settled trades.
-- **Estimated open profit** = projected profit on currently active offers, not guaranteed profit yet.
-
----
-
-## 6. Dashboard tabs
-
----
-
-### 6.1 Performance tab
-
-![Performance Tab](images/performance.webp)
-
-This tab shows your performance over:
-
-- Session
-- 24 hours
-- 7 days
-- Lifetime
-
-Columns include:
-
-- **Flips**
-- **Wins**
-- **Losses**
-- **Cost GP**
-- **Received GP**
-- **Net Profit (GP)**
-- **Mean GP**
-- **Mean ROI %**
-
-It also includes two charts:
-
-#### Cumulative realized profit
-Tracks realized profit over time.
-
-#### Trading capital growth
-Tracks growth of capital based on realized performance.
-
-Use this tab when you want the clearest high-level summary of how well the flipper is doing.
-
----
-
-### 6.2 Managed slots tab
-
-![Managed Slots Tab](images/managed-slots.webp)
-
-This tab shows currently active plugin-managed trades.
-
-The header also summarizes:
-
-- open transactions,
-- committed GP,
-- number of reviews,
-- number of isolated reviews,
-- pending collections.
-
-Columns include:
-
-- **Slot**
-- **Item**
-- **State**
-- **Est. profit (GP)**
-- **Requested**
-- **Bought**
-- **Sold**
-- **Buy GP**
-- **Sell GP**
-- **Committed GP**
-
-In your screenshot, the plugin is actively buying:
-
-- Air rune
-- Fire rune
-- Feather
-
-This tab is the best place to see what each occupied GE slot is doing in real time.
-
----
-
-### 6.3 Decisions tab
-
-![Decisions Tab](images/decisions.png)
-
-This tab explains **why** the plugin is making certain choices.
-
-It shows things like:
-
-- total capital,
-- reserve and item cap,
-- budget vs committed GP,
-- minimum net threshold,
-- stale / online / rest timings,
-- ROI / volume / age rules,
-- last scan summary,
-- last top candidate,
-- current pricing logic,
-- allocation and unit limit,
-- per-item stale behavior.
-
-This is one of the most useful tabs when debugging or understanding behavior.
-
-Examples from your screenshot:
-
-- `Capital`: inventory plus managed exposure excluding unconfirmed bids
-- `Reserve / item cap`
-- `Current pricing`: `CONSERVATIVE`
-- `Last top candidate`: `Coal`
-- item-specific lines such as `Air rune`, `Fire rune`, `Feather` with stale logic.
-
-If you ever wonder **“why did the plugin buy this?”** or **“why is it not buying that?”**, check this tab first.
-
----
-
-### 6.4 Opportunities tab
-
-![Opportunities Tab](images/opportunities.png)
-
-This tab lists the current ranked opportunities found by the market scan.
-
-Columns include:
-
-- **Item**
-- **ID**
-- **Buy**
-- **Sell**
-- **Qty**
-- **Est. net GP**
-- **Est. GP/h**
-- **Flow floor**
-- **Limit left**
-- **Trend**
-
-Items shown in your screenshot include:
-
-- Coal
-- Pure essence
-- Mind rune
-- Gold bar
-- Grapes
-- Sapphire
-- Iron ore
-- Emerald
-- Swordfish
-
-Use this tab to understand what the plugin currently believes are the best candidates and how they rank.
-
----
-
-### 6.5 Transactions tab
-
-![Transactions Tab](images/transactions.png)
-
-This tab is your historical trade journal.
-
-It includes:
-
-- a filter box,
-- CSV export,
-- archive actions for reviewed trades,
-- sortable historical records.
-
-Columns include:
-
-- **Started UTC**
-- **Seconds**
-- **Item**
-- **ID**
-- **Requested**
-- **Buy limit GP**
-- **Bought**
-- and additional trade fields to the right.
-
-Use this tab when you want to:
-
-- inspect previous trades,
-- review stuck / reviewed transactions,
-- export results,
-- verify trade history.
-
----
-
-### 6.6 Item performance tab
-
-![Item Performance Tab](images/item-performance.png)
-
-This tab groups results **per item**.
-
-Columns include:
-
-- **ID**
-- **Item**
-- **Flips**
-- **Wins**
-- **Losses**
-- **Sold**
-- **Net Profit (GP)**
-- **ROI %**
-- **Budget %**
-- **Last exclusion end UTC**
-
-Examples in your screenshot:
-
-- Coal
-- Chaos rune
-- Law rune
-- Cosmic rune
-- Pure essence
-
-This is the best place to evaluate which items have historically performed well or badly for your account.
-
----
-
-## 7. How to use the plugin step by step
-
-## Step 1 — Prepare your account
-
-Before starting:
-
-- Stand at the Grand Exchange.
-- Have enough coins in inventory.
-- Keep at least a bit of inventory space free.
-- Disable other GE trading plugins for the same account.
-
-If you are F2P:
-
-- keep **Allow members items** disabled.
-
----
-
-## Step 2 — Set your configuration
-
-Recommended beginner setup:
-
-- Automatic configuration: **On**
-- Risk profile: **Balanced**
-- Execute offers: **On**
-- Open dashboard and history: **On**
-- Cancel stale offers: **On**
-- Reprice stale offers: **On**
-- Smart logout: **On**
-- Fund from bank: **Off** unless you specifically want it
-
-If you want more control later, enable the manual capital or market sections.
-
----
-
-## Step 3 — Start the plugin
-
-Once started, the plugin will:
-
-1. scan the market,
-2. choose candidates,
-3. allocate capital,
-4. place buy offers,
-5. monitor those offers,
-6. collect / sell when appropriate,
-7. track realized and estimated profit.
-
----
-
-## Step 4 — Watch the overlay
-
-The overlay is best for quick checks.
-
-Pay attention to:
-
-- `Monitoring`
-- `Waiting for BUYING ...`
-- `next logout check MM:SS`
-- `Occupied / free`
-- `Committed GP`
-- `Quote snapshot age`
-
-If all slots are full and everything is normal, it is expected for the plugin to spend time waiting.
-
----
-
-## Step 5 — Use the dashboard for detail
-
-Use the tabs like this:
-
-- **Performance** → overall results
-- **Managed slots** → current active trades
-- **Decisions** → why it made a decision
-- **Opportunities** → what it wants to trade next
-- **Transactions** → detailed history / review tools
-- **Item performance** → historical best and worst items
-
----
-
-## 8. Understanding Smart Logout
-
-With Smart Logout enabled, the plugin can:
-
-- wait online for a while,
-- decide that no action is needed for the moment,
-- log out,
-- later log back in,
-- reopen the GE,
-- reconcile current offers,
-- resume monitoring.
-
-The overlay now shows the live countdown for the **next logout check**.
-
-Example from your screenshot:
-
-- `next logout check 01:47`
-
-That means the plugin is still in its online monitoring window and has not yet reached the next Smart Logout decision point.
-
----
-
-## 9. Interpreting profits correctly
-
-The dashboard separates **realized** and **estimated** profit.
-
-### Realized profit
-Already locked in from confirmed settled trades.
-
-### Estimated open profit
-Potential profit from active offers that are still open.
-
-In your screenshots:
-
-- Realized / session profit: `+15,365 GP`
-- Estimated open profit: `+61,276 GP`
-
-That does **not** mean you have fully earned `76k+ GP` yet.
-It means:
-
-- `15,365 GP` is already realized,
-- `61,276 GP` is currently projected if open positions complete as expected.
-
----
-
-## 10. Good beginner practices
-
-- Start with **Balanced** risk profile.
-- Keep **Automatic configuration** enabled at first.
-- Use modest capital until you trust the setup.
-- Keep **Fund from bank** off unless needed.
-- Check **Decisions** if behavior seems confusing.
-- Check **Managed slots** first if an offer looks stuck.
-- Check **Transactions** for historical review or archive actions.
-- Check **Item performance** to learn which items perform best.
-
----
-
-## 11. Quick explanation of your current screenshots
-
-From the provided screenshots, your setup currently shows:
-
-- Automatic mode enabled
-- Balanced profile
-- F2P-style setup (`Allow members items` disabled)
-- Execute offers enabled
-- Cancel stale offers enabled
-- Reprice stale offers enabled
-- Smart logout enabled
-- 3 active buy offers:
-  - Air rune
-  - Fire rune
-  - Feather
-- Approx. `15,365 GP` realized profit
-- Approx. `9.7k–9.8k GP/hour` realized rate
-- Approx. `61,276 GP` estimated open profit
-- A win rate of `87.5%`
-
-Overall, that looks like the plugin is actively functioning and currently in a normal **monitoring / waiting** state with all F2P GE slots occupied.
-
----
-
-## 12. Simple recommended preset
-
-If you want a straightforward preset based on your screenshots, use:
-
-```text
-Automatic configuration: ON
-Risk profile: Balanced
-Allow members items: OFF (for F2P)
-Execute offers: ON
-Use manual capital settings: OFF
-Use manual market settings: OFF
-Use manual timing: OFF
-Fund from bank: OFF
-Cancel stale offers: ON
-Stale after minutes: 15
-Smart logout: ON
-Online wait minutes: 5
-Maximum offline minutes: 5
-Reprice stale offers: ON
-Maximum reprices per offer: 3
-Maximum loss per trade: 0
-Open dashboard and history: ON
-Show session results: ON
-Show lifetime results: ON
-```
-
----
-
-## 13. Final notes
-
-This plugin is best used when you want:
-
-- autonomous GE flipping,
-- multiple-slot trading,
-- recovery-aware transaction handling,
-- detailed analytics,
-- and optional Smart Logout behavior.
-
-If you want, I can also turn this into:
-
-1. a **cleaner release-ready README.md**,
-2. a **short quick-start guide**, or
-3. a **Discord-friendly formatted guide / release post**.
+[Return to the plugin README](../README.md)
