@@ -576,7 +576,7 @@ If history pauses, stop the plugin, check the account and file permissions, and 
 
 - **Maximum processing restock** limits complete units per GE trip. Zero keeps the previous budget-based limit. A maximum below the minimum disables restocking.
 - **Allow projected losses** defaults off. Negative projections require an XP-focused objective, XP-producing recipe, owned inputs, and positive hourly and session limits. The plugin checks the projected loss before starting the inventory and rounds the reservation up to whole GP. Interrupted inventories keep their reservation. The limits govern estimates, so changing prices and random failures can produce different actual results. Manual recipes also require a quote and obey loss restrictions.
-- **Use observed production speed** defaults off. A cycle runs from one bank departure to the next for the same recipe. The rolling average gives each new sample 25% weight and ignores durations outside 5 seconds to 15 minutes. After three samples it can lower the projected score, reaching full weight at ten. An hour without samples restores baseline scoring. Measurements reset with the session.
+- **Use observed production speed** defaults off. A cycle runs from one bank departure to the next for the same recipe. The rolling average gives each new sample 25% weight and ignores durations outside 5 seconds to 15 minutes. After three samples it can lower the projected score, reaching full weight at ten. An hour without samples restores baseline scoring. Measurements reset with the session unless Save GE history is enabled.
 
 ## Optional market screening
 
@@ -615,3 +615,9 @@ With market screening enabled, production restocks also check Microbot's per-ite
 Bread, redberry pie, meat pie, apple pie, plain pizza and cake use the Edgeville stove. Selection requires the ordinary range threshold in the [Cooking burn table](https://oldschool.runescape.wiki/w/Cooking/Burn_level). An unexpected burnt bake pauses new production by default. Turning off that option banks burnt items on the next deposit.
 
 Bring prepared uncooked pizza or uncooked cake. These two inputs are never ordered. Cost estimates use pizza base, tomato and cheese, or flour, milk and egg. The cake tin returns, so a fresh cake batch reserves 14 spaces for tins. The existing-stock sale scan skips the six new baked foods. The plugin can still queue newly produced and deposited food for sale.
+
+## Performance history
+
+With **Save GE history**, the local journal also stores completed batch results and pace samples by recipe or gathering method and site. A gathering window includes at least a minute of sampled activity with positive yield. Banking and travel count toward elapsed time. Long scheduler gaps are excluded. No player name or movement trace is recorded.
+
+**Use observed activity speed** adjusts gathering GP and XP projections and production scores after three samples. Automatic locations favor a measured faster site over a measured slower one. Unobserved sites keep their baseline, and older samples stop influencing selection after an hour. The production overlay can show historical attempts, successes and failures for the selected recipe.

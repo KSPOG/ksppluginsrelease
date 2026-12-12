@@ -12,6 +12,28 @@ final class GeHistory
 {
     private final Deque<Fill> pending = new ArrayDeque<>();
     private volatile GeCollectionJournal journal;
+    private PerformanceHistory session = new PerformanceHistory();
+
+    PerformanceHistory performance()
+    {
+        GeCollectionJournal active = journal;
+        return active == null ? session : active.performance;
+    }
+
+    void pace(String key, int units, long elapsed, long time)
+    {
+        if (units < 1 || units > 28 || elapsed < 5000 || elapsed > 900000) return;
+        try
+        {
+            if (journal == null) session.observe(key, units, elapsed, time);
+            else journal.pace(key, units, elapsed, time);
+        }
+        catch (IOException | RuntimeException error)
+        {
+            disable();
+        }
+    }
+
     private volatile boolean failed;
     private long account;
     private boolean enabled;
@@ -39,6 +61,7 @@ final class GeHistory
     void reset()
     {
         journal = null;
+        session = new PerformanceHistory();
         failed = enabled = false;
         account = 0;
         pending.clear();
@@ -73,6 +96,7 @@ final class GeHistory
     private void disable()
     {
         journal = null;
+        session = new PerformanceHistory();
         failed = true;
         pending.clear();
     }

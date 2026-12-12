@@ -75,7 +75,6 @@ final class KspF2pProcessingController
     MarketHistory.Summary currentMarket() { return currentMarket; }
 
     private ProductionPolicy policy = new ProductionPolicy();
-    private final Map<ProcessingProfitMethod, ProductionPace> pace = new java.util.EnumMap<>(ProcessingProfitMethod.class);
     private long departedAt;
     private boolean inventoryApproved;
     private volatile int observedRate;
@@ -96,7 +95,6 @@ final class KspF2pProcessingController
         marketHistory.clear();
         currentMarket = null;
         policy = new ProductionPolicy();
-        pace.clear();
         unsoldProduced = 0;
         productionClickAt = lastConfirmedProductionAt = 0L;
         productionStarted = awaitingProductionWidget = jewelleryMakeAll = awaitingAnvilQuantity = false;
@@ -204,9 +202,8 @@ final class KspF2pProcessingController
 
     private double paceFactor(KspF2pGatheringProfitConfig config, ProcessingProfitMethod candidate)
     {
-        ProductionPace measured = pace.get(candidate);
-        double factor = !config.adaptivePace() || measured == null ? 1
-                : measured.factor(candidate.unitsHour, System.currentTimeMillis());
+        double factor = !config.adaptivePace() || ge == null ? 1
+                : ge.history.performance().factor(candidate.name(), candidate.unitsHour, System.currentTimeMillis());
         if (!screen) return factor;
         MarketHistory.Summary history = marketHistory.lookup(candidate.outputId);
         return history == null ? 0 : Math.min(factor, history.capacity(
@@ -300,6 +297,7 @@ final class KspF2pProcessingController
             lastProjectedGpHour = 0L;
             return;
         }
+        observedRate = ge == null ? 0 : ge.history.performance().observed(next.name());
         lastProjectedGpHour = projectedProfitPerHour(next);
         status = "Selected " + next.outputName;
         LOG.info("KSP F2P processing selected | skill={} recipe={} marginGpHour={}",
@@ -588,11 +586,10 @@ final class KspF2pProcessingController
                 nextActionAt = now + ACTION_GAP_MS;
                 return;
             }
-            if (departedAt > 0)
+            if (departedAt > 0 && ge != null)
             {
-                ProductionPace measured = pace.computeIfAbsent(recipe, ignored -> new ProductionPace());
-                measured.observe(batchAttempts, now - departedAt, now);
-                observedRate = measured.observed();
+                ge.history.pace(recipe.name(), batchAttempts, now - departedAt, now);
+                observedRate = ge.history.performance().observed(recipe.name());
             }
             batchAttempts = 0;
             departedAt = now;

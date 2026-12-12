@@ -233,6 +233,21 @@ public class KspF2pGatheringProfitOverlay extends OverlayPanel
                 line("Market volume/h", String.format("%,d", market.hourlyVolume));
                 line("Price trend", String.format("%+.1f%%", market.trend * 100));
             }
+            ProcessingProfitMethod recipe = script.currentProduction();
+            GeCollectionJournal journal = script.history().journal();
+            if (config.saveGeHistory() && recipe != null && journal != null)
+            {
+                long attempts = journal.performance.attempts(recipe);
+                if (attempts > 0)
+                {
+                    long successes = journal.performance.successes(recipe);
+                    line("Recorded attempts", String.format("%,d", attempts));
+                    line("Success rate", String.format("%.1f%%", 100.0 * successes / attempts));
+                    line("Failed attempts", Long.toString(attempts - successes));
+                    if (config.showBasis() && config.showFinance())
+                        line("Recipe matched", gp(journal.basis.recipe(recipe)));
+                }
+            }
             if (script.observedRate() > 0)
                 line("Observed attempts/h", String.format("%,d", script.observedRate()));
             if (script.plannedBatch() > 0)

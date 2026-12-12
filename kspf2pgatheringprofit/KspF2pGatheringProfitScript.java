@@ -98,6 +98,11 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     private volatile int gpHour, xpHour, realGpHour, failures, hops, gathered;
     private volatile boolean halted;
 
+    private String gatheringSite;
+    private int siteUnits;
+    private long siteStart;
+    private long gatheredValue;
+
     private long lastEval, start, noNodeSince, lastHop, lastGatherClick;
     private long lastFishingActionDiagnosticAt;
     private int miningStartXp, woodcuttingStartXp, fishingStartXp, lastInventoryQuantity, lastUnitValue;
@@ -105,6 +110,8 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     public boolean run(KspF2pGatheringProfitConfig config)
     {
         this.config = config;
+        gatheredValue = 0;
+        gatheringSite = null;
         method = null;
         preparedMethod = null;
         location = null;
@@ -243,6 +250,8 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
             }
             else effectiveMode = selected;
 
+            if (isProcessingSkill(selected) || selected == KspF2pGatheringProfitConfig.SkillMode.COMBAT)
+                gatheringSite = null;
             if (selected == KspF2pGatheringProfitConfig.SkillMode.COMBAT)
             {
                 combatController.tick();
@@ -463,6 +472,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     {
         GatheringMethod best = null;
         double bestScore = -1.0;
+        WorldPoint from = Rs2Player.getWorldLocation();
 
         for (GatheringMethod candidate : GatheringMethod.values())
         {
@@ -477,8 +487,9 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
                 continue;
             }
 
-            int gp = estimate(candidate);
-            double candidateScore = score(gp, candidate.xpHour);
+            double factor = gatheringFactor(candidate, chooseLocation(candidate, from));
+            int gp = (int) Math.round(estimate(candidate) * factor);
+            double candidateScore = score(gp, (int) Math.round(candidate.xpHour * factor));
             if (candidateScore > bestScore)
             {
                 best = candidate;
@@ -492,9 +503,10 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
 
         if (best != null)
         {
-            location = chooseLocation(best, Rs2Player.getWorldLocation());
-            gpHour = estimate(best);
-            xpHour = best.xpHour;
+            location = chooseLocation(best, from);
+            double factor = gatheringFactor(best, location);
+            gpHour = (int) Math.round(estimate(best) * factor);
+            xpHour = (int) Math.round(best.xpHour * factor);
             lastUnitValue = unitValue(best);
             lastInventoryQuantity = productQuantity(best);
             failures = 0;
@@ -506,7 +518,16 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
 
     private WorldPoint chooseLocation(GatheringMethod candidate, WorldPoint from)
     {
-        return config.autoLocation() ? candidate.closest(from) : candidate.locations[0];
+        if (!config.autoLocation()) return candidate.locations[0];
+        return config.adaptivePace()
+                ? geController.history.performance().choose(candidate, from, System.currentTimeMillis())
+                : candidate.closest(from);
+    }
+
+    private double gatheringFactor(GatheringMethod candidate, WorldPoint point)
+    {
+        return config.adaptivePace() ? geController.history.performance().factor(
+                PerformanceHistory.site(candidate, point), candidate.unitsHour, System.currentTimeMillis()) : 1;
     }
 
     private int startingLevel(Skill skill)
@@ -575,11 +596,31 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         if (method == null) return;
 
         int quantity = productQuantity(method);
-        if (quantity > lastInventoryQuantity) gathered += quantity - lastInventoryQuantity;
+        int gained = Math.max(0, quantity - lastInventoryQuantity);
+        gathered += gained;
+        gatheredValue += (long) gained * lastUnitValue;
+        if (location != null)
+        {
+            String site = PerformanceHistory.site(method, location);
+            if (!site.equals(gatheringSite))
+            {
+                gatheringSite = site;
+                siteStart = observedSessionMillis;
+                siteUnits = 0;
+            }
+            siteUnits += gained;
+            long duration = observedSessionMillis - siteStart;
+            if (duration >= 60_000L && siteUnits > 0)
+            {
+                geController.history.pace(site, siteUnits, duration, System.currentTimeMillis());
+                siteStart = observedSessionMillis;
+                siteUnits = 0;
+            }
+        }
         lastInventoryQuantity = quantity;
 
         long elapsed = Math.max(1L, System.currentTimeMillis() - start);
-        realGpHour = (int) ((long) gathered * lastUnitValue * 3_600_000L / elapsed);
+        realGpHour = (int) Math.min(Integer.MAX_VALUE, gatheredValue * 3_600_000.0 / elapsed);
     }
 
     private int productQuantity(GatheringMethod candidate)
@@ -1402,7 +1443,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     private void sampleActivity()
     {
         long now = System.nanoTime() / 1_000_000L;
-        String activity = geController.isBusy() ? "Grand Exchange"
+        String activity = geController.isBusy() ? geController.activity()
                 : Rs2Bank.isOpen() ? "Banking"
                 : Rs2Player.isMoving() || Rs2Walker.getCurrentTarget() != null ? "Travel"
                 : effectiveMode == null ? "Selecting" : effectiveMode.name();
@@ -1433,6 +1474,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     private long coinsSampleAt;
     long observedCoins() { return sampledCoins; }
     MarketHistory.Summary currentMarket() { return processingController.currentMarket(); }
+    ProcessingProfitMethod currentProduction() { return processingController.method(); }
     int observedRate() { return processingController.observedRate(); }
     int batchAttempts() { return processingController.batchAttempts(); }
     int plannedBatch() { return processingController.plannedBatch(); }

@@ -321,7 +321,7 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
     default boolean showDetails() { return true; }
 
     @ConfigItem(keyName = "saveGeHistory", name = "Save GE history",
-            description = "Store verified buys and observed sale receipts locally by account. No profit inference.",
+            description = "Save purchases, receipts, production costs and performance locally by account.",
             section = geSection, position = 14)
     default boolean saveGeHistory() { return false; }
 
@@ -346,8 +346,8 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
     @Range(min = 0, max = 10000)
     default int maxRestockUnits() { return 0; }
 
-    @ConfigItem(keyName = "adaptivePace", name = "Use observed production speed",
-            description = "Reduce projections after three measured bank cycles. Never raises baseline rates.",
+    @ConfigItem(keyName = "adaptivePace", name = "Use observed activity speed",
+            description = "Use measured gathering sites and production cycles after three samples. Never raises baseline rates.",
             section = processingSection, position = 16)
     default boolean adaptivePace() { return false; }
 

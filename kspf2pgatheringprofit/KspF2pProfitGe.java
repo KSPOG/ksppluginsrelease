@@ -179,6 +179,15 @@ final class KspF2pProfitGe
     }
 
     String status() { return status; }
+    String activity()
+    {
+        if (hold) return "GE review";
+        if (collectionPendingAt > 0) return collectionWasBuy ? "GE buy" : "GE sale";
+        Trade current = pending != null ? pending : preparing;
+        if (current != null) return current.action == GrandExchangeAction.BUY ? "GE buy" : "GE sale";
+        return recipeTrip ? "GE buy" : "Grand Exchange";
+    }
+
     boolean isBusy() { return pending != null || preparing != null || collectionPendingAt > 0L || recipeTrip || hold; }
     boolean isPurchasing() { return pending != null && pending.action == GrandExchangeAction.BUY
             || preparing != null && preparing.action == GrandExchangeAction.BUY; }

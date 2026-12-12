@@ -22,6 +22,7 @@ final class GeCollectionJournal
     private final Path path;
     private final Set<UUID> seen = new HashSet<>();
     private long size;
+    final PerformanceHistory performance = new PerformanceHistory();
     final CostBasis basis = new CostBasis();
     private final long openingMargin;
     long sessionMargin() { return basis.matched() - openingMargin; }
@@ -57,6 +58,15 @@ final class GeCollectionJournal
                 UUID id = UUID.fromString(fields[0]);
                 if (!seen.add(id)) throw new IOException("Duplicate collection");
                 long time = Long.parseLong(fields[1]);
+                if (!legacy && fields[2].equals("PACE"))
+                {
+                    if (fields.length != 8 || !fields[6].equals("0")) throw new IOException("Malformed pace");
+                    int units = Integer.parseInt(fields[4]);
+                    long elapsed = Long.parseLong(fields[5]);
+                    validatePace(fields[3], units, elapsed, time);
+                    performance.observe(fields[3], units, elapsed, time);
+                    continue;
+                }
                 if (!legacy && fields[2].equals("BATCH"))
                 {
                     if (fields.length != 12 || time <= 0) throw new IOException("Malformed batch");
@@ -152,7 +162,23 @@ final class GeCollectionJournal
     private void applyBatch(ProcessingProfitMethod method, int[] v) throws IOException
     {
         validateBatch(method, v);
+        performance.batch(method, v[0], v[1]);
         basis.batch(method, v[0], v[1], v[2], v[3], v[4], v[5], v[6]);
+    }
+
+    private static void validatePace(String key, int units, long elapsed, long time) throws IOException
+    {
+        if (!key.matches("[A-Z0-9_]{1,80}") || units < 1 || units > 28
+                || elapsed < 5000 || elapsed > 900000 || time <= 0)
+            throw new IOException("Invalid pace sample");
+    }
+
+    synchronized void pace(String key, int units, long elapsed, long time) throws IOException
+    {
+        validatePace(key, units, elapsed, time);
+        UUID id = UUID.randomUUID();
+        write(id, id + "," + time + ",PACE," + key + "," + units + "," + elapsed + ",0");
+        performance.observe(key, units, elapsed, time);
     }
 
     private void write(UUID id, String row) throws IOException
