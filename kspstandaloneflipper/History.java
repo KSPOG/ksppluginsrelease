@@ -245,6 +245,7 @@ final class History {
                 switch (getColumnName(c)) {
                     case "ID": case "Buy": case "Sell": case "Qty": case "Flow floor":
                     case "Limit left": case "Requested": case "Bought": case "Sold":
+                    case "5m samples": case "Stability %": case "Confidence":
                     case "Buy GP": case "Sell GP": case "Rebids": case "Resales":
                         return Integer.class;
                     case "Mean ROI %": case "Weighted ROI %":
@@ -252,7 +253,7 @@ final class History {
                     case "Flips": case "Wins": case "Losses": case "Purchases GP":
                     case "Proceeds GP": case "Realized GP": case "Mean GP":
                     case "Est. net GP": case "Est. GP/h": case "Committed GP":
-                    case "Est. profit (GP)":
+                    case "Est. profit (GP)": case "Est. minutes":
                         return Long.class;
                     default:
                         return String.class;
@@ -551,7 +552,12 @@ final class History {
                             "Realized GP",
                             "ROI %",
                             "Budget %",
-                            "Last exclusion end UTC"
+                            "Last exclusion end UTC",
+                            "Forecasts",
+                            "Forecast GP",
+                            "Matched net GP",
+                            "Forecast min",
+                            "Actual min"
                         },
                         0) {
                     private static final long serialVersionUID = 1L;
@@ -572,9 +578,14 @@ final class History {
         JTable performance = new JTable(items);
         performance.setAutoCreateRowSorter(true);
         ((TableRowSorter<?>) performance.getRowSorter()).setSortsOnUpdates(true);
+        for (int i = 2; i < 9; i++)
+            performance.getColumnModel().getColumn(i).setPreferredWidth(110);
         performance.getColumnModel().getColumn(1).setPreferredWidth(180);
         performance.getColumnModel().getColumn(9).setPreferredWidth(210);
-        ProfitDashboard.format(performance, 6, 7);
+        performance.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
+        for (int i = 10; i < performance.getColumnCount(); i++)
+            performance.getColumnModel().getColumn(i).setPreferredWidth(140);
+        ProfitDashboard.format(performance, 6, 7, 11, 12);
         performance.getColumnModel().getColumn(6).setPreferredWidth(145);
         periods =
                 readOnly(
@@ -610,9 +621,17 @@ final class History {
                         "Est. GP/h",
                         "Flow floor",
                         "Limit left",
-                        "Trend");
+                        "Trend",
+                        "History trend",
+                        "5m samples",
+                        "Stability %",
+                        "Confidence",
+                        "Est. minutes");
         JTable candidates = new JTable(opportunities);
         candidates.setAutoCreateRowSorter(true);
+        candidates.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
+        for (int i = 1; i < candidates.getColumnCount(); i++)
+            candidates.getColumnModel().getColumn(i).setPreferredWidth(i < 5 ? 80 : 125);
         candidates.getColumnModel().getColumn(0).setPreferredWidth(215);
         ProfitDashboard.format(candidates, 5, 6);
         JPanel market = new JPanel(new BorderLayout());

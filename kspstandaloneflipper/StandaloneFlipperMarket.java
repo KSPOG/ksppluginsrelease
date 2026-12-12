@@ -28,7 +28,7 @@ final class StandaloneFlipperMarket implements AutoCloseable {
     private volatile long volumeExpiry;
     private volatile boolean fiveMinuteSnapshot;
     private JsonObject cachedHour;
-    private long cachedStamp;
+    private long cachedStamp, recentStamp;
     private final Map<String, Long> nextWarning = new HashMap<>();
     private String hourMode;
     private static final int HOUR = 3600, FIVE_MINUTES = 300;
@@ -62,6 +62,8 @@ final class StandaloneFlipperMarket implements AutoCloseable {
         final MarketAnalysis analysis;
         final String name;
         final boolean members;
+        final PriceHistory history;
+        final int confidence;
         final long lowTime, highTime, fastMargin, hourMargin;
 
         Quote(
@@ -107,6 +109,15 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                 long fastMargin,
                 long hourMargin,
                 MarketAnalysis analysis) {
+            this(id, name, members, limit, low, high, volume, lowTime, highTime, deviation,
+                    fastMargin, hourMargin, analysis, PriceHistory.EMPTY);
+        }
+
+        Quote(int id, String name, boolean members, int limit, int low, int high, int volume,
+                long lowTime, long highTime, int deviation, long fastMargin, long hourMargin,
+                MarketAnalysis analysis, PriceHistory history) {
+            this.history = history;
+            this.confidence = history.confidence(deviation, analysis);
             this.analysis = analysis;
             this.fastMargin = fastMargin;
             this.hourMargin = hourMargin;
@@ -301,7 +312,7 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                                 + cachedStamp);
             cachedHour = data;
             cachedStamp = stamp;
-        }
+        } else recentStamp = stamp;
         return data;
     }
 
@@ -427,6 +438,10 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                                                         high5, high60)));
                     }
                 }
+                Quote prior = quotes.get(id);
+                PriceHistory history = prior == null ? PriceHistory.EMPTY : prior.history;
+                history = history.update(now / 1000, recentStamp, low5, high5,
+                        Math.min(num(shortTerm, "lowPriceVolume"), num(shortTerm, "highPriceVolume")));
                 next.put(
                         id,
                         new Quote(
@@ -455,7 +470,7 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                                         num(v, "lowPriceVolume"),
                                         num(v, "highPriceVolume"),
                                         num(shortTerm, "lowPriceVolume", -1),
-                                        num(shortTerm, "highPriceVolume", -1))));
+                                        num(shortTerm, "highPriceVolume", -1)), history));
             }
             if (degraded) {
                 long observed = clock.getAsLong() / 1000;

@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 2.4.3
+# KSP Standalone GE Flipper 2.5.1
 
 [Illustrated user guide](docs/KSP_Standalone_GE_Flipper_Guide.md) · Setup, settings, overlay and dashboard screenshots
 
@@ -50,7 +50,7 @@ Capital includes inventory GP plus managed exposure, excluding pending buy inten
 
 Minimum batch net is the budget divided by 400, 800 or 1,600 respectively, rounded down and bounded to 1–5,000 GP. High turnover shortens quote lifetime. Thin markets and weak performance favor cautious prices. Missing five-minute comparisons require valid hourly deviation and tighten filters. These heuristics do not guarantee fills or profits.
 
-Open **Decisions** in history for current limits, rejection counts, the last top candidate and stale thresholds. Each offer uses three minutes plus estimated remaining fill time rounded up, capped at twice the base time. Missing flow uses the base time. Automatic calculations never enable execution, funding, cancellation, repricing or logout. Retry limits and maximum loss always apply.
+Open **Decisions** in history for current limits, rejection counts, the last top candidate and stale thresholds. Automatic timing starts with three minutes plus estimated remaining fill time rounded up, capped at twice the base time. Missing flow starts at the base time. Manual timing uses the saved interval. Automatic calculations never enable execution, funding, cancellation, repricing or logout. Retry limits and maximum loss always apply.
 
 ## Concurrent offers
 
@@ -134,6 +134,34 @@ and 5% participation per side. The scanner divides estimated batch profit, disco
 price instability and weak historical margins, by that time. The overlay estimate is a
 ranking heuristic. Only confirmed settlements enter realized GP/hour.
 
+### Reading the market and managing exposure
+
+The scanner keeps up to 12 completed five-minute buckets per item in memory. Refreshes of
+the same interval replace its observation. Restarting or losing recent observations for
+over 15 minutes clears the window. After three valid samples, **History trend** compares
+the oldest and newest midpoints using a 1% threshold. **Stability %** divides the smallest
+after-tax spread by the largest and returns zero if any spread was nonpositive.
+**Confidence** scores sample coverage, stability, deviation and drawdown from 0 to 100.
+It discounts ranking estimates and is capped at 50 on five-minute-only data. It is a
+heuristic, not a probability. With normal feeds, automatic market settings clamp three
+times the median slower-side five-minute volume between the profile floor and twice that
+floor. Falling history or stability below 50% triggers more cautious automatic rules.
+
+Automatic timing adds one minute for a partial fill or three when at least half the leg
+has filled. A weak history caps the wait at the profile base. After three base intervals
+of total exposure, the cap drops to half the base, with a three-minute minimum.
+**Decisions** shows elapsed exposure from the original intent, including time offline.
+For unchanged zero-fill bids at least three minutes old, the scanner compares the locked
+GP against eligible alternatives. Confidence of at least 60 and more than 1.5 times the
+current estimated hourly return shorten the automatic interval by a quarter before
+rounding and bounds. A free item cannot displace a members-only bid in this check.
+Comparisons never release GP or authorize an order.
+
+**Item performance** compares original full-batch forecasts against confirmed results
+for the same completed trades, including smaller partial purchases. Time is summed in
+rounded-up minutes from intent to settlement. Older trades without forecasts still
+count toward realized totals. They are excluded from both sides of the comparison.
+
 ## Session controls
 
 All automatic actions are off by default. They also require Execute offers.
@@ -170,8 +198,11 @@ Use a single account and start close to a banker and GE clerk. Timing settings a
   checkpoint. An in-flight action must reconcile against its recorded starting GP.
   Older journals retain the original balance check. Retry permissions are session-only. Partial buys go to sale.
   Only automatically aborted sales with verified GP and returned stock qualify for resale.
-  Each uses the lower of the fresh high and the prior price minus
-  one GP, raised if needed to respect **Maximum loss per trade (GP)**. The default is zero.
+  Both retry paths require confidence of at least 40. Weak history blocks higher bids.
+  When resale retries remain, the worker checks for a newer high observation, a lower
+  strategy target and at least 25% stability when measured before cancelling the sale.
+  It checks again before resubmission and raises the target if needed to respect
+  **Maximum loss per trade (GP)**. The default is zero.
   The limit uses confirmed proceeds plus projected remaining proceeds after estimated tax,
   less actual purchase cost. If no lower price fits, the trade stops for review.
   The limit applies at submission and cannot guarantee the realized result.
@@ -413,9 +444,9 @@ done
 ```
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 33 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 35 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 2.4.3 is a development build
+profile return and hot unload require in-client validation. Version 2.5.1 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -423,7 +454,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 2.4.3 |
+| Area | Existing flipper | Standalone 2.5.1 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 32 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |
@@ -446,6 +477,12 @@ java -ea -cp "$out:$cp" net.runelite.client.plugins.microbot.kspstandaloneflippe
 ```
 
 ## Changelog and Discord release notes
+
+**KSP Standalone GE Flipper 2.5.1 • dev (includes 2.5.0)**
+
+- Show price history, spread stability, confidence, item flow thresholds and estimated duration.
+- Compare entry forecasts to settlements and show how long capital has been committed.
+- Adapt stale checks to partial fills and competing bids. Verify prices before retrying.
 
 **KSP Standalone GE Flipper 2.4.3 • dev (includes 2.4.2)**
 
