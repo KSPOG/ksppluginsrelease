@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 2.3.2
+# KSP Standalone GE Flipper 2.3.3
 
 Start near a GE clerk with inventory coins and two empty inventory spaces. Scan mode is the default.
 Enable **Execute offers** to use available GE slots (three F2P or eight members). Avoid changing offers, coins or stock while
@@ -161,18 +161,20 @@ Use a single account and start close to a banker and GE clerk. Timing settings a
 ## Dashboard and recovery
 
 Enable **Open dashboard and history** using the existing showHistory key.
+Closing the window releases its Swing components and stops dashboard refresh work.
+Toggle the setting off and on to reopen it. Trading continues independently.
 The header stays visible across tabs. Session profit and lifetime profit count only completed
 journal transactions. Realized GP/hour uses session runtime, including recovered runtime.
 The session win rate divides profitable flips by all completed flips, including break-even trades.
 Green indicates gains and red indicates losses. Sorting uses raw numbers. CSV exports retain their original fields.
 
 **Performance** opens first. Both charts advance by settlement in chronological order.
-Capital growth starts with the first recorded opening capital in journal order and tracks subsequent
+Capital growth starts at the earliest settlement with recorded opening capital and tracks subsequent
 realized results, excluding external transfers. Older flips still count toward lifetime profit.
 
 **Est. open profit** projects the entire outcome of managed positions at their offer limits
 after estimated tax. It includes collected proceeds, uses actual costs for purchased units
-and assumes remaining live buys fill at the bid. Pending sale receipts use the sale limit.
+and assumes remaining live buys fill at the bid. Terminal buys include only filled units. Pending sale receipts use the sale limit.
 Unconfirmed buy intents and reviews are excluded. Estimates never enter realized results.
 
 The **Managed slots** tab lists open positions, fills, prices, repricing counts, review reasons and GP exposure.
@@ -185,7 +187,9 @@ counts and the top candidate’s historical margins. The table is read-only and 
 an earlier timestamp while paused. An existing order always takes priority.
 
 An unfinished trade records the session start and elapsed seconds at transaction changes.
-After login, a valid checkpoint restores the session window and saved runtime. Time after
+After login, an unfinished trade determines the session window. A newer valid checkpoint
+from another trade in that session can supply the saved runtime, even if it has settled.
+The dashboard refreshes the session rate each worker tick. Time after
 the last saved change and before restart is excluded. Older trades without this checkpoint
 still reconcile with a fresh session clock. No login profile or login request is persisted.
 
@@ -277,9 +281,9 @@ done
 ```
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 21 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 22 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 2.3.2 is a development build
+profile return and hot unload require in-client validation. Version 2.3.3 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -287,7 +291,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 2.3.2 |
+| Area | Existing flipper | Standalone 2.3.3 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 27 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |
@@ -310,6 +314,12 @@ java -ea -cp "$out:$cp" net.runelite.client.plugins.microbot.kspstandaloneflippe
 ```
 
 ## Changelog and Discord release notes
+
+**KSP Standalone GE Flipper 2.3.3 • dev**
+
+- Fix capital growth ordering, cancelled buy estimates and multi-slot runtime recovery.
+- Reuse settlement charts, sort nullable numeric fields and discard stale window updates.
+- Exercise dashboard rendering with the RuneLite look and feel bundled in Microbot.
 
 **KSP Standalone GE Flipper 2.3.2 • dev**
 

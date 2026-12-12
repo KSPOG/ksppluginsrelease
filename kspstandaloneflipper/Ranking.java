@@ -59,6 +59,16 @@ final class Ranking {
     }
 
     private final Map<Integer, Performance> results = new HashMap<>();
+    static final java.util.Comparator<Trade> SETTLEMENT_ORDER =
+            java.util.Comparator.comparingLong((Trade t) -> t.updated).thenComparing(t -> t.id);
+
+    static Trade firstFunded(Collection<Trade> trades) {
+        return trades.stream()
+                .filter(t -> t.phase == Trade.Phase.COMPLETE && t.openingCapital > 0)
+                .min(SETTLEMENT_ORDER)
+                .orElse(null);
+    }
+
     private long baseline, growth;
     private long latestLoss, latestWin;
 
@@ -73,13 +83,15 @@ final class Ranking {
 
     // The account ledger supplies one latest snapshot per trade in submission order.
     Ranking(Collection<Trade> trades) {
+        Trade first = firstFunded(trades);
+        if (first != null) baseline = first.openingCapital;
         for (Trade trade : trades) {
             if (trade.phase != Trade.Phase.COMPLETE) continue;
             if (trade.net() < 0) latestLoss = Math.max(latestLoss, trade.updated);
             if (trade.net() > 0) latestWin = Math.max(latestWin, trade.updated);
             results.computeIfAbsent(trade.item, key -> new Performance()).add(trade);
-            if (baseline == 0 && trade.openingCapital > 0) baseline = trade.openingCapital;
-            if (baseline > 0) growth += trade.net();
+            if (first != null && SETTLEMENT_ORDER.compare(trade, first) >= 0)
+                growth += trade.net();
         }
     }
 

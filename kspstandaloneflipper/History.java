@@ -66,6 +66,9 @@ final class History {
         return request.getAndSet(null);
     }
 
+    private volatile boolean dismissed;
+    private long snapshotGeneration = -1;
+    private volatile ProfitDashboard.Snapshot cached;
     private JFrame frame;
     private DefaultTableModel model;
     private JLabel scanLabel;
@@ -74,11 +77,18 @@ final class History {
     private final java.util.concurrent.atomic.AtomicLong generation =
             new java.util.concurrent.atomic.AtomicLong();
 
-    private void post(Runnable render) {
-        long ticket = generation.get();
+    boolean dismissed() {
+        return dismissed;
+    }
+
+    void post(Runnable render) {
+        post(generation.get(), render);
+    }
+
+    private void post(long ticket, Runnable render) {
         SwingUtilities.invokeLater(
                 () -> {
-                    if (generation.get() == ticket) render.run();
+                    if (!dismissed && generation.get() == ticket) render.run();
                 });
     }
 
@@ -95,7 +105,7 @@ final class History {
     }
 
     void clearOpportunities(String reason) {
-        if (GraphicsEnvironment.isHeadless()) return;
+        if (dismissed || GraphicsEnvironment.isHeadless()) return;
         post(
                 () -> {
                     if (frame == null) return;
@@ -121,24 +131,34 @@ final class History {
     }
 
     void decisions(Object[][] rows) {
-        if (GraphicsEnvironment.isHeadless()) return;
+        if (dismissed || GraphicsEnvironment.isHeadless()) return;
         post(
                 () -> {
                     if (frame != null) refreshRows(effective, rows);
                 });
     }
 
-    void dashboard(Collection<Trade> trades, long start, long now, long seconds) {
-        if (GraphicsEnvironment.isHeadless()) return;
-        ProfitDashboard.Snapshot snapshot = new ProfitDashboard.Snapshot(trades);
-        Stats session = new Stats(trades, start);
+    void rate(Stats session, long seconds) {
+        if (dismissed || GraphicsEnvironment.isHeadless()) return;
+        post(() -> {
+            if (profits != null) profits.rate(session, seconds);
+        });
+    }
+
+    void dashboard(Collection<Trade> trades, Stats session, Stats lifetime, long now, long seconds) {
+        if (dismissed || GraphicsEnvironment.isHeadless()) return;
+        long epoch = generation.get();
+        ProfitDashboard.Snapshot snapshot = new ProfitDashboard.Snapshot(
+                trades, snapshotGeneration == epoch ? cached : null);
+        cached = snapshot;
+        snapshotGeneration = epoch;
         Object[][] data = {
             metrics("Session", session),
             metrics("24 hours", new Stats(trades, now - 86400000L)),
             metrics("7 days", new Stats(trades, now - 604800000L)),
-            metrics("Lifetime", new Stats(trades, 0))
+            metrics("Lifetime", lifetime)
         };
-        post(
+        post(epoch,
                 () -> {
                     if (frame == null) return;
                     refreshRows(periods, data);
@@ -147,12 +167,12 @@ final class History {
     }
 
     void opportunities(MarketScan scan, StandaloneFlipperConfig.Pricing strategy, String evidence) {
-        if (GraphicsEnvironment.isHeadless()) return;
+        if (dismissed || GraphicsEnvironment.isHeadless()) return;
         post(
                 () -> {
                     if (frame == null) return;
-                    opportunities.setRowCount(0);
-                    for (MarketScan.Entry e : scan.entries) opportunities.addRow(e.row());
+                    refreshRows(opportunities, scan.entries.stream()
+                            .map(MarketScan.Entry::row).toArray(Object[][]::new));
                     scanLabel.setText(
                             "Snapshot "
                                     + Instant.ofEpochMilli(scan.time)
@@ -179,10 +199,22 @@ final class History {
 
             @Override
             public Class<?> getColumnClass(int c) {
-                if (getColumnName(c).equals("Est. profit (GP)")) return Long.class;
-                return getRowCount() == 0 || getValueAt(0, c) == null
-                        ? Object.class
-                        : getValueAt(0, c).getClass();
+                // Sorters can cache column types before any rows arrive or after a null.
+                switch (getColumnName(c)) {
+                    case "ID": case "Buy": case "Sell": case "Qty": case "Flow/h":
+                    case "Limit left": case "Requested": case "Bought": case "Sold":
+                    case "Buy GP": case "Sell GP": case "Rebids": case "Resales":
+                        return Integer.class;
+                    case "Mean ROI %":
+                        return Double.class;
+                    case "Flips": case "Wins": case "Losses": case "Cost GP":
+                    case "Received GP": case "Net Profit (GP)": case "Mean GP":
+                    case "Est. net GP": case "Est. GP/h": case "Committed GP":
+                    case "Est. profit (GP)":
+                        return Long.class;
+                    default:
+                        return String.class;
+                }
             }
         };
     }
@@ -292,7 +324,8 @@ final class History {
 
     void update(
             Collection<Trade> trades, Ranking ranking, java.util.function.BooleanSupplier enabled) {
-        if (GraphicsEnvironment.isHeadless()) return;
+        if (dismissed || GraphicsEnvironment.isHeadless()) return;
+        long epoch = generation.get();
         java.util.Set<String> legacy =
                 trades.stream()
                         .filter(OrphanRecovery::legacy)
@@ -302,7 +335,7 @@ final class History {
         Object[][] positions = book.open.stream().map(History::position).toArray(Object[][]::new);
         Object[][] performance = ranking.itemRows();
         Object[][] rows = trades.stream().map(History::row).toArray(Object[][]::new);
-        post(
+        post(epoch,
                 () -> {
                     if (!enabled.getAsBoolean()) return;
                     if (frame == null) create();
@@ -323,8 +356,22 @@ final class History {
                 });
     }
 
+    static int compareNumbers(Object a, Object b) {
+        Number x = (Number) a, y = (Number) b;
+        if (x instanceof Double || y instanceof Double)
+            return Double.compare(x.doubleValue(), y.doubleValue());
+        return Long.compare(x.longValue(), y.longValue());
+    }
+
     private void create() {
         frame = new JFrame("KSP • Standalone GE Flipper");
+        frame.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
+        frame.addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosing(java.awt.event.WindowEvent event) {
+                if (event.getWindow() == frame) dismiss();
+            }
+        });
         model =
                 new DefaultTableModel(HEAD, 0) {
                     private static final long serialVersionUID = 1L;
@@ -345,11 +392,7 @@ final class History {
                     .getColumn(i)
                     .setPreferredWidth(i == 0 || i == 2 || i >= 16 ? 245 : 110);
             if ((i != 0 && i != 2 && i < 16) || i > 18)
-                sorter.setComparator(
-                        i,
-                        (a, b) ->
-                                Double.compare(
-                                        ((Number) a).doubleValue(), ((Number) b).doubleValue()));
+                sorter.setComparator(i, History::compareNumbers);
         }
         ProfitDashboard.format(table, 13, 14, 21);
         JTextField filter = new JTextField(22);
@@ -562,17 +605,30 @@ final class History {
         frame.setVisible(true);
     }
 
+    void dismiss() {
+        dismissed = true;
+        invalidateWindow();
+    }
+
     void close() {
+        invalidateWindow();
+        dismissed = false;
+    }
+
+    private void invalidateWindow() {
         generation.incrementAndGet();
+        cached = null;
         request.set(null);
-        SwingUtilities.invokeLater(
-                () -> {
-                    if (frame != null) frame.dispose();
-                    frame = null;
-                    model = items = opportunities = periods = managed = effective = null;
-                    committed = null;
-                    profits = null;
-                    scanLabel = null;
-                });
+        if (SwingUtilities.isEventDispatchThread()) disposeWindow();
+        else SwingUtilities.invokeLater(this::disposeWindow);
+    }
+
+    private void disposeWindow() {
+        if (frame != null) frame.dispose();
+        frame = null;
+        model = items = opportunities = periods = managed = effective = null;
+        committed = archiveStatus = scanLabel = null;
+        legacyIds = java.util.Collections.emptySet();
+        profits = null;
     }
 }
