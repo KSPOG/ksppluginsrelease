@@ -17,9 +17,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Minimal independent F2P processing executor. Works with owned bank stock
- * and verified positive price margins; never assumes the player has money or
- * buys materials, and never invokes an unrelated plugin's runtime.
+ * Selects production work and coordinates inventory, station and bank actions.
+ * The GE controller owns funding checks and trade dispatch.
  */
 final class KspF2pProcessingController
 {
@@ -130,8 +129,6 @@ final class KspF2pProcessingController
     private ProductionPolicy policy = new ProductionPolicy();
     private long departedAt;
     private boolean inventoryApproved;
-    private volatile int observedRate;
-    int observedRate() { return observedRate; }
 
     private volatile int made, plannedBatch, batchAttempts;
     int plannedBatch() { return plannedBatch; }
@@ -157,7 +154,7 @@ final class KspF2pProcessingController
         pendingOutputBeforeDeposit = pendingOutputDepositId = 0;
         pendingOutputDepositName = null;
         method = null;
-        plannedBatch = batchAttempts = observedRate = 0;
+        plannedBatch = batchAttempts = 0;
         buySeconds = saleSeconds = -1;
         marketSampleAt = 0L;
         inventoryApproved = false;
@@ -254,7 +251,12 @@ final class KspF2pProcessingController
                 LOG.debug("KSP processing bank snapshot unavailable for {}", itemId);
             }
         }
-        return Math.max(0, inInventory) + Math.max(0, inBank);
+        return combinedStock(inInventory, inBank);
+    }
+
+    static int combinedStock(int held, int banked)
+    {
+        return (int) Math.min(Integer.MAX_VALUE, (long) Math.max(0, held) + Math.max(0, banked));
     }
 
     private boolean eligible(KspF2pGatheringProfitConfig config, ProcessingProfitMethod candidate, int gp)
@@ -299,17 +301,24 @@ final class KspF2pProcessingController
         ProcessingProfitMethod best = null;
         double bestScore = Double.NEGATIVE_INFINITY;
         boolean priority = false;
+        // Keep these caches local. Banking and trading must always read fresh quantities.
+        Map<Skill, Integer> levels = new java.util.EnumMap<>(Skill.class);
+        levels.put(Skill.COOKING, cookingLevel);
+        Map<Integer, Integer> counts = new HashMap<>();
+        java.util.function.IntUnaryOperator stock = id -> counts.computeIfAbsent(id, this::available);
+        var target = config.processingTarget();
+        boolean manual = target != KspF2pGatheringProfitConfig.ProcessingTarget.AUTO;
+        boolean stockOnly = config.stockOnly();
         for (ProcessingProfitMethod candidate : ProcessingProfitMethod.values())
         {
             if (filter != null && candidate.skill != filter) continue;
             if (!SkillGoals.allows(config, candidate.skill)) continue;
-            if (config.processingTarget() != KspF2pGatheringProfitConfig.ProcessingTarget.AUTO
-                    && !candidate.name().equals(config.processingTarget().name())) continue;
-            int level = candidate.skill == Skill.COOKING ? cookingLevel : Rs2Player.getRealSkillLevel(candidate.skill);
+            if (manual && !candidate.name().equals(target.name())) continue;
+            int level = levels.computeIfAbsent(candidate.skill, skill -> Rs2Player.getRealSkillLevel(skill));
             if (RangeChance.success(candidate, level, allowBurns) <= 0 || SkillGoals.reached(config, candidate.skill, level)) continue;
-            boolean manual = config.processingTarget() != KspF2pGatheringProfitConfig.ProcessingTarget.AUTO;
-            if ((config.stockOnly() || BakedFood.stockOnly(candidate.firstId)) && !hasStock(candidate)) continue;
-            boolean needsInputs = !manual && !hasStock(candidate);
+            boolean requiresStock = stockOnly || BakedFood.stockOnly(candidate.firstId);
+            boolean needsInputs = (requiresStock || !manual) && !candidate.recipe.hasRequirements(stock);
+            if (requiresStock && needsInputs) continue;
             if (needsInputs && config.marketScreen() && ge != null && ge.waitingForLimit(candidate)) continue;
             boolean unfunded = needsInputs && (ge == null || !ge.canFund(candidate, config));
             if (unfunded && (!config.geAutoTrade() || !config.geAutoBuy() || !config.geAutoSell()
@@ -346,7 +355,7 @@ final class KspF2pProcessingController
         if (method != null && unsoldProduced > 0 && ge != null)
             LOG.info("KSP processing method change | previous={} unbankedOutputs={}", method, unsoldProduced);
         method = next;
-        plannedBatch = batchAttempts = observedRate = 0;
+        plannedBatch = batchAttempts = 0;
         buySeconds = saleSeconds = -1;
         marketSampleAt = 0L;
         inventoryApproved = false;
@@ -367,7 +376,6 @@ final class KspF2pProcessingController
             lastProjectedGpHour = 0L;
             return;
         }
-        observedRate = ge == null ? 0 : ge.history.performance().observed(next.name());
         lastProjectedGpHour = projectedProfitPerHour(next);
         status = "Selected " + next.outputName;
         LOG.info("KSP F2P processing selected | skill={} recipe={} marginGpHour={}",
@@ -663,7 +671,6 @@ final class KspF2pProcessingController
             if (departedAt > 0 && ge != null)
             {
                 ge.history.pace(recipe.name(), batchAttempts, now - departedAt, now);
-                observedRate = ge.history.performance().observed(recipe.name());
             }
             batchAttempts = 0;
             departedAt = now;

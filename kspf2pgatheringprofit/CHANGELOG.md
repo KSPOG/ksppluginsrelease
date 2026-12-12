@@ -25,3 +25,7 @@ Show details compares baseline, recent and historical rates with sample counts a
 ## 0.0.41 • Multi-skill target progress
 
 AUTO distinguishes unset, completed and temporarily unavailable skill goals. The skill panel totals remaining XP across all six supported targets. Pending deposits and GE work retain priority.
+
+## 0.0.42 • Integration and compatibility
+
+Recipe selection reuses skill and stock readings within one decision. Retained all 71 existing settings and all 89 recipes. Session comparisons are optional. Added setup, financial interpretation and recovery guidance.
