@@ -715,7 +715,8 @@ final class KspF2pProcessingController
             awaitingAnvilQuantity = false;
             productionClickAt = 0L;
         }
-        if (awaitingProductionWidget && stationWidgetOpen)
+        boolean inventoryWidget = !stationRequired && Rs2Widget.isProductionWidgetOpen();
+        if (awaitingProductionWidget && (stationWidgetOpen || inventoryWidget))
         {
             awaitingProductionWidget = false;
             productionClickAt = 0L;
@@ -746,29 +747,12 @@ final class KspF2pProcessingController
 
         if (!stationRequired)
         {
-            if (Rs2Widget.isProductionWidgetOpen())
-            {
-                status = "Selecting production quantity";
-                Rs2Widget.enableQuantityOption("All");
-                if (Rs2Widget.handleProcessingInterface(recipe.outputName))
-                    productionClickAt = now;
-                nextActionAt = now + ACTION_GAP_MS;
-                return;
-            }
-            if (recipe.toolId > 0)
-            {
-                status = "Combining " + recipe.toolName + " and inputs";
-                if (Rs2Inventory.get(recipe.firstId) == null) return;
-                if (Rs2Inventory.combine(recipe.toolName,
-                        Rs2Inventory.get(recipe.firstId).getName())) productionClickAt = now;
-            }
-            else
-            {
-                status = "Combining crafting inputs";
-                if (Rs2Inventory.get(recipe.firstId) == null || Rs2Inventory.get(recipe.secondId) == null) return;
-                if (Rs2Inventory.combine(Rs2Inventory.get(recipe.firstId).getName(),
-                        Rs2Inventory.get(recipe.secondId).getName())) productionClickAt = now;
-            }
+            InventoryProduction.Action action = InventoryProduction.action(recipe, inventoryWidget);
+            boolean dispatched = InventoryProduction.dispatch(recipe, action);
+            awaitingProductionWidget = dispatched && !inventoryWidget;
+            productionClickAt = now;
+            status = !dispatched ? "Inventory action unconfirmed: " + recipe.outputName
+                    : inventoryWidget ? "Selecting production quantity" : "Combining inputs for " + recipe.outputName;
         }
         else
         {
@@ -852,7 +836,8 @@ final class KspF2pProcessingController
                 Rs2Widget.enableQuantityOption("All");
                 boolean clicked = Rs2Widget.handleProcessingInterface(recipe.outputName);
                 if (!clicked) clicked = Rs2Widget.clickWidget(recipe.outputName, true);
-                if (clicked) productionClickAt = now;
+                if (!clicked) status = "Smelting selection unconfirmed";
+                productionClickAt = now;
             }
             else
             {
@@ -871,11 +856,8 @@ final class KspF2pProcessingController
                             : jewellery
                             ? Rs2Inventory.useUnNotedItemOnObject("Gold bar", station)
                             : station.click(spinning ? "Spin" : rangeCooking ? "Cook" : anvil ? "Smith" : "Smelt");
-                    if (dispatched)
-                    {
-                        productionClickAt = now;
-                        awaitingProductionWidget = true;
-                    }
+                    productionClickAt = now;
+                    awaitingProductionWidget = dispatched;
                 }
                 else status = "Waiting for reachable " + stationName;
             }
