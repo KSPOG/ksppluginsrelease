@@ -4,6 +4,10 @@ import com.google.inject.Inject;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import net.runelite.api.Client;
+import net.runelite.api.ItemContainer;
+import net.runelite.api.Item;
+import net.runelite.api.gameval.InventoryID;
+import net.runelite.api.gameval.ItemID;
 import net.runelite.api.GrandExchangeOffer;
 import net.runelite.api.GrandExchangeOfferState;
 import net.runelite.api.WorldType;
@@ -18,7 +22,7 @@ public final class StandaloneFlipperScript extends Script {
     private static final Logger LOG=LoggerFactory.getLogger(StandaloneFlipperScript.class);
     private final Client client;
     private final StandaloneFlipperConfig config;
-    private StandaloneFlipperMarket market;
+    private volatile StandaloneFlipperMarket market;
     private final Map<Integer,Long> cooldown=new HashMap<>();
     private volatile String status="Starting", recommendation="-";
     private volatile long expectedProfit;
@@ -27,7 +31,7 @@ public final class StandaloneFlipperScript extends Script {
     private volatile int candidateQuantity, candidateBuy, candidateSell;
     private long nextStatusLog, nextScanLog, nextErrorLog;
     private String previousStatus="";
-    long runtimeSeconds(){return Math.max(0,(System.currentTimeMillis()-startedAt)/1000);}
+    long runtimeSeconds(){long start=startedAt;return start==0?0:TimeUnit.NANOSECONDS.toSeconds(Math.max(0,System.nanoTime()-start));}
     int scanCount(){return scanCount;}
     int eligibleCount(){return eligibleCount;}
     int availableCoins(){return availableCoins;}
@@ -42,8 +46,8 @@ public final class StandaloneFlipperScript extends Script {
         status=value;
         long now=System.currentTimeMillis();
         if(!value.equals(previousStatus)||now>=nextStatusLog){
-            LOG.info("Standalone Flipper | status={} mode={} itemId={} quantity={} occupiedSlots={}",
-                value,config.execute()?"AUTO":"SCAN",itemId,quantity,occupiedSlots);
+            LOG.info("Standalone Flipper | status={} mode={} itemId={} quantity={} occupiedSlots={} coins={}",
+                value,config.execute()?"AUTO":"SCAN",itemId,quantity,occupiedSlots,availableCoins);
             previousStatus=value;nextStatusLog=now+30000;
         }
     }
@@ -56,9 +60,10 @@ public final class StandaloneFlipperScript extends Script {
     String recommendation(){return recommendation;}
     long expectedProfit(){return expectedProfit;}
     public boolean run(){
-        startedAt=System.currentTimeMillis();
+        startedAt=System.nanoTime();
         previousStatus="";nextStatusLog=nextScanLog=nextErrorLog=0;
         report("Starting market worker");
+        LOG.info("Standalone Flipper | worker identity={}",System.identityHashCode(this));
         LOG.info("Standalone Flipper v{} startup | execute={} budget={} minMargin={} minVolume={} maxQuantity={} allowMembers={} excludedIds={}",
             StandaloneFlipperPlugin.VERSION,config.execute(),config.budget(),config.minMargin(),config.minVolume(),config.maxQuantity(),config.allowMembers(),config.excludedIds());
         market=new StandaloneFlipperMarket();market.start();
@@ -68,6 +73,9 @@ public final class StandaloneFlipperScript extends Script {
     private void safeTick(){
         try{
             if(!Microbot.isLoggedIn()){report("Waiting for login");return;}
+            int balance=readCoins();
+            availableCoins=balance;
+            if(balance<0){report("Waiting for inventory data");return;}
             if(Microbot.pauseAllScripts.get()){report("Paused by Microbot");return;}
             if(!config.execute()){choose(System.currentTimeMillis());report(market.quotes().isEmpty()?"Waiting for market data":"Scan only - offers disabled");return;}
             if(!super.run()){report("Waiting for Microbot action gate");return;}
@@ -92,6 +100,7 @@ public final class StandaloneFlipperScript extends Script {
             if(offer!=null&&offer.getState()!=GrandExchangeOfferState.EMPTY){occupied++;active=offer;}
         }
         occupiedSlots=occupied;
+        if(itemId==0)choose(now);
         if(!config.execute()){choose(now);report("Scan only - offers disabled");return;}
         if(occupied>1||occupied==1&&(itemId==0||active.getItemId()!=itemId)){
             report("Existing/unowned GE offers - manual review required");return;
@@ -132,7 +141,7 @@ public final class StandaloneFlipperScript extends Script {
         if(selected==null){report("No fresh profitable candidates");return;}
         if(!open())return;
         if(Rs2Inventory.itemQuantity(selected.id)>0){report("Existing candidate inventory - remove before execution");return;}
-        int coins=Rs2Inventory.itemQuantity(995);
+        int coins=readCoins();
         int qty=StandaloneFlipperStrategy.quantity(coins,Math.max(0,config.budget()),selected.low,selected.limit,Math.max(1,config.maxQuantity()),selected.volume);
         if(qty<=0){report("Insufficient inventory coins");return;}
         itemId=selected.id;itemName=selected.name;quantity=qty;buyPrice=selected.low;sellPrice=selected.high;
@@ -141,6 +150,15 @@ public final class StandaloneFlipperScript extends Script {
         boolean dispatched=Rs2GrandExchange.buyItem(itemName,buyPrice,quantity);
         LOG.info("Standalone Flipper | buy dispatched={} item={} id={} quantity={} unitPrice={} targetSell={} estimatedNet={}",dispatched,itemName,itemId,quantity,buyPrice,sellPrice,expectedProfit);
         nextAction=now+5000;
+    }
+    private int readCoins(){
+        return Microbot.getClientThread().runOnClientThreadOptional(()->{
+            ItemContainer inventory=client.getItemContainer(InventoryID.INV);
+            if(inventory==null)return -1;
+            long total=0;
+            for(Item item:inventory.getItems())if(item!=null&&item.getId()==ItemID.COINS)total+=Math.max(0,item.getQuantity());
+            return (int)Math.min(Integer.MAX_VALUE,total);
+        }).orElse(-1);
     }
     private boolean open(){
         if(Rs2GrandExchange.isOpen())return true;
