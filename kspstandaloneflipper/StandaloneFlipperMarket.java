@@ -14,19 +14,25 @@ final class StandaloneFlipperMarket implements AutoCloseable {
     private final ScheduledExecutorService executor=Executors.newSingleThreadScheduledExecutor(r->{Thread t=new Thread(r,"ksp-standalone-market");t.setDaemon(true);return t;});
     private volatile Map<Integer,Quote> quotes=Collections.emptyMap();
     private volatile long updated;
+    private volatile String marketStatus="Waiting for first download";
+    String status(){return updated>0&&ageSeconds()>180?"Stale - "+marketStatus:marketStatus;}
+    long ageSeconds(){return updated==0?-1:Math.max(0,(System.currentTimeMillis()-updated)/1000);}
     private JsonArray mapping;
     private long mappingAt;
     static final class Quote {
         final int id,low,high,limit,volume; final String name; final boolean members; final long lowTime,highTime;
         Quote(int id,String name,boolean members,int limit,int low,int high,int volume,long lowTime,long highTime){this.id=id;this.name=name;this.members=members;this.limit=limit;this.low=low;this.high=high;this.volume=volume;this.lowTime=lowTime;this.highTime=highTime;}
     }
-    void start(){executor.scheduleWithFixedDelay(this::refresh,0,60,TimeUnit.SECONDS);}
+    void start(){LOG.info("Standalone Flipper | market worker started, refresh=60s");executor.scheduleWithFixedDelay(this::refresh,0,60,TimeUnit.SECONDS);}
     Collection<Quote> quotes(){return System.currentTimeMillis()-updated<=180000?quotes.values():Collections.emptyList();}
     Quote quote(int id){return System.currentTimeMillis()-updated<=180000?quotes.get(id):null;}
     private JsonElement fetch(String path)throws Exception{
+        marketStatus="Downloading "+path;
+        long started=System.nanoTime();
         HttpRequest req=HttpRequest.newBuilder(URI.create(BASE+path)).header("User-Agent","KSP-Standalone-Flipper/1.0 (github.com/KSPOG/ksppluginsrelease)").timeout(Duration.ofSeconds(12)).GET().build();
         HttpResponse<String> res=http.send(req,HttpResponse.BodyHandlers.ofString());
-        if(res.statusCode()!=200)throw new IllegalStateException("Wiki HTTP "+res.statusCode());
+        LOG.info("Standalone Flipper | market endpoint={} HTTP={} elapsedMs={} responseChars={}",path,res.statusCode(),TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-started),res.body().length());
+        if(res.statusCode()!=200)throw new IllegalStateException(path+" HTTP "+res.statusCode());
         return new JsonParser().parse(res.body());
     }
     private static int num(JsonObject o,String key){return o.has(key)&&!o.get(key).isJsonNull()?o.get(key).getAsInt():0;}
@@ -46,8 +52,9 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                 next.put(id,new Quote(id,m.get("name").getAsString(),m.get("members").getAsBoolean(),limit,low,high,volume,num(p,"lowTime"),num(p,"highTime")));
             }
             if(next.isEmpty())throw new IllegalStateException("Empty market snapshot");
-            quotes=Collections.unmodifiableMap(next);updated=now;
-        }catch(Exception ex){if(ex instanceof InterruptedException)Thread.currentThread().interrupt();else LOG.warn("Standalone flipper market refresh failed: {}",ex.getMessage());}
+            quotes=Collections.unmodifiableMap(next);updated=System.currentTimeMillis();marketStatus="Ready";
+            LOG.info("Standalone Flipper | market ready mapping={} latest={} hourly={} usableQuotes={} elapsedMs={}",mapping.size(),latest.size(),hourly.size(),next.size(),updated-now);
+        }catch(Exception ex){if(ex instanceof InterruptedException)Thread.currentThread().interrupt();else {marketStatus="Download failed";LOG.warn("Standalone Flipper | market refresh failed; retainedQuotes={} ageSeconds={}",quotes.size(),ageSeconds(),ex);}}
     }
     @Override public void close(){executor.shutdownNow();}
 }
