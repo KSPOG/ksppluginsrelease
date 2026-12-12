@@ -1,15 +1,40 @@
-# KSP Standalone GE Flipper 2.0.3
+# KSP Standalone GE Flipper 2.0.5
 
 Start near a GE clerk with inventory coins and two empty inventory spaces. Scan mode is the default.
 Enable **Execute offers** for one managed order at a time. Avoid changing offers, coins or stock while
 it runs. Disable other trading plugins. Never run multiple instances on the same account.
 
-The scanner downloads OSRS Wiki mapping, latest prices, 5m and 1h data. It ranks the estimated total
-margin at the latest low and high, after a conservative 2% fee capped at 5 million GP per item.
+The scanner downloads OSRS Wiki mapping, latest prices, 5m and 1h data. It estimates
+net margin after a conservative 2% fee capped at 5 million GP per item.
 Exemptions can make this estimate pessimistic. The optional deviation limit compares latest prices with
 5m averages and 5m with hourly averages. Missing averages fail that filter when enabled.
 100 basis points means 1% ROI. GP reserve is excluded before applying the budget and item cap.
 A purchase starts a conservative four-hour item cooldown. Bank funding is optional.
+
+## Pricing and estimated GP/hour
+
+The scanner compares the mean of the latest and five-minute midpoints with the hourly midpoint.
+A move of at least 1% sets the rising or falling trend. Without five-minute averages it uses
+the latest midpoint alone. Without both hourly prices it marks the trend unknown.
+**Block price drops (%)** defaults to 10. Either price side can block a new buy when it falls
+that far from the hourly average to the five-minute average or latest price, or from the
+five-minute average to the latest price. Only available price pairs can be checked.
+The guard does not cancel existing offers or liquidate stock.
+
+**Pricing strategy** sets how much of the after-tax spread above 1 GP to spend on faster fills.
+On a flat market Conservative keeps the quoted prices, Balanced (default) moves each side
+inward by 10% of that room, and Aggressive uses 20%. Rising prices favor a higher bid.
+Falling prices keep the bid at the low and lower the exit target. The adjusted prices drive
+quantity, ROI, minimum profit checks and submission. A replacement still requires opt-in
+and must satisfy the transaction loss limit.
+
+For each side the scanner uses the lower of hourly volume and 12 times five-minute volume.
+An unavailable side falls back to hourly volume. An explicit zero blocks entry. The slower
+side limits quantity. Estimated cycle time in hours is 1/60 plus 20 times quantity divided
+by each side's hourly flow, summed across both legs. This assumes one minute of overhead
+and 5% participation per side. The scanner divides estimated batch profit, discounted for
+price instability and weak historical margins, by that time. The overlay estimate is a
+ranking heuristic. Only confirmed settlements enter realized GP/hour.
 
 ## Session controls
 
@@ -79,9 +104,9 @@ done
 ```
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The eight assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The nine assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 2.0.3 is a development build
+profile return and hot unload require in-client validation. Version 2.0.5 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Parity with geflipper
@@ -96,6 +121,10 @@ on dev pending that validation. No stable binary has been published.
 | Diagnostics | Overlay, transition logs, settlement evidence, bank receipts and market errors. |
 
 ## Changelog and Discord release notes
+
+**KSP Standalone GE Flipper 2.0.4–2.0.5**
+- Rank by estimated GP/hour using two-sided liquidity, market history and settled results.
+- Add trend-aware pricing and price-drop protection. Preserve all 25 previous keys.
 
 **KSP Standalone GE Flipper 2.0.2–2.0.3**
 - Recover dispatched orders and bank withdrawals from the account journal.
