@@ -318,4 +318,9 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
 
     @ConfigItem(keyName = "showDetails", name = "Show details", description = "Display details on the overlay.", section = overlaySection, position = 3)
     default boolean showDetails() { return true; }
+
+    @ConfigItem(keyName = "saveGeHistory", name = "Save GE history",
+            description = "Store verified buys and observed sale receipts locally by account. No profit inference.",
+            section = geSection, position = 14)
+    default boolean saveGeHistory() { return false; }
 }

@@ -1,0 +1,60 @@
+package net.runelite.client.plugins.microbot.kspf2pgatheringprofit;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.UUID;
+import net.runelite.client.plugins.microbot.kspf2pgatheringprofit.GeCollectionJournal.Side;
+
+public final class GeCollectionJournalTest
+{
+    public static void main(String[] args) throws IOException
+    {
+        Path root = Files.createTempDirectory("ksp-journal");
+        Path file = root.resolve("42.v1.csv");
+        try
+        {
+            UUID buy = UUID.randomUUID();
+            GeCollectionJournal first = new GeCollectionJournal(root, 42);
+            GeCollectionJournal stale = new GeCollectionJournal(root, 42);
+            first.append(buy, 10, Side.BUY, 440, 2, 5, 800);
+            reject(() -> stale.append(UUID.randomUUID(), 11, Side.BUY, 440, 2, 0, 900));
+            first.append(UUID.randomUUID(), 12, Side.SALE_RECEIPT, 2351, 1, 0, 600);
+            GeCollectionJournal restored = new GeCollectionJournal(root, 42);
+            restored.append(buy, 10, Side.BUY, 440, 2, 5, 800);
+            check(restored.purchases() == 800 && restored.receipts() == 600);
+            check(new GeCollectionJournal(root, 43).purchases() == 0);
+            reject(() -> restored.append(UUID.randomUUID(), 13, Side.BUY, 440, 0, 1, 200));
+            String rows = Files.readString(file);
+            check(rows.contains(",BUY,440,2,5,800,"));
+            Files.writeString(file, rows + rows);
+            reject(() -> new GeCollectionJournal(root, 42));
+            Files.writeString(file, rows.stripTrailing());
+            reject(() -> new GeCollectionJournal(root, 42));
+            String damaged = rows.replace(",800,", ",900,");
+            Files.writeString(file, damaged);
+            reject(() -> new GeCollectionJournal(root, 42));
+            check(Files.readString(file).equals(damaged));
+            System.out.println("GE journal restart, isolation, duplicate, contention and corruption tests passed.");
+        }
+        finally
+        {
+            Files.deleteIfExists(file);
+            Files.deleteIfExists(root);
+        }
+    }
+
+    private interface Operation { void run() throws IOException; }
+
+    private static void reject(Operation operation)
+    {
+        try { operation.run(); }
+        catch (IOException expected) { return; }
+        throw new AssertionError("Invalid journal operation accepted");
+    }
+
+    private static void check(boolean valid)
+    {
+        if (!valid) throw new AssertionError();
+    }
+}
