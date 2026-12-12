@@ -13,6 +13,12 @@ public final class GePurchaseAccountingTest
         check(!GePurchaseAccounting.validFill(10, 4, 50, 200, false, true));
         check(GePurchaseAccounting.validFill(10, 0, 50, 0, false, false));
         check(GePurchaseAccounting.validFill(2, 2, Integer.MAX_VALUE, 4000000000L, true, true));
+        check(GePurchaseAccounting.returnedStock(50, 20, 10, 30));
+        check(GePurchaseAccounting.returnedStock(30, 0, 30, 30));
+        check(!GePurchaseAccounting.returnedStock(50, 20, 10, 20));
+        check(!GePurchaseAccounting.returnedStock(50, 20, 10, 31));
+        check(!GePurchaseAccounting.returnedStock(20, 20, 10, 0));
+        check(!GePurchaseAccounting.returnedStock(Integer.MAX_VALUE, Integer.MAX_VALUE, 1, 0));
         GePurchaseAccounting ledger = new GePurchaseAccounting();
         ledger.stage(450);
         check(ledger.confirmed() == 0);

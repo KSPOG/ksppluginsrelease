@@ -208,7 +208,13 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
             processingController.pollHistory(config);
             // GE owns the scheduler while placing/monitoring/collecting an
             // offer, preventing competing bank and production clicks.
-            if (geController.tick(config, isProcessingMode() ? processingController.method() : null)) return;
+            boolean processingAction = isProcessingMode() && processingController.awaitingAction();
+            if (geController.tick(config, isProcessingMode() ? processingController.method() : null, processingAction)) return;
+            if (processingAction)
+            {
+                processingController.tick(config);
+                return;
+            }
 
             KspF2pGatheringProfitConfig.SkillMode selected = config.skillMode();
             if (selected == KspF2pGatheringProfitConfig.SkillMode.AUTO)

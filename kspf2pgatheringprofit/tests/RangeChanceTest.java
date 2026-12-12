@@ -22,6 +22,22 @@ public final class RangeChanceTest
             if (RangeChance.success(method, method.level, true) > 0) supported++;
         }
         check(supported == 16);
+        // Ordinary range thresholds, independent of the recipe definitions.
+        check(COOK_SALMON.minimumSelectionLevel == 58 && BAKE_REDBERRY_PIE.minimumSelectionLevel == 45);
+        for (ProcessingProfitMethod food : new ProcessingProfitMethod[]{COOK_SALMON, BAKE_REDBERRY_PIE})
+        {
+            for (int level = food.level; level < food.minimumSelectionLevel; level++)
+            {
+                check(RangeChance.estimated(food, level));
+                check(!RangeChance.eligible(food, level, false, false));
+                check(!RangeChance.eligible(food, level, false, true));
+                check(!RangeChance.eligible(food, level, true, false));
+                check(RangeChance.eligible(food, level, true, true));
+                check(RangeChance.success(food, level, true) < 1);
+            }
+            check(!RangeChance.estimated(food, food.minimumSelectionLevel));
+            check(RangeChance.success(food, food.minimumSelectionLevel, false) == 1);
+        }
         check(RangeChance.success(BAKE_PLAIN_PIZZA, 35, true) == 154 / 256.0);
         check(RangeChance.success(COOK_LOBSTER, 40, true) == 156 / 256.0);
         check(RangeChance.success(BAKE_BREAD, 1, true) == 119 / 256.0);

@@ -36,3 +36,10 @@ Recipe selection reuses skill and stock readings within one decision. Retained a
 - Added early swordfish cooking and restricted, estimated early salmon and redberry pie projections.
 - Restored recent verified buys after restart and rechecked interrupted GE slots after banking.
 - Live checks remain for Ellis, production widgets, cooking yields and interrupted trades.
+
+## 0.0.44 • Bank, tanning and GE reliability
+
+- Wait for the requested inventory count and fresh bank data before advancing. Reset production timers on return to banking.
+- Reserve a coin slot when needed and confirm the entire Tan All batch before counting the output.
+- Check collection results even when the API fails to acknowledge a click. Use slot-specific collection when any other slot is occupied. Verify unsold stock before relisting.
+- Retained 91 recipes and 72 settings. Early salmon and redberry pie rates remain estimates.

@@ -11,6 +11,14 @@ public final class TanningProductionTest
         assert child(1741) == 92 && child(1743) == 93;
         assert allOption(new String[]{null, "Tan 1", "Tan All"}) == 3;
         assert allOption(new String[]{"Tan X"}) == 0 && allOption(null) == 0;
+        assert plannedUnits(28, 28, 0, 0, 100, 3) == 27;
+        assert plannedUnits(20, 10, 0, 3, 100, 1) == 12;
+        assert plannedUnits(20, 10, 1, 3, 100, 1) == 13;
+        assert plannedUnits(27, 0, 0, 28, 80, 3) == 26;
+        assert !complete(27, 10, 10, 30, 3);
+        assert !complete(27, 27, 27, 0, 3);
+        assert complete(27, 27, 27, 81, 3);
+        assert !confirmed(27, 27, 0, 0);
         assert units(28, Long.MAX_VALUE, 3) == 27 && units(4, 2, 3) == 0;
         assert units(27, 80, 3) == 26 && units(1, 1, 1) == 1;
         assert confirmed(27, 27, 81, 3) && !confirmed(27, 26, 81, 3);

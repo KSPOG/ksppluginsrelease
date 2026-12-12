@@ -34,8 +34,7 @@ final class KspF2pProcessingController
     private boolean productionStarted, awaitingProductionWidget, jewelleryMakeAll;
     private boolean awaitingAnvilQuantity;
     private boolean productionBlocked, bankActionBlocked;
-    private long bankActionAt;
-    private int bankActionItemId, bankActionQuantityBefore, bankActionFailures;
+    private BankTransfer transfer;
     private int pendingOutputBeforeDeposit, pendingOutputDepositId;
     private String pendingOutputDepositName;
     private boolean sellPendingDeposit;
@@ -65,7 +64,7 @@ final class KspF2pProcessingController
     private boolean screen, allowBurns;
     private int tanningCoins;
     private boolean feePending;
-    private long feeMismatchAt;
+    private int bankEpoch = -1;
     private volatile int cookingLevel;
 
     boolean estimatedBurns()
@@ -158,9 +157,8 @@ final class KspF2pProcessingController
         productionClickAt = lastConfirmedProductionAt = 0L;
         productionStarted = awaitingProductionWidget = jewelleryMakeAll = awaitingAnvilQuantity = false;
         productionBlocked = bankActionBlocked = feePending = false;
-        feeMismatchAt = 0;
-        bankActionAt = 0L;
-        bankActionItemId = bankActionQuantityBefore = bankActionFailures = 0;
+        bankEpoch = -1;
+        transfer = null;
         pendingOutputBeforeDeposit = pendingOutputDepositId = 0;
         pendingOutputDepositName = null;
         method = null;
@@ -383,7 +381,7 @@ final class KspF2pProcessingController
         productionClickAt = lastConfirmedProductionAt = 0L;
         productionStarted = awaitingProductionWidget = jewelleryMakeAll = awaitingAnvilQuantity = false;
         productionBlocked = bankActionBlocked = feePending = false;
-        feeMismatchAt = 0;
+        bankEpoch = -1;
         if (next == null)
         {
             status = "No affordable processing recipe";
@@ -400,7 +398,6 @@ final class KspF2pProcessingController
     {
         if (productionBlocked || bankActionBlocked)
         {
-            if (!productionBlocked) status = "Bank operation stalled: manual review";
             return;
         }
         ProcessingProfitMethod recipe = method;
@@ -452,33 +449,19 @@ final class KspF2pProcessingController
         boolean tanning = recipe.recipe.station() == ProductionRecipe.Station.TANNER;
         int fee = recipe.recipe.feePerAttempt();
         var preferredBank = tanning ? TanningProduction.BANK : spinning ? WoolSpinningProduction.BANK : rangeCooking ? FishRangeProduction.BANK : null;
-        confirmDepositedOutputs();
-        long observationAt = System.currentTimeMillis();
-        if (bankActionAt > 0L)
+        if (transfer != null)
         {
-            int current = Rs2Inventory.itemQuantity(bankActionItemId);
-            if (current != bankActionQuantityBefore)
+            BankTransfer.Result result = transfer.observe(Rs2Inventory.itemQuantity(transfer.item), now);
+            if (result != BankTransfer.Result.COMPLETE)
             {
-                bankActionAt = 0L;
-                bankActionFailures = 0;
-            }
-            else if (observationAt - bankActionAt < 4_000L)
-            {
-                status = "Waiting for bank inventory acknowledgement";
+                bankActionBlocked = result == BankTransfer.Result.REVIEW;
+                status = bankActionBlocked ? "Check bank transfer for " + transfer.item
+                        : "Waiting for bank inventory acknowledgement";
                 return;
             }
-            else
-            {
-                bankActionAt = 0L;
-                bankActionFailures++;
-                if (bankActionFailures >= 3)
-                {
-                    bankActionBlocked = true;
-                    status = "Bank action unconfirmed 3 times; manual review";
-                    return;
-                }
-            }
+            transfer = null;
         }
+        confirmDepositedOutputs();
         int burntId = BakedFood.burntId(recipe.firstId);
         int burnt = burntId == 0 ? 0 : Rs2Inventory.itemQuantity(burntId);
         boolean unexpectedBurn = burnt > lastBurnt && lastProgressAt > 0 && !Rs2Bank.isOpen();
@@ -487,21 +470,22 @@ final class KspF2pProcessingController
         int remaining = Rs2Inventory.itemQuantity(recipe.firstId);
         if (tanning && feePending)
         {
+            if (Rs2Bank.isOpen())
+            {
+                productionBlocked = true;
+                status = "Bank opened during tanning: review";
+                return;
+            }
             int spent = tanningCoins - Rs2Inventory.itemQuantity(TanningProduction.COINS);
             int consumed = lastInputCount - remaining;
             int gained = produced - lastOutputCount;
-            if (spent != 0 || consumed != 0 || gained != 0)
+            if (!TanningProduction.complete(lastInputCount, consumed, gained, spent, fee))
             {
-                if (!TanningProduction.confirmed(consumed, gained, spent, fee))
-                {
-                    if (feeMismatchAt == 0) feeMismatchAt = now;
-                    productionBlocked = now - feeMismatchAt >= 5000;
-                    status = productionBlocked ? "Tanning fee mismatch: review" : "Verifying tanning fee and output";
-                    return;
-                }
-                feePending = false;
-                feeMismatchAt = 0;
+                productionBlocked = now - productionClickAt >= NO_PROGRESS_MS;
+                status = productionBlocked ? "Tan All unconfirmed: review" : "Verifying tanning fee and output";
+                return;
             }
+            feePending = false;
         }
         for (ProcessingProfitMethod.Ingredient consumable : recipe.recipe.consumables())
         {
@@ -577,6 +561,8 @@ final class KspF2pProcessingController
             // Bank travel and withdrawal are not processing stalls. Restart
             // the production watchdog only after the next actual click.
             closeInventory();
+            productionClickAt = lastConfirmedProductionAt = 0;
+            awaitingProductionWidget = productionStarted = awaitingAnvilQuantity = jewelleryMakeAll = false;
             lastProgressAt = 0L;
             inventoryApproved = false;
             failures = 0;
@@ -585,6 +571,7 @@ final class KspF2pProcessingController
                 // A previous bank route can still be active after the
                 // initiating call returns. Never override it with another
                 // bank command or a destination walk every scheduler tick.
+                if (bankEpoch < 0) bankEpoch = Rs2Bank.getBankLiveEpoch();
                 status = "Opening bank for " + recipe.outputName;
                 if (Rs2Player.isMoving() || Rs2Walker.getCurrentTarget() != null)
                 {
@@ -607,6 +594,14 @@ final class KspF2pProcessingController
                 nextActionAt = System.currentTimeMillis() + ACTION_GAP_MS;
                 return;
             }
+            if (!Rs2Bank.verifyBankMirrorAfterOpen(bankEpoch < 0, bankEpoch))
+            {
+                if (bankAttemptAt == 0) bankAttemptAt = now;
+                bankActionBlocked = now - bankAttemptAt >= 15000;
+                status = bankActionBlocked ? "Bank contents stale: review" : "Waiting for bank contents";
+                return;
+            }
+            bankEpoch = -1;
             bankAttemptAt = 0L;
 
             var keep = new java.util.HashSet<>(recipe.recipe.requirementsFor(1).keySet());
@@ -631,7 +626,7 @@ final class KspF2pProcessingController
                     pendingOutputDepositName = recipe.outputName;
                     sellPendingDeposit = config.geAutoTrade() && config.geAutoSell();
                 }
-                trackBankAction(unwantedId);
+                trackBankAction(pendingOutputDepositId > 0 ? pendingOutputDepositId : unwantedId, 0);
                 Rs2Bank.depositAllExcept(keep.toArray(new Integer[0]));
                 nextActionAt = now + ACTION_GAP_MS;
                 return;
@@ -668,7 +663,7 @@ final class KspF2pProcessingController
                 nextActionAt = now + 15_000L;
                 return;
             }
-            if (Rs2Bank.hasWithdrawAsNote())
+            if (!Rs2Bank.hasWithdrawAsItem())
             {
                 status = "Setting item withdrawal for " + recipe.outputName;
                 Rs2Bank.setWithdrawAsItem();
@@ -678,7 +673,7 @@ final class KspF2pProcessingController
             if (recipe.toolId > 0 && !Rs2Inventory.hasItem(recipe.toolId))
             {
                 status = "Withdrawing " + recipe.toolName;
-                trackBankAction(recipe.toolId);
+                trackBankAction(recipe.toolId, 1);
                 Rs2Bank.withdrawOne(recipe.toolId);
                 nextActionAt = now + ACTION_GAP_MS;
                 return;
@@ -686,7 +681,7 @@ final class KspF2pProcessingController
             if (recipe == ProcessingProfitMethod.BAKE_CAKE && remaining > Rs2Inventory.emptySlotCount())
             {
                 status = "Making room for returned cake tins";
-                trackBankAction(recipe.firstId);
+                trackBankAction(recipe.firstId, 0);
                 Rs2Bank.depositAll();
                 nextActionAt = now + ACTION_GAP_MS;
                 return;
@@ -702,7 +697,8 @@ final class KspF2pProcessingController
                     return;
                 }
                 int coins = Rs2Inventory.itemQuantity(TanningProduction.COINS);
-                units = TanningProduction.units(units, ge.spendingBudget(config), fee);
+                units = TanningProduction.plannedUnits(units, remaining, coins, Rs2Inventory.emptySlotCount(),
+                        ge.spendingBudget(config), fee);
                 if (units == 0)
                 {
                     status = "Tanning paused: check fee reserve";
@@ -711,7 +707,7 @@ final class KspF2pProcessingController
                 if (remaining > units)
                 {
                     status = "Adjusting cowhides for tanning fees";
-                    trackBankAction(recipe.firstId);
+                    trackBankAction(recipe.firstId, 0);
                     Rs2Bank.depositAllExcept(TanningProduction.COINS);
                     nextActionAt = now + ACTION_GAP_MS;
                     return;
@@ -719,7 +715,7 @@ final class KspF2pProcessingController
                 if (coins < units * fee)
                 {
                     status = "Withdrawing tanning fees";
-                    trackBankAction(TanningProduction.COINS);
+                    trackBankAction(TanningProduction.COINS, units * fee - coins);
                     Rs2Bank.withdrawX(TanningProduction.COINS, units * fee - coins);
                     nextActionAt = now + ACTION_GAP_MS;
                     return;
@@ -737,7 +733,7 @@ final class KspF2pProcessingController
                     return;
                 }
                 status = "Rebalancing leftover recipe ingredients";
-                trackBankAction(excessId);
+                trackBankAction(excessId, 0);
                 if (recipe.toolId > 0) Rs2Bank.depositAllExcept(recipe.toolId);
                 else Rs2Bank.depositAll();
                 nextActionAt = now + ACTION_GAP_MS;
@@ -749,7 +745,7 @@ final class KspF2pProcessingController
                 int missing = (int) (requirement.getValue() - Rs2Inventory.itemQuantity(id));
                 if (missing <= 0) continue;
                 status = "Withdrawing input " + id + " for " + recipe.outputName;
-                trackBankAction(id);
+                trackBankAction(id, missing);
                 Rs2Bank.withdrawX(id, missing);
                 nextActionAt = now + ACTION_GAP_MS;
                 return;
@@ -765,13 +761,6 @@ final class KspF2pProcessingController
             return;
         }
 
-        if (Rs2Bank.isOpen())
-        {
-            status = "Batch inputs ready - closing bank";
-            Rs2Bank.closeBank();
-            nextActionAt = now + ACTION_GAP_MS;
-            return;
-        }
         bankAttemptAt = 0L;
 
         if (!inventoryApproved)
@@ -990,11 +979,15 @@ final class KspF2pProcessingController
         nextActionAt = now + ACTION_GAP_MS;
     }
 
-    private void trackBankAction(int itemId)
+    private void trackBankAction(int itemId, int withdrawal)
     {
-        bankActionItemId = itemId;
-        bankActionQuantityBefore = Rs2Inventory.itemQuantity(itemId);
-        bankActionAt = System.currentTimeMillis();
+        transfer = new BankTransfer(itemId, Rs2Inventory.itemQuantity(itemId), withdrawal,
+                System.currentTimeMillis());
+    }
+
+    boolean awaitingAction()
+    {
+        return transfer != null || feePending || productionClickAt > 0;
     }
 
     void appendCarriedSales(Map<Integer, Integer> carried)
@@ -1006,7 +999,7 @@ final class KspF2pProcessingController
 
     boolean awaitingDeposit()
     {
-        return unsoldProduced > 0 || pendingOutputDepositId > 0 || bankActionAt > 0;
+        return unsoldProduced > 0 || pendingOutputDepositId > 0 || awaitingAction();
     }
 
     static int depositedProducts(int made, int before, int left)
