@@ -22,6 +22,9 @@ final class GeCollectionJournal
     private final Path path;
     private final Set<UUID> seen = new HashSet<>();
     private long size;
+    final CostBasis basis = new CostBasis();
+    private final long openingMargin;
+    long sessionMargin() { return basis.matched() - openingMargin; }
     private volatile long purchases;
     private volatile long receipts;
 
@@ -29,10 +32,19 @@ final class GeCollectionJournal
     {
         if (account == 0 || account == -1) throw new IllegalArgumentException("Account unavailable");
         Files.createDirectories(root);
-        path = root.resolve(Long.toUnsignedString(account) + ".v1.csv");
-        if (!Files.exists(path)) return;
-        size = Files.size(path);
-        try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8))
+        String prefix = Long.toUnsignedString(account);
+        path = root.resolve(prefix + ".v2.csv");
+        read(root.resolve(prefix + ".v1.csv"), true);
+        read(path, false);
+        openingMargin = basis.matched();
+    }
+
+    private void read(Path file, boolean legacy) throws IOException
+    {
+        if (!Files.exists(file)) return;
+        long expectedSize = Files.size(file);
+        if (!legacy) size = expectedSize;
+        try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8))
         {
             long bytes = 0;
             String line;
@@ -40,17 +52,31 @@ final class GeCollectionJournal
             {
                 bytes += line.length() + 1L;
                 String[] fields = line.split(",", -1);
-                if (fields.length != 8 || !fields[7].equals(checksum(line.substring(0, line.lastIndexOf(',')))))
+                if (fields.length < 8 || !fields[fields.length - 1].equals(checksum(line.substring(0, line.lastIndexOf(',')))))
                     throw new IOException("Invalid collection checksum");
                 UUID id = UUID.fromString(fields[0]);
-                Side side = Side.valueOf(fields[2]);
-                long coins = Long.parseLong(fields[6]);
-                validate(Long.parseLong(fields[1]), Integer.parseInt(fields[3]), Integer.parseInt(fields[4]),
-                        Integer.parseInt(fields[5]), coins);
                 if (!seen.add(id)) throw new IOException("Duplicate collection");
+                long time = Long.parseLong(fields[1]);
+                if (!legacy && fields[2].equals("BATCH"))
+                {
+                    if (fields.length != 12 || time <= 0) throw new IOException("Malformed batch");
+                    ProcessingProfitMethod method = ProcessingProfitMethod.valueOf(fields[3]);
+                    int[] values = new int[7];
+                    for (int i = 0; i < values.length; i++) values[i] = Integer.parseInt(fields[4 + i]);
+                    applyBatch(method, values);
+                    continue;
+                }
+                if (fields.length != (legacy ? 8 : 10)) throw new IOException("Invalid collection version");
+                Side side = Side.valueOf(fields[2]);
+                int item = Integer.parseInt(fields[3]);
+                int filled = Integer.parseInt(fields[4]);
+                long coins = Long.parseLong(fields[6]);
+                validate(time, item, filled, Integer.parseInt(fields[5]), coins);
                 add(side, coins);
+                if (!legacy) applyTrade(time, side, item, filled, coins,
+                        Integer.parseInt(fields[7]), Long.parseLong(fields[8]));
             }
-            if (bytes != size) throw new IOException("Truncated or modified collection journal");
+            if (bytes != expectedSize) throw new IOException("Truncated or modified collection journal");
         }
         catch (IllegalArgumentException | ArithmeticException invalid)
         {
@@ -83,9 +109,54 @@ final class GeCollectionJournal
     synchronized void append(UUID id, long time, Side side, int item, int filled, int remaining, long coins)
             throws IOException
     {
+        append(id, time, side, item, filled, remaining, coins, -1, 0);
+    }
+
+    synchronized void append(UUID id, long time, Side side, int item, int filled, int remaining,
+                             long coins, int before, long consideration) throws IOException
+    {
         if (seen.contains(id)) return;
         validate(time, item, filled, remaining, coins);
-        String row = id + "," + time + "," + side + "," + item + "," + filled + "," + remaining + "," + coins;
+        write(id, id + "," + time + "," + side + "," + item + "," + filled + "," + remaining
+                + "," + coins + "," + before + "," + consideration);
+        add(side, coins);
+        applyTrade(time, side, item, filled, coins, before, consideration);
+    }
+
+    private void applyTrade(long time, Side side, int item, int filled, long coins, int before, long consideration)
+    {
+        if (side == Side.BUY) basis.buy(item, filled, coins, before);
+        else basis.sale(time, item, filled, coins, before, consideration);
+    }
+
+    synchronized void batch(UUID id, long time, ProcessingProfitMethod method, int... values) throws IOException
+    {
+        if (seen.contains(id)) return;
+        validateBatch(method, values);
+        if (time <= 0) throw new IOException("Invalid batch timestamp");
+        StringBuilder row = new StringBuilder(id.toString()).append(',').append(time)
+                .append(",BATCH,").append(method.name());
+        for (int value : values) row.append(',').append(value);
+        write(id, row.toString());
+        applyBatch(method, values);
+    }
+
+    private static void validateBatch(ProcessingProfitMethod method, int[] v) throws IOException
+    {
+        if (v.length != 7 || v[0] < 1 || v[0] > 28 || v[1] > v[0] * method.outputQuantity
+                || v[2] > v[0] || (v[2] > 0 && method.recipe.consumables().isEmpty()))
+            throw new IOException("Invalid production quantities");
+        for (int value : v) if (value < 0) throw new IOException("Negative production quantity");
+    }
+
+    private void applyBatch(ProcessingProfitMethod method, int[] v) throws IOException
+    {
+        validateBatch(method, v);
+        basis.batch(method, v[0], v[1], v[2], v[3], v[4], v[5], v[6]);
+    }
+
+    private void write(UUID id, String row) throws IOException
+    {
         ByteBuffer data = StandardCharsets.UTF_8.encode(row + "," + checksum(row) + "\n");
         try (FileChannel file = FileChannel.open(path, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
              FileLock lock = file.tryLock())
@@ -97,6 +168,5 @@ final class GeCollectionJournal
             size = file.position();
         }
         seen.add(id);
-        add(side, coins);
     }
 }

@@ -562,9 +562,13 @@ Use the Overlay section to toggle financial, skill, production and activity deta
 
 ## Local GE collection history
 
-Enable **Save GE history** under Grand Exchange Automation to record new collections. Local files in the RuneLite directory under `ksp-f2p-history/<unsigned account hash>.v1.csv` identify the account. Keep them private. Disabling the feature leaves existing files intact.
+Enable **Save GE history** under Grand Exchange Automation to record new collections. Local files in the RuneLite directory under `ksp-f2p-history/<unsigned account hash>.v2.csv` identify the account. Keep them private. Disabling the feature leaves existing files intact.
 
-Rows contain a UUID, confirmation time in Unix milliseconds, BUY or SALE_RECEIPT, item ID, filled quantity, unfilled quantity, GP and a CRC32 checksum. Recipe buys wait for a verified restock. Sale receipts use observed coin increases and may include other simultaneous coin changes. No tax, cost basis or realized profit is inferred. The recorded totals cover verified events saved while enabled. In-flight events are not reconstructed after a crash.
+Existing v1 files remain read-only and contribute cash totals only. Trade rows contain a UUID, confirmation time in Unix milliseconds, BUY or SALE_RECEIPT, item ID, filled quantity, unfilled quantity, GP, pre-trade stock, offer consideration and a CRC32 checksum. Batch rows store recipe, attempts, outputs, thread consumed and starting quantities. Recipe buys wait for a verified restock. Sale receipts use observed coin increases and may include other simultaneous coin changes. No separate tax figure is inferred. The recorded totals cover verified events saved while enabled. In-flight events are not reconstructed after a crash.
+
+**Show tracked costs and margins** displays weighted-average inventory cost, matched sale margin by session, UTC day and lifetime, plus return on sold cost. A partial sale keeps the rounding remainder on the unsold units. A successful batch absorbs the input cost of failed attempts in that batch. Batches with no outputs consume stock without creating a sale. Matched margin excludes those write-offs, tools and unknown starting stock. It is not total account profit.
+
+Only sales with tracked costs, matching starting quantities and observed receipts within 98–100% of reported consideration qualify. Unknown costs, stock mismatches and ambiguous receipts are excluded. Outside changes that leave the same quantity cannot be detected. Session figures reset when history is reopened.
 
 If history pauses, stop the plugin, check the account and file permissions, and close other writers. Back up the file before moving a damaged journal aside and restarting. The plugin refuses to load corrupt or duplicate records and does not repair or overwrite them automatically.
 

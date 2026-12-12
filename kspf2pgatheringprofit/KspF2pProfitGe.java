@@ -69,7 +69,7 @@ final class KspF2pProfitGe
     private boolean hold, forceSale;
     private boolean collectionRefreshCoins;
     private long collectionCoinsBefore;
-    private long collectionExpectedCoins;
+    private long collectionExpectedCoins, collectionConsideration;
     private long collectionBankCoinsBefore;
     private long bankBalanceOpenAt;
     private long lastLoggedBudget = -1L;
@@ -499,7 +499,7 @@ final class KspF2pProfitGe
                 long receipts = Math.max(0L, availableCoins() - collectionCoinsBefore - collectionBankCoinsBefore);
                 received += receipts;
                 history.collect(GeCollectionJournal.Side.SALE_RECEIPT, collectionPendingItemId,
-                        collectionQuantity, collectionRemaining, receipts, false);
+                        collectionQuantity, collectionRemaining, receipts, collectionBankBefore, collectionConsideration, false);
                 confirmSaleStock(collectionPendingItemId, collectionQuantity);
                 collectionRefreshCoins = false;
                 collectionCoinsBefore = collectionExpectedCoins = collectionBankCoinsBefore = 0L;
@@ -510,7 +510,7 @@ final class KspF2pProfitGe
                 long cost = purchaseAccounting.acknowledgeCollection(recipeTrip);
                 inputLimits.purchase(collectionPendingItemId, collectionQuantity, System.currentTimeMillis());
                 history.collect(GeCollectionJournal.Side.BUY, collectionPendingItemId,
-                        collectionQuantity, collectionRemaining, cost, recipeTrip);
+                        collectionQuantity, collectionRemaining, cost, collectionBankBefore, cost, recipeTrip);
                 if (recipeTrip)
                 {
                     recipeFunding -= cost;
@@ -1351,6 +1351,7 @@ final class KspF2pProfitGe
             // synchronously acknowledge an inventory or bank deposit.
             // GE reports executed consideration rather than the limit price.
             // Confirm observable net coin growth; do not assume gross proceeds.
+            collectionConsideration = offer.spent;
             collectionExpectedCoins = filled > 0 ? 1L : 0L;
         }
         if (trade.action == GrandExchangeAction.BUY && filled > 0)

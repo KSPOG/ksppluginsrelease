@@ -21,15 +21,18 @@ final class GeHistory
         final UUID id = UUID.randomUUID();
         final GeCollectionJournal.Side side;
         final int item, filled, remaining;
-        final long amount;
+        final long amount, consideration;
+        final int before;
 
-        Fill(GeCollectionJournal.Side side, int item, int filled, int remaining, long amount)
+        Fill(GeCollectionJournal.Side side, int item, int filled, int remaining, long amount, int before, long consideration)
         {
             this.side = side;
             this.item = item;
             this.filled = filled;
             this.remaining = remaining;
             this.amount = amount;
+            this.before = before;
+            this.consideration = consideration;
         }
     }
 
@@ -74,12 +77,25 @@ final class GeHistory
         pending.clear();
     }
 
-    void collect(GeCollectionJournal.Side side, int item, int filled, int remaining, long amount, boolean defer)
+    void collect(GeCollectionJournal.Side side, int item, int filled, int remaining, long amount, int before, long consideration, boolean defer)
     {
         if (journal == null) return;
-        Fill entry = new Fill(side, item, filled, remaining, amount);
+        Fill entry = new Fill(side, item, filled, remaining, amount, before, consideration);
         if (defer) pending.addLast(entry);
         else write(entry);
+    }
+
+    void batch(ProcessingProfitMethod method, int... values)
+    {
+        if (journal == null) return;
+        try
+        {
+            journal.batch(UUID.randomUUID(), System.currentTimeMillis(), method, values);
+        }
+        catch (IOException | RuntimeException error)
+        {
+            disable();
+        }
     }
 
     void verifyRestock()
@@ -92,7 +108,7 @@ final class GeHistory
         try
         {
             journal.append(entry.id, System.currentTimeMillis(), entry.side, entry.item,
-                    entry.filled, entry.remaining, entry.amount);
+                    entry.filled, entry.remaining, entry.amount, entry.before, entry.consideration);
         }
         catch (IOException | RuntimeException error)
         {
