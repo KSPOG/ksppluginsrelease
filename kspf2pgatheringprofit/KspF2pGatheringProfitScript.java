@@ -1433,6 +1433,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     int batchAttempts() { return processingController.batchAttempts(); }
     int plannedBatch() { return processingController.plannedBatch(); }
     long estimatedInputs() { return processingController.estimatedInputs(); }
+    GeHistory history() { return geController.history; }
     public long getGeSpent() { return geController.spent(); }
     public long getGeReceived() { return geController.received(); }
 

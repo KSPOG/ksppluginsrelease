@@ -559,3 +559,11 @@ Capital growth divides projected GP per hour by (1 + replacement cost of one pro
 Observed coins include inventory and the last available bank snapshot, which can be stale or missing. A coin goal only displays progress. Spendable coins reflect the larger of the fixed and percentage reserves and the spending cap. Estimated production margin uses observed outputs and estimated costs of attempts, including failed iron smelts. It excludes sale tax and is not realized profit. GE collections are shown separately.
 
 Use the Overlay section to toggle financial, skill, production and activity details. Skill and capital settings keep their saved keys.
+
+## Local GE collection history
+
+Enable **Save GE history** under Grand Exchange Automation to record new collections. Local files in the RuneLite directory under `ksp-f2p-history/<unsigned account hash>.v1.csv` identify the account. Keep them private. Disabling the feature leaves existing files intact.
+
+Rows contain a UUID, confirmation time in Unix milliseconds, BUY or SALE_RECEIPT, item ID, filled quantity, unfilled quantity, GP and a CRC32 checksum. Recipe buys wait for a verified restock. Sale receipts use observed coin increases and may include other simultaneous coin changes. No tax, cost basis or realized profit is inferred. The recorded totals cover verified events saved while enabled. In-flight events are not reconstructed after a crash.
+
+If history pauses, stop the plugin, check the account and file permissions, and close other writers. Back up the file before moving a damaged journal aside and restarting. The plugin refuses to load corrupt or duplicate records and does not repair or overwrite them automatically.

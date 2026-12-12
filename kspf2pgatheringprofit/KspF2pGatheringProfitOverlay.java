@@ -172,6 +172,14 @@ public class KspF2pGatheringProfitOverlay extends OverlayPanel
         if (config.showFinance())
         {
             section("PROFIT");
+            GeCollectionJournal journal = script.history().journal();
+            if (config.saveGeHistory() && script.history().failed())
+                line("GE history", "Paused, check account/file");
+            else if (config.saveGeHistory() && journal != null)
+            {
+                line("Recorded buys", gp(journal.purchases()));
+                line("Recorded receipts", gp(journal.receipts()));
+            }
             line(script.isProcessingMode() ? "Projected margin/h" : "Est. GP/h",
                     gp(script.getGpHour()));
             if (!script.isProcessingMode())

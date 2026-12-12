@@ -90,6 +90,9 @@ final class KspF2pProfitGe
     private final GePurchaseAccounting purchaseAccounting = new GePurchaseAccounting();
     private volatile long received, queuedSaleValue;
 
+    private int collectionRemaining;
+    final GeHistory history = new GeHistory();
+
     void start()
     {
         sales.clear();
@@ -101,6 +104,7 @@ final class KspF2pProfitGe
         recipeExpectedStock.clear();
         recipeFunding = 0L;
         recipeTrip = false;
+        history.reset();
         purchaseAccounting.reset();
         nextActionAt = received = queuedSaleValue = 0L;
         hold = forceSale = false;
@@ -128,6 +132,7 @@ final class KspF2pProfitGe
 
     void reset()
     {
+        history.reset();
         purchaseAccounting.clearUnconfirmed();
         sales.clear();
         market.clear();
@@ -412,6 +417,7 @@ final class KspF2pProfitGe
      */
     boolean tick(KspF2pGatheringProfitConfig config, ProcessingProfitMethod activeRecipe)
     {
+        history.configure(config.saveGeHistory());
         if (!config.geAutoTrade()) return false;
         Set<Integer> protectedIds = protectedInputIds(protectedRecipe(config, activeRecipe));
         if (hold)
@@ -469,7 +475,10 @@ final class KspF2pProfitGe
                     else status = "Awaiting confirmed sale proceeds";
                     return true;
                 }
-                received += Math.max(0L, availableCoins() - collectionCoinsBefore - collectionBankCoinsBefore);
+                long receipts = Math.max(0L, availableCoins() - collectionCoinsBefore - collectionBankCoinsBefore);
+                received += receipts;
+                history.collect(GeCollectionJournal.Side.SALE_RECEIPT, collectionPendingItemId,
+                        collectionQuantity, collectionRemaining, receipts, false);
                 confirmSaleStock(collectionPendingItemId, collectionQuantity);
                 collectionRefreshCoins = false;
                 collectionCoinsBefore = collectionExpectedCoins = collectionBankCoinsBefore = 0L;
@@ -478,6 +487,8 @@ final class KspF2pProfitGe
             if (collectionWasBuy)
             {
                 long cost = purchaseAccounting.acknowledgeCollection(recipeTrip);
+                history.collect(GeCollectionJournal.Side.BUY, collectionPendingItemId,
+                        collectionQuantity, collectionRemaining, cost, recipeTrip);
                 if (recipeTrip)
                 {
                     recipeFunding -= cost;
@@ -542,6 +553,7 @@ final class KspF2pProfitGe
                 }
             }
             purchaseAccounting.confirmRecipeStock();
+            history.verifyRestock();
             LOG.info("KSP F2P GE recipe restock verified | recipe={} units={}", restockRecipe, restockUnits);
             recipeTrip = false;
             recipeExpectedStock.clear();
@@ -1323,6 +1335,7 @@ final class KspF2pProfitGe
         collectionWasBuy = trade.action == GrandExchangeAction.BUY && filled > 0;
         collectionRefreshCoins = trade.action == GrandExchangeAction.SELL && filled > 0;
         collectionBankBefore = trade.bankBefore;
+        collectionRemaining = trade.quantity - filled;
         collectionQuantity = filled; // partial fills are not full orders
         collectionSlot = trade.slot;
         collectionPendingAt = System.currentTimeMillis();
