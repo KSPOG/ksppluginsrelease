@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 2.5.1
+# KSP Standalone GE Flipper 2.6.1
 
 [Illustrated user guide](docs/KSP_Standalone_GE_Flipper_Guide.md) · Setup, settings, overlay and dashboard screenshots
 
@@ -46,11 +46,41 @@ Automatic configuration starts on Balanced, including after an upgrade. **Enable
 | Balanced | 10% | 40% | 1% | 500 | 300 s | 15 min |
 | Aggressive | 5% | 50% | 0.5% | 250 | 450 s | 10 min |
 
-Capital includes inventory GP plus managed exposure, excluding pending buy intents, zero-fill reviews and isolated reviews from the sum. The budget equals capital less the rounded-up reserve. The latest realized loss adds five percentage points to the reserve and removes five from the item cap until a newer win. Item performance and available cash further limit allocation. Quantities use at most one unit or 1/100, 1/80 or 1/60 of slower-side hourly flow, whichever is larger, subject to affordability and buy limits.
+Capital includes inventory GP plus managed exposure, excluding pending buy intents, zero-fill reviews and isolated reviews from the sum. The base budget equals capital less the rounded-up reserve. The latest realized loss adds five percentage points to the reserve and removes five from the item cap until a newer win. Item performance and available cash further limit allocation. Quantities use at most one unit or 1/100, 1/80 or 1/60 of slower-side hourly flow, whichever is larger, subject to affordability and buy limits.
 
-Minimum batch net is the budget divided by 400, 800 or 1,600 respectively, rounded down and bounded to 1–5,000 GP. High turnover shortens quote lifetime. Thin markets and weak performance favor cautious prices. Missing five-minute comparisons require valid hourly deviation and tighten filters. These heuristics do not guarantee fills or profits.
+Minimum batch net is the base budget divided by 400, 800 or 1,600 respectively, rounded down and bounded to 1–5,000 GP. High turnover shortens quote lifetime. Thin markets and weak performance favor cautious prices. Missing five-minute comparisons require valid hourly deviation and tighten filters. These heuristics do not guarantee fills or profits.
 
 Open **Decisions** in history for current limits, rejection counts, the last top candidate and stale thresholds. Automatic timing starts with three minutes plus estimated remaining fill time rounded up, capped at twice the base time. Missing flow starts at the base time. Manual timing uses the saved interval. Automatic calculations never enable execution, funding, cancellation, repricing or logout. Retry limits and maximum loss always apply.
+
+### Loss protection and drawdown
+
+**Decisions** shows the peak of the realized capital chart, the current drop from that
+peak and the largest GP drop so far. The starting point is the first completed trade
+with a recorded opening trading balance. Add confirmed net results in settlement order
+to that balance. Divide the current drop by the highest balance reached, including the
+starting balance. Deposits, withdrawals and open profit estimates do not change this
+measure. Without a starting balance, the percentage is unavailable.
+
+Automatic capital management scales both the base budget and the per-item cap.
+The minimum profit threshold still uses the base budget.
+
+| Profile | Use 75% of normal limits | Use 50% of normal limits |
+| --- | ---: | ---: |
+| Conservative | 2% drawdown | 4% drawdown |
+| Balanced | 4% drawdown | 8% drawdown |
+| Aggressive | 6% drawdown | 12% drawdown |
+
+At each threshold the lower limit takes effect immediately. Limits recover as realized
+capital recovers. Existing commitments count against the reduced budget. The plugin
+does not liquidate stock to reach it. Weak price history or confidence below 50 also
+reduces the automatic allocation for that item by a quarter.
+
+Three consecutive losing settlements across all items pause new automatic purchases and
+new bank funding for 30 minutes from the third loss. Each additional consecutive loss
+restarts that timer. The journal restores the deadline after a restart. Pending withdrawals,
+sales, collections and reviews still run. Manual capital settings bypass the portfolio
+pause, drawdown limits and extra market reduction. Item ranking, exclusion and the
+per-trade loss limit still apply.
 
 ## Concurrent offers
 
@@ -92,11 +122,22 @@ When planning four or more orders, the strongest allocation weight is limited to
 the average of its peers. Minimum order sizes, eligibility and members priority still apply.
 A missing partially filled bid reserves the full order while its managed value includes
 at most verified purchase cost. Unconfirmed refunds never increase spendable GP. Slots can remain free when eligible items or GP run out.
-It allocates 75% for new or mixed results, 50% after a loss or while cumulative net is
+The starting allocation is 75% for new or mixed results, 50% after a loss or while cumulative net is
 negative, and 100% after at least three completed trades with positive net and a majority
 of wins, provided the last trade was not a loss. Two consecutive losses exclude that
 item from new buys for one hour after its latest loss. Existing offers still reconcile.
-The performance multiplier for estimated GP/hour is 1 + 0.25 × (wins − losses) / (flips + 2).
+The item score starts at 50. It adds 25 × (wins − losses) / (flips + 2) and up to
+±25 for recent ROI. Each successive settlement contributes 25% of the rolling ROI signal,
+scaled so ±2% ROI reaches the per-trade bound. Missed forecasts subtract up to 30 points.
+The score is rounded and bounded to 0–100. The ranking multiplier is
+1 + 0.25 × (wins − losses) / (flips + 2) + (score − 50) / 500.
+
+For matched trades, profit and time accuracy each average 100% minus absolute error
+relative to the forecast, floored at zero per trade. Only profit shortfalls and time
+overruns penalize selection. Each is capped at 100% and weighted 60% and 40% respectively.
+Three neutral observations temper this penalty. After three completions, the item budget
+percentage cannot exceed 50 plus the score and is further reduced by up to 25% for
+missed forecasts. Trades without forecasts still contribute to realized performance.
 The scanner also compares the estimate to realized net GP divided by total elapsed
 trade hours for that item. Each timed completion contributes at least one minute,
 including time offline. The adjustment is capped at ±20% and weighted by n/(n+4)
@@ -444,9 +485,9 @@ done
 ```
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 35 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 36 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 2.5.1 is a development build
+profile return and hot unload require in-client validation. Version 2.6.1 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -454,7 +495,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 2.5.1 |
+| Area | Existing flipper | Standalone 2.6.1 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 32 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |
@@ -477,6 +518,12 @@ java -ea -cp "$out:$cp" net.runelite.client.plugins.microbot.kspstandaloneflippe
 ```
 
 ## Changelog and Discord release notes
+
+**KSP Standalone GE Flipper 2.6.1 • dev (includes 2.6.0)**
+
+- Score results in settlement order and show profit and duration accuracy by item.
+- Scale new exposure with realized drawdown, market evidence and forecast misses.
+- Restore the automatic loss pause from the existing journal without blocking recovery.
 
 **KSP Standalone GE Flipper 2.5.1 • dev (includes 2.5.0)**
 

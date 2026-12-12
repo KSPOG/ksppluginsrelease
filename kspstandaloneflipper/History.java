@@ -557,7 +557,10 @@ final class History {
                             "Forecast GP",
                             "Matched net GP",
                             "Forecast min",
-                            "Actual min"
+                            "Actual min",
+                            "Item score",
+                            "Profit accuracy %",
+                            "Time accuracy %"
                         },
                         0) {
                     private static final long serialVersionUID = 1L;
@@ -570,7 +573,7 @@ final class History {
                     @Override
                     public Class<?> getColumnClass(int c) {
                         if (c == 1 || c == 9) return String.class;
-                        if (c == 0 || c == 8) return Integer.class;
+                        if (c == 0 || c == 8 || c >= 15) return Integer.class;
                         if (c == 7) return Double.class;
                         return Long.class;
                     }

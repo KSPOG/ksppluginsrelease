@@ -10,6 +10,7 @@ final class Ranking {
         String name;
         long count, wins, losses, cost, net, units, lastSettlement;
         int lossStreak;
+        double recentReturn, profitError, timeError, shortfall;
         double timedNet, timedHours;
         long timedCount, forecasts, forecastNet, actualNet, forecastMinutes, actualMinutes;
 
@@ -25,8 +26,18 @@ final class Ranking {
                 forecastNet += t.estimatedNet;
                 actualNet += t.net();
                 forecastMinutes += t.estimatedMinutes;
-                actualMinutes += Math.max(1, (t.updated - t.created + 59999) / 60000);
+                long elapsed = Math.max(1, (t.updated - t.created + 59999) / 60000);
+                actualMinutes += elapsed;
+                double profitRatio = (double) t.net() / t.estimatedNet;
+                double timeRatio = (double) elapsed / t.estimatedMinutes;
+                profitError += Math.min(1, Math.abs(1 - profitRatio));
+                timeError += Math.min(1, Math.abs(1 - timeRatio));
+                // Penalize missed targets only. Beating a forecast is not a risk signal.
+                shortfall += 0.6 * Math.min(1, Math.max(0, 1 - profitRatio))
+                        + 0.4 * Math.min(1, Math.max(0, timeRatio - 1));
             }
+            double outcome = t.cost <= 0 ? 0 : Math.max(-1, Math.min(1, 50.0 * t.net() / t.cost));
+            recentReturn = 0.75 * recentReturn + 0.25 * outcome;
             count++;
             cost += t.cost;
             net += t.net();
@@ -53,7 +64,25 @@ final class Ranking {
             return lossStreak >= 2 && lastSettlement > now - 3600000L;
         }
 
+        int score() {
+            double record = (wins - losses) / (count + 2.0);
+            double result = 50 + 25 * record + 25 * recentReturn - 30 * shortfall / (forecasts + 3);
+            return (int) Math.round(Math.max(0, Math.min(100, result)));
+        }
+
+        Integer accuracy(double error) {
+            return forecasts == 0 ? null : (int) Math.round(100 * (1 - error / forecasts));
+        }
+
         int allocationPercent() {
+            int base = basePercent();
+            if (count < 3) return base;
+            // Keep the existing tier as a ceiling. Three neutral samples temper early misses.
+            int ceiling = Math.min(base, 50 + score());
+            return (int) Math.round(ceiling * (1 - 0.25 * shortfall / (forecasts + 3)));
+        }
+
+        private int basePercent() {
             if (lossStreak > 0 || net < 0) return 50;
             if (count >= 3 && net > 0 && wins * 2 > count) return 100;
             return 75;
@@ -61,7 +90,8 @@ final class Ranking {
 
         // Two neutral observations reduce the influence of a single outcome.
         double weight() {
-            return 1.0 + 0.25 * (wins - losses) / (count + 2.0);
+            double history = 0.25 * (wins - losses) / (count + 2.0);
+            return 1.0 + history + (score() - 50) / 500.0;
         }
     }
 
@@ -77,10 +107,41 @@ final class Ranking {
     }
 
     private long baseline, growth;
-    private long latestLoss, latestWin;
+    private long peak, worstDrop, pauseUntil;
+    private boolean lastLoss;
+
+    long peakCapital() {
+        return baseline + peak;
+    }
+
+    long drawdown() {
+        return peak - growth;
+    }
+
+    long maximumDrawdown() {
+        return worstDrop;
+    }
+
+    double drawdownPct() {
+        return baseline == 0 ? 0 : 100.0 * drawdown() / peakCapital();
+    }
+
+    long pauseSeconds(long now) {
+        return Math.max(0, pauseUntil - now + 999) / 1000;
+    }
+
+    String drawdownLabel() {
+        return baseline == 0 ? "Awaiting baseline"
+                : String.format(java.util.Locale.ROOT, "%,d GP (%.2f%%)", drawdown(), drawdownPct());
+    }
+
+    int itemScore(int item) {
+        Performance p = results.get(item);
+        return p == null ? 50 : p.score();
+    }
 
     boolean defensive() {
-        return latestLoss > latestWin;
+        return lastLoss;
     }
 
     int performance(int item) {
@@ -90,15 +151,19 @@ final class Ranking {
 
     // The account ledger supplies one latest snapshot per trade in submission order.
     Ranking(Collection<Trade> trades) {
-        Trade first = firstFunded(trades);
-        if (first != null) baseline = first.openingCapital;
-        for (Trade trade : trades) {
-            if (trade.phase != Trade.Phase.COMPLETE) continue;
-            if (trade.net() < 0) latestLoss = Math.max(latestLoss, trade.updated);
-            if (trade.net() > 0) latestWin = Math.max(latestWin, trade.updated);
+        Trade[] settled = trades.stream().filter(t -> t.phase == Trade.Phase.COMPLETE)
+                .sorted(SETTLEMENT_ORDER).toArray(Trade[]::new);
+        int consecutiveLosses = 0;
+        for (Trade trade : settled) {
+            if (trade.net() != 0) lastLoss = trade.net() < 0;
+            consecutiveLosses = trade.net() < 0 ? consecutiveLosses + 1 : 0;
+            if (consecutiveLosses >= 3) pauseUntil = trade.updated + 1800000L;
             results.computeIfAbsent(trade.item, key -> new Performance()).add(trade);
-            if (first != null && SETTLEMENT_ORDER.compare(trade, first) >= 0)
-                growth += trade.net();
+            if (baseline == 0 && trade.openingCapital > 0) baseline = trade.openingCapital;
+            if (baseline == 0) continue;
+            growth += trade.net();
+            peak = Math.max(peak, growth);
+            worstDrop = Math.max(worstDrop, drawdown());
         }
     }
 
@@ -152,7 +217,10 @@ final class Ranking {
                                 p.forecasts == 0 ? null : p.forecastNet,
                                 p.forecasts == 0 ? null : p.actualNet,
                                 p.forecasts == 0 ? null : p.forecastMinutes,
-                                p.forecasts == 0 ? null : p.actualMinutes
+                                p.forecasts == 0 ? null : p.actualMinutes,
+                                p.score(),
+                                p.accuracy(p.profitError),
+                                p.accuracy(p.timeError)
                             };
                         })
                 .toArray(Object[][]::new);
@@ -196,7 +264,7 @@ final class Ranking {
                 + value(q.hourMargin)
                 + " GP | past net "
                 + value(historicalUnitNet(q.id))
-                + " GP/unit"
+                + " GP/unit | score " + itemScore(q.id) + "/100"
                 + (p == null || p.timedCount == 0
                         ? ""
                         : " | realized "
