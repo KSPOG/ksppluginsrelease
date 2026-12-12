@@ -49,6 +49,41 @@ final class Trade {
     int buyReprices;
     String priorBuyId;
     boolean orphanRecovered;
+    Phase receiptPhase;
+    int receiptWorld;
+    long receiptStarted;
+
+    boolean stockReview() {
+        return phase == Phase.REVIEW
+                && cost > 0
+                && outstanding() > 0
+                && ("Cancelled sale with returned stock".equals(reason)
+                        || "No sale price within loss limit".equals(reason)
+                        || "Repricing disabled or exhausted".equals(reason));
+    }
+
+    boolean awaitingReceipt() {
+        if (phase != Phase.REVIEW || receiptStarted <= 0 || receiptWorld <= 0) return false;
+        boolean buy = receiptPhase == Phase.COLLECT_BUY;
+        if (!buy && receiptPhase != Phase.COLLECT_SELL) return false;
+        if (!(buy
+                ? "BOUGHT".equals(terminal) || "CANCELLED_BUY".equals(terminal)
+                : "SOLD".equals(terminal) || "CANCELLED_SELL".equals(terminal))) return false;
+        return "Collection unconfirmed".equals(reason)
+                || (buy ? "Purchase inventory or refund mismatch" : "Sale inventory or GP mismatch")
+                        .equals(reason);
+    }
+
+    String diagnostic() {
+        if (stockReview()) return "Stock review - require " + outstanding() + " in inventory";
+        if (awaitingReceipt()) return "Verify receipt from " + coinsBefore + " GP";
+        if (phase == Phase.REVIEW) return "Review blocks new buys";
+        if (collecting()) return "Settling from " + coinsBefore + " GP";
+        if (phase == Phase.HELD) return "Sale slot reserved";
+        if (abortAt > 0) return "Cancellation pending";
+        return "Tracking offer";
+    }
+
     long sessionStarted, elapsedSeconds;
 
     boolean refundedBuy(long inventoryGP, int limit) {
@@ -234,6 +269,7 @@ final class Trade {
     }
 
     void review(String why) {
+        if (collecting()) receiptPhase = phase;
         phase = Phase.REVIEW;
         reason = why;
     }

@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 2.2.1
+# KSP Standalone GE Flipper 2.2.2
 
 Start near a GE clerk with inventory coins and two empty inventory spaces. Scan mode is the default.
 Enable **Execute offers** to use available GE slots (three F2P or eight members). Avoid changing offers, coins or stock while
@@ -23,7 +23,10 @@ one free slot for the stock. After a four-second deferral it retries the checks.
 slots may buy while the held quantity matches exactly and spare slots remain.
 A failed pre-dispatch sale check restores the held position and its retry count.
 Once dispatch is uncertain the plugin requires review.
-A REVIEW pauses new purchases while other transactions can still settle. Verify missing
+A REVIEW for verified returned sale stock or a blocked sale price reserves capital and
+resale space. Other items can trade while its exact outstanding quantity remains in
+inventory and no matching GE offer exists. Other REVIEW states pause new purchases
+while healthy positions can still settle. Verify missing
 zero-fill refunds only after other positions have settled.
 
 Keep the existing account journal. Startup restores all unfinished transactions from the
@@ -42,7 +45,7 @@ The existing budget key now caps total committed GP across all slots. Open buys 
 the full bid until collection. Held and selling positions reserve cost less collected
 proceeds, floored at zero. Spendable GP is the smaller of inventory after reserve and
 remaining budget. The item cap still applies independently. The planner funds minimum
-viable quantities first, weights extra GP by estimated hourly profit, ROI and liquidity,
+viable quantities for as many eligible slots as the ranked shortlist can afford, weights extra GP by estimated hourly profit, ROI and liquidity,
 redistributes unused shares from capped items, then rescans after each submission. Slots can remain free when eligible items or GP run out.
 It allocates 75% for new or mixed results, 50% after a loss or while cumulative net is
 negative, and 100% after at least three completed trades with positive net and a majority
@@ -112,8 +115,10 @@ Use a single account and start close to a banker and GE clerk. Timing settings a
   It cannot increase quantity and must win the normal ranking with all risk filters applied.
   Each buy has a new journal ID linked to the previous attempt. Restart, pause, logout,
   world change or an unexplained GP change drops the retry opportunity. Confirmed
-  sibling debits and settlements are tracked in memory without editing historical GP.
-  After restart the original full balance check still applies. Partial buys go to sale.
+  sibling debits and settlements accompany the checksummed transaction snapshot.
+  On restart the plugin restores only open debit IDs matching the world and balance
+  checkpoint. An in-flight action must reconcile against its recorded starting GP.
+  Older journals retain the original balance check. Retry permissions are session-only. Partial buys go to sale.
   Only automatically aborted sales with verified GP and returned stock qualify for resale.
   Each uses the lower of the fresh high and the prior price minus
   one GP, raised if needed to respect **Maximum loss per trade (GP)**. The default is zero.
@@ -149,6 +154,15 @@ the last saved change and before restart is excluded. Older trades without this 
 still reconcile with a fresh session clock. No login profile or login request is persisted.
 
 ## Recovery and accounting
+
+Managed slots displays the review reason, recovery state, committed GP and counts of
+reviews and pending collections. A fully sold offer can collect into an existing coin
+stack even with no empty inventory slots if the gross proceeds fit.
+For a delayed receipt, the latest journal entry must still be the same collection
+review. For up to 60 seconds from collection start, two consistent readings on the
+same world must show an empty slot, no matching offer and valid GP and stock changes.
+The plugin never clicks collect again during this check. Conflicts stay in review.
+
 
 The account-name journal lives under ~/.runelite/ksp/standalone-flipper. Each change writes a cumulative
 snapshot with a checksum, an atomic replacement and a previous-file backup. An observed order must
@@ -237,7 +251,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 2.2.1 |
+| Area | Existing flipper | Standalone 2.2.2 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 27 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |
@@ -260,6 +274,11 @@ java -ea -cp "$out:$cp" net.runelite.client.plugins.microbot.kspstandaloneflippe
 ```
 
 ## Changelog and Discord release notes
+
+**KSP Standalone GE Flipper 2.2.2 • dev**
+- Persist verified GP movements with the account journal and reconcile delayed receipts.
+- Isolate verified stock reviews and report recovery details in Managed slots.
+- Improve allocation on tight budgets and prioritize coin-only collections that fit.
 
 **KSP Standalone GE Flipper 2.2.1 • dev**
 - Prioritize collections, rotate same-priority work and defer blocked sales and stale actions.

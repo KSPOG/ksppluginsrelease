@@ -40,7 +40,8 @@ public final class StandaloneFlipperScript extends Script {
     private final Client client;
     private final StandaloneFlipperConfig config;
     private volatile StandaloneFlipperMarket market;
-    private final RebidLedger refunds = new RebidLedger();
+    private final ReceiptRecovery lateReceipt = new ReceiptRecovery();
+    private RebidLedger refunds = new RebidLedger();
     private final Map<String, Long> retryAfter = new HashMap<>();
     private int cursor;
     volatile SlotBook book = SlotBook.EMPTY;
@@ -171,6 +172,7 @@ public final class StandaloneFlipperScript extends Script {
         refunds.clear();
         cursor = 0;
         retryAfter.clear();
+        lateReceipt.clear();
         trades = new LinkedHashMap<>();
         cooldown.clear();
         limits = new BuyLimits();
@@ -365,7 +367,8 @@ public final class StandaloneFlipperScript extends Script {
         } else history.close();
     }
 
-    private void load(String name) throws java.io.IOException {
+    private void load(View view) throws java.io.IOException {
+        String name = view.name;
         account = name;
         journal = new StandaloneFlipperJournal(name);
         StandaloneFlipperJournal.Snapshot restored =
@@ -373,6 +376,7 @@ public final class StandaloneFlipperScript extends Script {
         last = restored.last;
         trades = restored.trades;
         book = new SlotBook(trades.values());
+        boolean restoredGP = refunds.restore(last, book, view.world, view.coins);
         long now = System.currentTimeMillis();
         Trade recent =
                 book.open.stream()
@@ -406,7 +410,10 @@ public final class StandaloneFlipperScript extends Script {
                         ? "Legacy record requires review"
                         : book.open.isEmpty()
                                 ? "Ledger ready"
-                                : "Restoring " + book.open.size() + " transactions";
+                                : "Restoring "
+                                        + book.open.size()
+                                        + " transactions"
+                                        + (restoredGP ? " - GP verified" : "");
         LOG.info(
                 "Standalone Flipper | ledger loaded trades={} recovery={}",
                 trades.size(),
@@ -419,13 +426,19 @@ public final class StandaloneFlipperScript extends Script {
     }
 
     private void persist() throws java.io.IOException {
+        persist(refunds);
+    }
+
+    private void persist(RebidLedger staged) throws java.io.IOException {
         Trade previous = trades.get(active.id);
         if (previous != null && previous.snapshot().equals(active.snapshot())) return;
         active.updated = System.currentTimeMillis();
         active.sessionStarted = sessionStart;
         active.elapsedSeconds = runtimeSeconds();
         Properties next = active.snapshot();
+        staged.checkpoint(next);
         journal.save(next, last);
+        refunds = staged;
         last = next;
         Trade committed = Trade.read(next);
         limits.record(trades.put(active.id, committed), committed, committed.updated);
@@ -935,7 +948,7 @@ public final class StandaloneFlipperScript extends Script {
                 report("Account changed - restart required");
                 return;
             }
-            if (journal == null && !blocked) load(v.name);
+            if (journal == null && !blocked) load(v);
             if (showing != config.showHistory() && !blocked) publish();
             availableCoins = (int) Math.min(Integer.MAX_VALUE, v.coins);
             bankCoins = v.bank;
@@ -1019,6 +1032,20 @@ public final class StandaloneFlipperScript extends Script {
 
     private void drive(View v, long now, boolean valid) throws java.io.IOException {
         SlotBook positions = book;
+        if (!positions.open.isEmpty() && "REVIEW".equals(last.getProperty("state"))) {
+            Trade pending = trades.get(last.getProperty("transactionId"));
+            if (pending != null && pending.awaitingReceipt()) {
+                Trade recovered = lateReceipt.observe(pending, last, v, now, retryLimit());
+                if (recovered != null) {
+                    commitReceipt(recovered, v.coins);
+                    return;
+                }
+                if (lateReceipt.sampling()) {
+                    report("Confirming delayed receipt - " + pending.name);
+                    return;
+                }
+            }
+        }
         Trade next =
                 positions.next(
                         v, now, config.staleMinutes(), config.abortStale(), cursor, retryAfter);
@@ -1348,6 +1375,15 @@ public final class StandaloneFlipperScript extends Script {
         }
     }
 
+    private void commitReceipt(Trade candidate, long gp) throws java.io.IOException {
+        active = candidate;
+        RebidLedger staged = refunds.copy();
+        boolean rebid = staged.settled(candidate, gp, retryLimit());
+        persist(staged);
+        if (rebid) recoveryStatus = "Full refund verified - comparing new bids";
+        report(recoveryStatus);
+    }
+
     private void reconcile(View v, long now) throws java.io.IOException {
         Trade t = active;
         if (t.slot >= v.capacity && t.phase != Trade.Phase.HELD) {
@@ -1379,12 +1415,7 @@ public final class StandaloneFlipperScript extends Script {
                 report("Waiting for inventory settlement");
                 return;
             }
-            active = candidate;
-            persist();
-            if (refunds.settled(candidate, v.coins, retryLimit())) {
-                recoveryStatus = "Full refund verified - comparing new bids";
-            }
-            report(recoveryStatus);
+            commitReceipt(candidate, v.coins);
             return;
         }
         if (t.phase == Trade.Phase.HELD) {
@@ -1480,8 +1511,12 @@ public final class StandaloneFlipperScript extends Script {
         }
         boolean firstDebit = t.phase == Trade.Phase.BUY_INTENT;
         t.observe(offer);
-        persist();
-        if (firstDebit) refunds.debit(t, v.coins);
+        RebidLedger staged = refunds;
+        if (firstDebit) {
+            staged = refunds.copy();
+            staged.debit(t, v.coins);
+        }
+        persist(staged);
         if (t.phase == Trade.Phase.REVIEW) {
             report(t.reason);
             return;
@@ -1492,8 +1527,8 @@ public final class StandaloneFlipperScript extends Script {
             return;
         }
         sessionAction = "Settlement";
-        if (v.spaces < 2) {
-            report("Need two inventory spaces");
+        if (!SlotBook.canCollect(offer, v)) {
+            report("Waiting for inventory or GP stack capacity");
             return;
         }
         if (!open() || !ready()) return;
@@ -1502,6 +1537,8 @@ public final class StandaloneFlipperScript extends Script {
             review("Invalid GE collection slot");
             return;
         }
+        t.receiptStarted = now;
+        t.receiptWorld = v.world;
         t.beginCollection(v.coins);
         persist();
         View latest = snapshot();
@@ -1514,7 +1551,7 @@ public final class StandaloneFlipperScript extends Script {
                 || latest.offers.values().stream()
                         .anyMatch(o -> o.item == t.item && o.slot != t.slot)
                 || latest.world != v.world
-                || latest.spaces < 2
+                || !SlotBook.canCollect(check, latest)
                 || !t.sameCollection(check)) {
             review("Collection evidence changed");
             return;
