@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 3.0.1
+# KSP Standalone GE Flipper 3.5.0
 
 [Illustrated user guide](docs/KSP_Standalone_GE_Flipper_Guide.md) · Setup, settings, overlay and dashboard screenshots
 
@@ -364,7 +364,7 @@ match slot, side, item, price, quantity and monotonic fills. The game exposes no
 a manually recreated identical order cannot be distinguished. After restart, a recorded successful dispatch still requires an exact matching offer.
 The plugin never automatically repeats an interrupted submission. Unconfirmed intents,
 conflicting stock and missing offers without the evidence below require manual review. A recorded collection
-can settle after restart if the slot cleared and inventory agrees. Partial buy cancellation can sell
+can settle after restart if its offer disappeared and the exact stock and GP receipts agree. Partial buy cancellation can sell
 only the confirmed stock. A replacement starts with zero fills and only the remaining stock. The
 journal carries prior sale totals forward. Manual cancellations with returned stock require review.
 
@@ -506,6 +506,43 @@ Invalid active capital, quantity, pricing, loss and exclusion settings pause new
 funding. Correct the setting shown in the status. Pending transfers and owned offers
 continue to reconcile. The scanner rechecks eligibility after saving an intent.
 
+## Research and portfolio controls (M6–M10, v3.5.0)
+
+See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-350).
+The 32 existing config keys are unchanged. The optional profile field in a trade is absent
+in older journals. Analysis runs on demand outside the game thread.
+
+- **M6** stores one compressed public sample per UTC hour under
+  `~/.runelite/ksp/standalone-flipper/market-v1`. The rolling 30-day reader checks gzip
+  integrity, timestamps, duplicate IDs and positive flow. Only two-sided prices up to
+  300 seconds old from non-degraded snapshots qualify. Gaps stay empty. Three observations
+  are required to compare a midpoint with the prior mean. Absolute moves of 15% flag
+  anomalies. No archive value can authorize a live offer. Cycle forecasts and hourly scores
+  incorporate the item’s actual / predicted duration ratio after three matched settlements.
+  The ratio is clamped to 0.5–2 and weighted by n/(n+10). Collection estimates include
+  time spent waiting for collection and require three timed buys.
+- **M7** estimates categories by item name and computes effective positions as the reciprocal
+  of summed squared reservation shares. Pairwise return correlation requires 12 aligned
+  consecutive-hour changes and nonzero variance. Values at least 0.8 flag concentration.
+  The optional daily net loss limit uses UTC settlements and an atomic checksummed account
+  `.risk` file. Keep this with the journal. Invalid settings pause new buys and funding.
+- **M8** separates verified profits from held inventory marks. The report charts UTC activity,
+  drawdown and prediction errors. Up to 1,440 session balance samples are kept in memory,
+  usually one per minute. Verified bank changes may add samples. Missing bank GP stays unknown.
+- **M9** adds read-only journal inspection, review previews, endpoint and refresh counters,
+  script tick timing, script-thread CPU time where supported and JVM-wide heap usage.
+  Validation checks both dependency digests, the Java 11 target, API signatures and
+  interruption after each of the mirror, receipt and primary writes.
+- **M10** replays one item at a time in three virtual wallets. The profiles allocate up to
+  30/40/50 percent of cash and move inward by 0/10/20 percent of after-tax spread room.
+  Each side uses up to 5 percent of observed slower-side flow scaled by elapsed time,
+  capped at one hour. The virtual four-hour purchase limit begins at first fill.
+  Buys require a later low at or below bid. Unfilled bids refresh on the next sample.
+  Sales require a later high reaching the ask, with a modeled low-price exit after four
+  hours. The simulation uses the plugin tax function, excludes unsold stock from realized
+  results and has no access to the order dispatcher. These are simplified comparisons
+  without full live selection, queue priority or multi-item allocation.
+
 ## Journal verification
 
 Keep the entire account directory together. Legacy journals remain readable and gain
@@ -531,7 +568,7 @@ The runner pins both dependencies by SHA-256, uses javac --release 11 by default
 all suites against the packaged JAR. The KSP Debug probe runs separately with the
 sibling kspsupport sources. The output includes a plugin-only JAR and a ZIP with
 source, documentation, a JAR checksum and a test report. Neither dependency ships
-in the bundle. Regenerate the two synthetic previews by running DashboardPreviewTest
+in the bundle. Regenerate the three synthetic previews by running DashboardPreviewTest
 with assertions enabled and -Dpreview.dir=docs/images.
 
 For hosted builds, set KSP_MICROBOT_URL and KSP_SOURCE_LOADER_URL as Actions secrets
@@ -540,9 +577,9 @@ to build on relevant pushes to dev. Manual dispatch also requires the dev ref.
 Pull requests never receive dependency URLs through this workflow.
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 42 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 47 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 3.0.0 is a development build
+profile return and hot unload require in-client validation. Version 3.5.0 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -550,7 +587,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 3.0.0 |
+| Area | Existing flipper | Standalone 3.5.0 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 32 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |

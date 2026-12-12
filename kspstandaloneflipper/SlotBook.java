@@ -369,7 +369,7 @@ final class SlotBook {
                             qty,
                             e.remaining,
                             margin * qty,
-                            ranking.hourly(e.quote, margin, qty)));
+                            ranking.hourly(e.quote, margin, qty), ranking.cycleFactor(e.quote.id)));
         }
         return top.snapshot(pool.time, pool.scanned, pool.eligible, pool.filters);
     }

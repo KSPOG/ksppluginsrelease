@@ -88,7 +88,7 @@ Open **Managed slots** to follow active offers and **Transactions** to inspect c
 
 ![In-game overlay](images/overlay.webp)
 
-The overlay is the quickest way to see what the plugin is doing. The overlay shows up to four positions. Open **Managed slots** for the full list. Performance and Decisions show the v3.0.0 dashboard with simulated data. The other screenshots show earlier versions. In v3.0.0, scroll horizontally in wide tables to see the new columns.
+The overlay is the quickest way to see what the plugin is doing. The overlay shows up to four positions. Open **Managed slots** for the full list. Performance and Decisions show the v3.5.0 dashboard with simulated data. The other screenshots show earlier versions. In v3.5.0, scroll horizontally in wide tables to see the new columns.
 
 | Field | How to use it |
 | --- | --- |
@@ -356,3 +356,58 @@ A matching offer anywhere prevents an absence-based release. An unchanged manage
 bid can stay open during a verified refund. A changing debit, competing receipt,
 ambiguous sum or GP mismatch keeps the reservation pending. Check Managed slots
 before intervening. Avoid moving GP during verification.
+
+## Use Research in 3.5.0
+
+Open **Dashboard → Research**. The first row controls the virtual experiment.
+The second row changes a **real trading safeguard** for the logged-in account.
+
+![Research charts with simulated observations](images/research-v35.png)
+
+### Compare strategies without placing orders
+
+1. Switch **Execute offers** off. Existing GE orders can still fill while the plugin is in scan mode.
+2. Enter an **Item ID** from Opportunities and your **Virtual GP**, for example 558 and 100000.
+3. Click **Refresh report**. Scroll to **Market** for 24-hour, 7-day and 30-day observations.
+   A new installation starts with no historical observations. Leave the feed running to collect samples.
+4. Look under **Hourly backtest** for three independent virtual wallets. Compare net GP,
+   fees, maximum decline and units still held. Each run starts again with your entered GP.
+5. For a forward test, click **Start paper** once. Refresh the report later to see the
+   running wallets at the top. They need new prices on both sides. Changing the fields
+   alone does not reset them. Starting again replaces the previous experiment.
+6. Click **Stop paper** to freeze results. Export them before restarting the plugin.
+   Logging out or enabling execution also stops the experiment.
+
+Simulated fills depend on subsequent observed prices and a limited fraction of observed volume.
+A wallet can have unsold units. Its net GP covers sold units only. Queue position, exact intra-hour
+price paths and execution delays are unknown. Use these results to compare assumptions.
+Only verified live settlements contribute to the dashboard's realized GP.
+
+### Set a daily loss limit
+
+Enter a positive GP amount beside **Realized UTC loss limit GP**, click **Apply daily limit**
+and confirm. A value of 10000 pauses new buys and new funding when today's net realized
+result reaches −10,000 GP or worse. Existing orders can still fill. Sales, pending transfers
+and recovery continue. This cannot guarantee a maximum loss. Trading becomes eligible again
+when net GP recovers above the threshold or a new UTC day starts, subject to all other checks.
+
+Check **Decisions → Portfolio protection** after a restart. The limit persists per account.
+Enter 0 and confirm to disable it. It defaults to off. This setting also affects live trading
+when you change it in scan mode.
+
+### Read portfolio and diagnostic results
+
+- **Portfolio** groups reservations by estimated item category. An effective position count
+  near one means exposure is concentrated. A correlation warning indicates similar recent
+  price moves. Missing data does not imply low risk.
+- **Net mark** estimates the proceeds from selling verified held units at the latest low
+  after estimated fees. Compare it with the acquisition cost. Unverified stock has no mark.
+- **Charts** shows UTC settlement activity, realized drawdown, forecast error, utilization,
+  managed capital and verified bank GP. Lines follow observation order. Blank hours have no
+  settlements. Bank points appear only during verified bank visits.
+- **Report** includes account results by entry profile, the top 20 realized earners and a
+  calendar of the latest 90 settlement days. Older entries without a recorded profile are Unknown.
+- **Refresh report** after a disconnect. Read the journal preview and compare each REVIEW
+  row with the exchange, inventory and bank. Refreshing never archives or confirms a trade.
+- **Export report** saves the displayed snapshot to a new text file. It includes balances,
+  item names and performance. Review it before sharing.
