@@ -88,7 +88,7 @@ Open **Managed slots** to follow active offers and **Transactions** to inspect c
 
 ![In-game overlay](images/overlay.webp)
 
-The overlay is the quickest way to see what the plugin is doing. The screenshots show an earlier layout. In v2.5.1, scroll horizontally in wide tables to see the new columns.
+The overlay is the quickest way to see what the plugin is doing. The screenshots show an earlier layout. In v2.6.1, scroll horizontally in wide tables to see the new columns.
 
 | Field | How to use it |
 | --- | --- |
@@ -158,6 +158,10 @@ Automatic configuration can adjust these values; the effective values shown here
 
 Find your item and compare **min exposed** with **min stale**. Exposure starts when the trade is created. The stale check measures time since progress on the current offer. Partial fills can give an offer more time. **Extended** flags capital tied up for at least three base intervals. A higher-return alternative can shorten the automatic wait for an unfilled bid. Cancellation and repricing still require their own switches.
 
+If available GP falls while inventory GP stays the same, check **Realized drawdown** and **Exposure limit**. For example, a fall from a realized peak of 500,000 GP to 480,000 GP is 20,000 ÷ 500,000 = 4%. Balanced then uses 75% of its normal budget and item cap. At 8% it uses half. Conservative uses 2% and 4%, Aggressive uses 6% and 12%. The overlay shows the current drop with lifetime statistics.
+
+After three losses in a row across any items, automatic capital management pauses new buys and fresh bank funding for 30 minutes. Check the remaining seconds in **Decisions**. Leave the plugin running to manage existing offers. Restarting keeps the timer. Another consecutive loss restarts it. Manual capital settings bypass these portfolio controls.
+
 ### Opportunities — inspect potential trades
 
 ![Opportunities](images/opportunities.png)
@@ -179,6 +183,8 @@ Type a filter and press Enter to find records. Sort columns to inspect fills, co
 Use this tab to compare completed flips, wins, losses, units sold, net GP, ROI, allocation percentage and temporary exclusion end times. Historical results may influence future allocation; they do not guarantee that an item will remain profitable.
 
 Scroll right to **Forecasts**. Compare **Forecast GP** with **Matched net GP**, then **Forecast min** with **Actual min**. These totals use the same completed trades. A partial purchase can earn less than the original full-order estimate. Older trades without estimates appear in lifetime results only for this comparison.
+
+Sort by **Item score** to compare recent returns, win history and missed forecasts. The score starts at 50 out of 100. A low score can reduce ranking and allocation. Check **Profit accuracy %** and **Time accuracy %** alongside the forecast totals. A 100 GP forecast followed by 70 GP earned gives 70% profit accuracy. Earning 130 GP also gives 70% accuracy, but beating the target carries no penalty. Blank accuracy means no matched forecasts.
 
 ## 6. Customize your settings
 

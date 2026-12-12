@@ -138,6 +138,7 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
         }
         if (script.showLifetime()) {
             line("Realized growth", script.growth, Color.WHITE);
+            line("Realized drawdown", script.drawdown(), Color.WHITE);
             History.Stats lifetime = script.lifetime;
             line("Lifetime realized", gp(lifetime.net), lifetime.net < 0 ? Color.ORANGE : ACCENT);
             line(

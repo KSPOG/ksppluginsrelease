@@ -285,6 +285,10 @@ public final class StandaloneFlipperScript extends Script {
         return ownedSlots;
     }
 
+    String drawdown() {
+        return ranking.drawdownLabel();
+    }
+
     int capital() {
         return policy(book).cash;
     }
@@ -454,6 +458,10 @@ public final class StandaloneFlipperScript extends Script {
             if (until > 0) cooldown.merge(t.item, until, Math::max);
         }
         ranking = new Ranking(trades.values());
+        if (ranking.pauseSeconds(System.currentTimeMillis()) > 0 && policy(book).capitalAuto) {
+            scan = MarketScan.EMPTY;
+            if (showing) history.clearOpportunities("Loss protection - new buys paused");
+        }
         growth = ranking.growthLabel();
         lifetime = new History.Stats(trades.values(), 0);
         session = new History.Stats(trades.values(), sessionStart);
@@ -741,6 +749,11 @@ public final class StandaloneFlipperScript extends Script {
             nextAction = now + 3000;
             return true;
         }
+        long pause = policy(book).pauseSeconds;
+        if (pause > 0) {
+            report("Loss protection - new buys paused (see Decisions)");
+            return true;
+        }
         if (funded && funding.due(now, v.coins, config.budget(), fundingCap(),
                 config.reserve(), config.fundFromBank())) {
             funded = false;
@@ -805,6 +818,7 @@ public final class StandaloneFlipperScript extends Script {
                 || !config.fundFromBank()
                 || !Rs2Bank.isOpen()) return true;
         if (SessionPolicy.effectiveInvalid(config) != null
+                || policy(book).pauseSeconds > 0
                 || amount
                         != SessionPolicy.topUp(
                                 check.coins,
@@ -1196,6 +1210,7 @@ public final class StandaloneFlipperScript extends Script {
                 book = SlotBook.EMPTY;
                 lifetime = session = new History.Stats(Collections.emptyList(), 0);
                 growth = "";
+                ranking = new Ranking(Collections.emptyList());
                 availableCoins = -1;
                 bankCoins = -1;
                 scan = MarketScan.EMPTY;

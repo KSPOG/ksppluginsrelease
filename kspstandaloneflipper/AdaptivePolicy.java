@@ -6,6 +6,8 @@ import net.runelite.client.plugins.microbot.kspstandaloneflipper.StandaloneFlipp
 final class AdaptivePolicy {
     final boolean capitalAuto, marketAuto, timingAuto, defensive;
     final Pricing profile;
+    final long pauseSeconds;
+    final int exposurePercent;
     final int total, budget, reserve, cap, cash, minTotal, baseStale, waitMinutes, restMinutes;
     private final int manualQty,
             manualMargin,
@@ -19,6 +21,11 @@ final class AdaptivePolicy {
     private final Ranking ranking;
 
     AdaptivePolicy(StandaloneFlipperConfig c, SlotBook positions, long inventory, Ranking ranking) {
+        this(c, positions, inventory, ranking, System.currentTimeMillis());
+    }
+
+    AdaptivePolicy(StandaloneFlipperConfig c, SlotBook positions, long inventory, Ranking ranking,
+            long now) {
         this.ranking = ranking;
         boolean auto = c.automatic();
         capitalAuto = auto && !c.manualCapital();
@@ -35,17 +42,24 @@ final class AdaptivePolicy {
                                         + positions.managedExposure);
         int reservePct = (risk == 0 ? 20 : risk == 1 ? 10 : 5) + (defensive ? 5 : 0);
         reserve = capitalAuto ? (int) ((total * (long) reservePct + 99) / 100) : c.reserve();
-        budget = capitalAuto ? total - reserve : c.budget();
+        pauseSeconds = capitalAuto ? ranking.pauseSeconds(now) : 0;
+        int trigger = 2 + 2 * risk;
+        double drop = ranking.drawdownPct();
+        exposurePercent = !capitalAuto ? 100 : pauseSeconds > 0 ? 0
+                : drop >= 2 * trigger ? 50 : drop >= trigger ? 75 : 100;
+        int baseBudget = capitalAuto ? total - reserve : c.budget();
+        budget = (int) ((long) baseBudget * exposurePercent / 100);
         cap =
                 capitalAuto
-                        ? (int) (total * (30L + 10 * risk - (defensive ? 5 : 0)) / 100)
+                        ? (int) (total * (30L + 10 * risk - (defensive ? 5 : 0))
+                                * exposurePercent / 10000)
                         : c.itemCap();
         cash = positions.available(inventory, budget, reserve);
         minTotal =
                 marketAuto
                         ? Math.max(
                                 1,
-                                Math.min(5000, budget / (risk == 0 ? 400 : risk == 1 ? 800 : 1600)))
+                                Math.min(5000, baseBudget / (risk == 0 ? 400 : risk == 1 ? 800 : 1600)))
                         : c.minTotal();
         baseStale = timingAuto ? 20 - 5 * risk : c.staleMinutes();
         // Leave a usable offline window before the earliest adaptive stale check.
@@ -129,11 +143,16 @@ final class AdaptivePolicy {
                 Pricing.CONSERVATIVE);
     }
 
+    private boolean reduceForMarket(StandaloneFlipperMarket.Quote q) {
+        return capitalAuto && (q.history.weak() || q.confidence < 50);
+    }
+
     private Rules baseRules(StandaloneFlipperMarket.Quote q) {
         int flow = q.analysis.liquidity;
         int performance = ranking.performance(q.id);
         int exposure = cap > 0 || capitalAuto ? Math.min(cap, cash) : cash;
         int allocation = ranking.allocation(q.id, exposure);
+        if (reduceForMarket(q)) allocation = (int) (allocation * 3L / 4);
         int quantity = capitalAuto ? Math.max(1, flow / (100 - 20 * risk)) : manualQty;
         if (!marketAuto)
             return new Rules(
@@ -194,6 +213,15 @@ final class AdaptivePolicy {
                     budget + " / " + reserved + " GP",
                     "Spendable now: " + cash + " GP"
                 });
+        rows.add(new Object[] {"Realized drawdown", ranking.drawdownLabel(),
+                ranking.peakCapital() == 0 ? "Waiting for a funded settlement"
+                        : "Peak " + ranking.peakCapital() + " GP / worst drop "
+                                + ranking.maximumDrawdown() + " GP"});
+        rows.add(new Object[] {"Exposure limit", exposurePercent + "% of budget",
+                !capitalAuto ? "Manual capital settings"
+                        : pauseSeconds > 0 ? "Three losses / new buys paused for " + pauseSeconds + " s"
+                        : exposurePercent < 100 ? "Drawdown reduced budget and item cap"
+                        : "Full profile limits"});
         rows.add(
                 new Object[] {"Minimum net", minTotal + " GP", market + " / after estimated fees"});
         rows.add(
@@ -261,6 +289,9 @@ final class AdaptivePolicy {
                         "Allocation / unit limit",
                         r.allocation + " GP / " + r.quantity,
                         capital
+                                + " / score " + ranking.itemScore(q.id) + "/100"
+                                + (reduceForMarket(q)
+                                        ? " / market cut 25%" : "")
                                 + " / performance weight "
                                 + ranking.performance(q.id)
                                 + "% / buy limit left "
