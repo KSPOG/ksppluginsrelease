@@ -669,6 +669,12 @@ final class KspF2pProfitGe
                             (long) collectionQuantity, Long::sum);
                 }
             }
+            if (collectionQuantity > 0 && config.saveGeHistory() && history.failed())
+            {
+                hold = true;
+                status = "GE history unavailable: review before continuing";
+                return true;
+            }
             // The marker belongs to this offer, not the entire restock.
             // A restart between ingredients must not flag an already settled slot.
             fundingEpoch = -1;

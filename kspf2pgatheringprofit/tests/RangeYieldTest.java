@@ -6,6 +6,19 @@ public final class RangeYieldTest
 {
     public static void main(String[] args)
     {
+        int mapped = 0;
+        for (ProcessingProfitMethod food : values())
+        {
+            if (food.recipe.station() != ProductionRecipe.Station.RANGE) continue;
+            int burnt = RangeYield.burntCount(food, id -> id, name -> name.equals("Burnt fish") ? -1 : 0);
+            if (food == COOK_SHRIMPS) assert burnt == 7954;
+            else if (food == COOK_LOBSTER) assert burnt == 381;
+            else if (food == COOK_SWORDFISH) assert burnt == 375;
+            else if (food.name().startsWith("BAKE_")) assert burnt > 0;
+            else assert burnt == -1;
+            mapped++;
+        }
+        assert mapped == 16;
         RangeYield model = new RangeYield();
         double cold = RangeChance.success(COOK_SALMON, 35, true);
         model.observe(COOK_SALMON, 35, 36, 20, 15, 5);

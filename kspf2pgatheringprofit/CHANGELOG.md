@@ -55,3 +55,7 @@ GE recovery watches the interrupted slot throughout the bank refresh. Full and p
 ## 0.0.47 • GE refunds, batch inputs and cooking thresholds
 
 Each settled offer releases its recovery marker. Buys also require matching net coin spend, including a full refund for zero fills. Journal retries with conflicting checksums and new batches with insufficient opening stock are rejected. Production verifies secondary ingredients, baked food burns and individual deposit stacks. Range estimates no longer round up to guaranteed success a level early for bread, sardine, pike or meat pie.
+
+## 0.0.48 • Interrupted writes and production recovery
+
+Saved history stages verified events before appending and recovers matching partial rows once. Production checkpoints retain the most recent reconciled counts across restarts. A failed trade write pauses GE activity. Bank checks flag reversed and excessive stack changes. All 16 range recipes now reconcile cooked and burnt items. Early salmon and redberry pie samples update within a batch and exclude intervals that cross a level.

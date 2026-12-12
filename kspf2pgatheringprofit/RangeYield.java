@@ -15,6 +15,20 @@ final class RangeYield
     private final Map<ProcessingProfitMethod, Map<Integer, Sample>> byFood =
             new EnumMap<>(ProcessingProfitMethod.class);
 
+    static int burntCount(ProcessingProfitMethod method, java.util.function.IntUnaryOperator quantity,
+                          java.util.function.ToIntFunction<String> named)
+    {
+        int baked = BakedFood.burntId(method.firstId);
+        if (baked != 0) return quantity.applyAsInt(baked);
+        switch (method)
+        {
+            case COOK_SHRIMPS: return quantity.applyAsInt(net.runelite.api.ItemID.BURNT_SHRIMP);
+            case COOK_LOBSTER: return quantity.applyAsInt(net.runelite.api.ItemID.BURNT_LOBSTER);
+            case COOK_SWORDFISH: return quantity.applyAsInt(net.runelite.api.ItemID.BURNT_SWORDFISH);
+            default: return named.applyAsInt("Burnt fish");
+        }
+    }
+
     void clear()
     {
         byFood.clear();

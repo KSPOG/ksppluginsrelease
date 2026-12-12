@@ -7,6 +7,7 @@ final class BankTransfer
 
     final int item, bankItem;
     private final long bankTarget;
+    private final int bankStart;
     private final int before;
     private final long target;
     private final long started;
@@ -21,6 +22,7 @@ final class BankTransfer
         // Zero denotes deposit-all for this item.
         target = withdrawal == 0 ? 0 : (long) before + withdrawal;
         this.bankItem = bankItem;
+        bankStart = bankBefore;
         bankTarget = bankBefore + (before - target);
         this.started = started;
         this.epoch = epoch;
@@ -30,6 +32,9 @@ final class BankTransfer
     {
         // Inventory and bank container updates can arrive on different ticks.
         if (now < started || now - started >= 12000 || bankTarget < 0 || bankTarget > Integer.MAX_VALUE)
+            return Result.REVIEW;
+        if (liveEpoch > epoch && liveEpoch > 0
+                && (bankNow < Math.min(bankStart, bankTarget) || bankNow > Math.max(bankStart, bankTarget)))
             return Result.REVIEW;
         if (current == target && liveEpoch > epoch && liveEpoch > 0 && bankNow == bankTarget)
             return Result.COMPLETE;
