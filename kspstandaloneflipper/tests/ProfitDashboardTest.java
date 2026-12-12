@@ -85,7 +85,7 @@ public final class ProfitDashboardTest {
         List<Trade> trades = List.of(later, earlier, active, review);
         ProfitDashboard.Snapshot data = new ProfitDashboard.Snapshot(trades);
         assert java.util.Arrays.equals(data.profit, new long[] {0, -100, 1100});
-        assert java.util.Arrays.equals(data.capital, new long[] {50000, 49900, 51100});
+        assert java.util.Arrays.equals(data.capital, new long[] {50000, 51200});
         assert data.estimated == 196 && data.offers == 1;
         assert new ProfitDashboard.Snapshot(List.of(earlier)).capital.length == 1;
         assert ProfitDashboard.number(12345.678, true).equals("+12,345.68");

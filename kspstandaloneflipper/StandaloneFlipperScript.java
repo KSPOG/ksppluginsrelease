@@ -374,10 +374,22 @@ public final class StandaloneFlipperScript extends Script {
         if (showing && running) {
             history.update(trades.values(), ranking, () -> running);
             history.dashboard(
-                    trades.values(), sessionStart, System.currentTimeMillis(), runtimeSeconds());
+                    trades.values(), session, lifetime, System.currentTimeMillis(), runtimeSeconds());
             nextDashboard = System.currentTimeMillis() + 30000;
             nextTable = 0;
         } else history.close();
+    }
+
+    // A sibling may have settled after the last update of the surviving offer.
+    static long sessionSeconds(Collection<Trade> trades, Trade recent, long now) {
+        long seconds = recent.elapsedSeconds;
+        for (Trade t : trades) {
+            if (t.sessionStarted == recent.sessionStarted && t.updated >= recent.updated
+                    && t.updated <= now && t.created >= t.sessionStarted && t.updated >= t.created
+                    && t.elapsedSeconds <= (t.updated - t.sessionStarted) / 1000 + 1)
+                seconds = Math.max(seconds, t.elapsedSeconds);
+        }
+        return seconds;
     }
 
     private void load(View view) throws java.io.IOException {
@@ -398,7 +410,7 @@ public final class StandaloneFlipperScript extends Script {
                         .orElse(null);
         if (recent != null) {
             sessionStart = recent.sessionStarted;
-            recoveredSeconds = recent.elapsedSeconds;
+            recoveredSeconds = sessionSeconds(trades.values(), recent, now);
         }
         if ("BANK_PENDING".equals(last.getProperty("state"))) {
             if (!book.open.isEmpty())
@@ -984,6 +996,7 @@ public final class StandaloneFlipperScript extends Script {
             refunds.observe(book, v.world, v.coins, tickTime, retryLimit());
             retryAfter.values().removeIf(deadline -> deadline <= tickTime);
             ownedSlots = book.owned(v);
+            if (showing) history.rate(session, runtimeSeconds());
             if (Microbot.pauseAllScripts.get()) {
                 refunds.clear();
                 orphan = null;
@@ -996,7 +1009,7 @@ public final class StandaloneFlipperScript extends Script {
             }
             long now = System.currentTimeMillis();
             if (showing && now >= nextDashboard) {
-                history.dashboard(trades.values(), sessionStart, now, runtimeSeconds());
+                history.dashboard(trades.values(), session, lifetime, now, runtimeSeconds());
                 nextDashboard = now + 30000;
             }
             History.ArchiveRequest request = history.takeRequest();
@@ -1008,7 +1021,7 @@ public final class StandaloneFlipperScript extends Script {
                 return;
             }
             String invalid = SessionPolicy.effectiveInvalid(config);
-            if (showing && invalid == null && now >= nextDecisions) {
+            if (showing && !history.dismissed() && invalid == null && now >= nextDecisions) {
                 AdaptivePolicy p = policy(book);
                 java.util.List<Object[]> rows = p.decisions(scan, book.reserved);
                 for (Trade t : book.open)
@@ -1051,6 +1064,7 @@ public final class StandaloneFlipperScript extends Script {
             }
             if (invalid == null
                     && showing
+                    && !history.dismissed()
                     && now >= nextTable
                     && (!book.open.isEmpty() || transfer != null || freeSlots <= 0 || v.spaces < 2))
                 choose(now);

@@ -3,7 +3,6 @@ package net.runelite.client.plugins.microbot.kspstandaloneflipper;
 import java.awt.*;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
@@ -23,7 +22,8 @@ final class ProfitDashboard {
                 t.phase == Trade.Phase.SELLING || t.phase == Trade.Phase.COLLECT_SELL
                         ? t.sold - t.soldBefore
                         : 0;
-        int unfilled = t.phase == Trade.Phase.BUYING ? t.requested - t.purchased : 0;
+        int unfilled = t.phase == Trade.Phase.BUYING && t.terminal.isEmpty()
+                ? t.requested - t.purchased : 0;
         int units = t.outstanding() + pending + unfilled;
         if (units <= 0) return null;
         return t.proceeds
@@ -38,35 +38,45 @@ final class ProfitDashboard {
         final int offers;
 
         Snapshot(Collection<Trade> trades) {
-            List<Trade> settled = new ArrayList<>(), tracked = new ArrayList<>();
-            long baseline = 0, sum = 0;
-            int count = 0;
+            this(trades, null);
+        }
+
+        // Completed records are immutable within one loaded journal. Reuse chart arrays
+        // across fills and clock refreshes until another transaction settles.
+        Snapshot(Collection<Trade> trades, Snapshot previous) {
+            int completed = 0, count = 0;
+            long sum = 0;
             for (Trade t : trades) {
                 if (t.phase == Trade.Phase.COMPLETE) {
-                    settled.add(t);
-                    // Match Ranking's first recorded opening capital in journal order.
-                    if (baseline == 0 && t.openingCapital > 0) baseline = t.openingCapital;
-                    if (baseline > 0) tracked.add(t);
-                } else {
-                    Long gp = estimate(t);
-                    if (gp != null) {
-                        sum += gp;
-                        count++;
-                    }
+                    completed++;
+                    continue;
+                }
+                Long gp = estimate(t);
+                if (gp != null) {
+                    sum += gp;
+                    count++;
                 }
             }
             estimated = sum;
             offers = count;
-            profit = series(settled, 0);
-            capital = series(tracked, baseline);
-        }
-
-        private static long[] series(List<Trade> trades, long start) {
-            trades.sort(Comparator.comparingLong(t -> t.updated));
-            long[] points = new long[trades.size() + 1];
-            points[0] = start;
-            for (int i = 0; i < trades.size(); i++) points[i + 1] = points[i] + trades.get(i).net();
-            return points;
+            if (previous != null && previous.profit.length == completed + 1) {
+                profit = previous.profit;
+                capital = previous.capital;
+                return;
+            }
+            List<Trade> settled = new ArrayList<>(completed);
+            for (Trade t : trades) if (t.phase == Trade.Phase.COMPLETE) settled.add(t);
+            settled.sort(Ranking.SETTLEMENT_ORDER);
+            Trade first = Ranking.firstFunded(settled);
+            int start = first == null ? completed : settled.indexOf(first);
+            profit = new long[completed + 1];
+            capital = new long[completed - start + 1];
+            if (first != null) capital[0] = first.openingCapital;
+            for (int i = 0; i < completed; i++) {
+                long net = settled.get(i).net();
+                profit[i + 1] = profit[i] + net;
+                if (i >= start) capital[i - start + 1] = capital[i - start] + net;
+            }
         }
     }
 
@@ -76,7 +86,7 @@ final class ProfitDashboard {
     }
 
     private static Color ink(double value, Color background, Color normal) {
-        boolean dark = background.getGreen() < 140;
+        boolean dark = background != null && background.getGreen() < 140;
         if (value > 0) return dark ? new Color(0x55D99D) : new Color(0x08754C);
         if (value < 0) return dark ? new Color(0xFF8282) : new Color(0xB22232);
         return normal;
@@ -167,7 +177,8 @@ final class ProfitDashboard {
             tile.setBorder(
                     BorderFactory.createCompoundBorder(
                             BorderFactory.createLineBorder(
-                                    UIManager.getColor("Separator.foreground")),
+                                    java.util.Objects.requireNonNullElse(
+                                            UIManager.getColor("Separator.foreground"), Color.GRAY)),
                             BorderFactory.createEmptyBorder(8, 10, 8, 10)));
             tile.add(new JLabel(labels[i]), BorderLayout.NORTH);
             JLabel value = new JLabel("—");
@@ -195,9 +206,13 @@ final class ProfitDashboard {
         label.setToolTipText(label.getText());
     }
 
+    void rate(History.Stats session, long seconds) {
+        amount(1, seconds > 0 ? session.perHour(seconds) : null, "");
+    }
+
     void render(Snapshot data, History.Stats session, long seconds) {
         amount(0, session.net, " GP");
-        amount(1, seconds > 0 ? session.perHour(seconds) : null, "");
+        rate(session, seconds);
         amount(2, data.profit[data.profit.length - 1], " GP");
         values[3].setText(
                 session.count == 0
@@ -226,10 +241,15 @@ final class ProfitDashboard {
         Chart(String title, String empty) {
             this.title = title;
             this.empty = empty;
+            // Some client themes only provide text defaults on labels.
+            JLabel defaults = new JLabel();
+            if (getFont() == null) setFont(defaults.getFont());
+            if (getForeground() == null) setForeground(defaults.getForeground());
             setPreferredSize(new Dimension(440, 230));
         }
 
         void update(long[] data) {
+            if (points == data) return;
             points = data;
             min = max = data[0];
             for (long x : data) {
