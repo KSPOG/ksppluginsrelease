@@ -935,23 +935,11 @@ public final class StandaloneFlipperScript extends Script {
                 history.dashboard(trades.values(), sessionStart, now);
                 nextDashboard = now + 30000;
             }
-            String archiveId = history.takeRequest();
-            if (archiveId != null) {
-                if (!blocked
-                        && active != null
-                        && v.bank >= 0
-                        && active.archive(
-                                archiveId,
-                                config.execute(),
-                                v.occupied.contains(active.item),
-                                v.inventory.getOrDefault(active.item, 0),
-                                v.bankItems.getOrDefault(active.item, 0L))) {
-                    persist();
-                    report("Archived without profit");
-                } else {
-                    recoveryStatus = "Archive refused - check mode, bank, stock and offers";
-                    report(recoveryStatus);
-                }
+            History.ArchiveRequest request = history.takeRequest();
+            if (request != null) {
+                recoveryStatus = handleArchive(request, v, now);
+                history.feedback(recoveryStatus);
+                report(recoveryStatus);
                 return;
             }
             String invalid = SessionPolicy.invalid(config);
@@ -1001,6 +989,7 @@ public final class StandaloneFlipperScript extends Script {
         } catch (Exception ex) {
             blocked = true;
             recoveryStatus = "Client or ledger failure";
+            if (showing) history.feedback(recoveryStatus);
             report("Trading stopped - check log");
             if (System.currentTimeMillis() >= nextErrorLog) {
                 nextErrorLog = System.currentTimeMillis() + 30000;
@@ -1112,6 +1101,68 @@ public final class StandaloneFlipperScript extends Script {
                 && StandaloneFlipperStrategy.fresh(q.highTime, now, config.maxAge());
     }
 
+    static String archiveRejection(
+            History.ArchiveRequest request, Trade t, View v, boolean execute) {
+        if (t == null || !t.id.equals(request.id) || t.phase != Trade.Phase.REVIEW)
+            return "Selected trade is no longer the active REVIEW";
+        if (OrphanRecovery.legacy(t)) {
+            if (!execute) return "Enable Execute offers before confirming the legacy refund";
+            if (request.originalGP <= 0) return "Original GP confirmation required";
+            if (request.originalGP != v.coins)
+                return "Confirmed " + request.originalGP + " GP but inventory has " + v.coins;
+            if (request.originalGP < (long) t.requested * t.buy)
+                return "Confirmed GP below buy commitment";
+            if (!v.offers.isEmpty() || !v.occupied.isEmpty())
+                return "All GE slots must be empty for legacy recovery";
+        } else {
+            if (request.originalGP != 0) return "Cannot override existing transaction evidence";
+            if (execute) return "Disable Execute offers to archive a manually settled trade";
+            if (v.bank < 0) return "Open the bank and wait for live stock before archiving";
+            if (v.occupied.contains(t.item)) return "Matching GE offer still present";
+        }
+        if (v.inventory.containsKey(t.item)) return "Inventory contains " + t.name;
+        if (v.bankItems.getOrDefault(t.item, 0L) != 0) return "Bank contains " + t.name;
+        return null;
+    }
+
+    private String handleArchive(History.ArchiveRequest request, View v, long now)
+            throws java.io.IOException {
+        if (blocked) return "Ledger blocked - inspect the log before recovery";
+        String refusal = archiveRejection(request, active, v, config.execute());
+        if (refusal != null) return refusal;
+        if (request.originalGP > 0) {
+            if (!sessionAllowed() || unsafeInterface() || !Microbot.isLoggedIn())
+                return "Wait for a safe logged-in session and retry";
+            if (Rs2Bank.isOpen()) return "Close the bank before confirming legacy recovery";
+            orphan =
+                    new OrphanRecovery(
+                            active,
+                            account,
+                            v.world,
+                            now,
+                            config.reserve(),
+                            config.budget(),
+                            request.originalGP);
+            orphanEpoch = -1;
+            return "Original GP confirmed - checking GE and bank";
+        }
+        if (!Rs2Bank.isOpen() || !Rs2Bank.verifyBankMirrorAfterOpen(true, -1))
+            return "Bank stock not verified - reopen the bank";
+        Trade resolved = Trade.read(active.snapshot());
+        boolean missing = OrphanRecovery.eligible(resolved);
+        if (!resolved.archive(
+                request.id,
+                config.execute(),
+                v.occupied.contains(active.item),
+                v.inventory.getOrDefault(active.item, 0),
+                v.bankItems.getOrDefault(active.item, 0L)))
+            return "Trade or settings changed - retry";
+        resolved.orphanRecovered = missing;
+        active = resolved;
+        persist();
+        return "Archived without profit";
+    }
+
     private OrphanRecovery orphan;
     private int orphanEpoch;
 
@@ -1139,6 +1190,11 @@ public final class StandaloneFlipperScript extends Script {
                         && v.bank >= 0
                         && Rs2Bank.verifyBankMirrorAfterOpen(orphanEpoch < 0, orphanEpoch);
         OrphanRecovery.Action action = orphan.observe(t, v, now, ge, bank, live);
+        if (showing
+                && !orphan.status.equals(recoveryStatus)
+                && !(OrphanRecovery.legacy(t) && orphan.needsConfirmation())) {
+            history.feedback(orphan.status);
+        }
         recoveryStatus = orphan.status;
         report(
                 action == OrphanRecovery.Action.MANUAL
@@ -1175,6 +1231,7 @@ public final class StandaloneFlipperScript extends Script {
                 active = resolved;
                 persist();
                 recoveryStatus = "Archived zero-fill " + t.name + " - cooldown active";
+                history.feedback(recoveryStatus);
                 sessionAction = "Resuming scan";
                 report(recoveryStatus);
                 if (sessionAllowed() && Rs2Bank.isOpen()) Rs2Bank.closeBank();

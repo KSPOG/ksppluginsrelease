@@ -38,10 +38,31 @@ final class History {
         "Avg received",
         "Gross if known"
     };
-    private final java.util.concurrent.atomic.AtomicReference<String> request =
+
+    static final class ArchiveRequest {
+        final String id;
+        final long originalGP;
+
+        ArchiveRequest(String id, long originalGP) {
+            this.id = id;
+            this.originalGP = originalGP;
+        }
+    }
+
+    private java.util.Set<String> legacyIds = java.util.Collections.emptySet();
+    private JLabel archiveStatus;
+
+    void feedback(String message) {
+        post(
+                () -> {
+                    if (archiveStatus != null) archiveStatus.setText(message);
+                });
+    }
+
+    private final java.util.concurrent.atomic.AtomicReference<ArchiveRequest> request =
             new java.util.concurrent.atomic.AtomicReference<>();
 
-    String takeRequest() {
+    ArchiveRequest takeRequest() {
         return request.getAndSet(null);
     }
 
@@ -245,12 +266,18 @@ final class History {
     void update(
             Collection<Trade> trades, Ranking ranking, java.util.function.BooleanSupplier enabled) {
         if (GraphicsEnvironment.isHeadless()) return;
+        java.util.Set<String> legacy =
+                trades.stream()
+                        .filter(OrphanRecovery::legacy)
+                        .map(t -> t.id)
+                        .collect(java.util.stream.Collectors.toSet());
         Object[][] performance = ranking.itemRows();
         Object[][] rows = trades.stream().map(History::row).toArray(Object[][]::new);
         post(
                 () -> {
                     if (!enabled.getAsBoolean()) return;
                     if (frame == null) create();
+                    legacyIds = legacy;
                     refreshRows(model, rows);
                     refreshRows(items, performance);
                 });
@@ -307,19 +334,56 @@ final class History {
                         JOptionPane.showMessageDialog(frame, "Select a REVIEW row.");
                         return;
                     }
-                    String id = model.getValueAt(table.convertRowIndexToModel(row), 18).toString();
-                    if (JOptionPane.showConfirmDialog(
+                    long ticket = generation.get();
+                    int index = table.convertRowIndexToModel(row);
+                    String id = model.getValueAt(index, 18).toString();
+                    String item = model.getValueAt(index, 2) + " x " + model.getValueAt(index, 4);
+                    long gp = 0;
+                    if (legacyIds.contains(id)) {
+                        String input =
+                                JOptionPane.showInputDialog(
+                                        frame,
+                                        item
+                                                + " — missing original GP. Enable Execute offers"
+                                                + " and close the bank.\n"
+                                                + "Confirm no fills and a full refund by entering"
+                                                + " inventory GP BEFORE the buy from your logs.\n"
+                                                + "If unknown, cancel. Fresh GE and bank checks"
+                                                + " must pass before archive.\n"
+                                                + "Trading resumes after archive. No profit will be"
+                                                + " recorded.",
+                                        "Confirm legacy recovery",
+                                        JOptionPane.WARNING_MESSAGE);
+                        if (input == null) return;
+                        try {
+                            gp = Integer.parseInt(input.trim());
+                            if (gp <= 0) throw new NumberFormatException();
+                        } catch (NumberFormatException ex) {
+                            JOptionPane.showMessageDialog(
                                     frame,
-                                    "Confirm manual settlement. Use scan mode with the bank open"
-                                            + " and no matching stock or offers. This excludes the"
-                                            + " trade from profit.",
+                                    "Enter a positive GP amount in digits without separators.");
+                            return;
+                        }
+                    } else if (JOptionPane.showConfirmDialog(
+                                    frame,
+                                    item
+                                            + " — confirm manual settlement in scan mode with the"
+                                            + " bank open.\n"
+                                            + "No matching stock or offers may remain. This"
+                                            + " excludes the trade from profit.",
                                     "Archive review",
                                     JOptionPane.YES_NO_OPTION)
-                            == JOptionPane.YES_OPTION) request.set(id);
+                            != JOptionPane.YES_OPTION) return;
+                    if (ticket == generation.get()) {
+                        archiveStatus.setText("Waiting for script verification");
+                        request.compareAndSet(null, new ArchiveRequest(id, gp));
+                    }
                 });
         bar.add(archive);
         JPanel transactions = new JPanel(new BorderLayout());
         transactions.add(bar, BorderLayout.NORTH);
+        archiveStatus = new JLabel("Select a REVIEW transaction to inspect recovery options.");
+        transactions.add(archiveStatus, BorderLayout.SOUTH);
         transactions.add(new JScrollPane(table));
         items =
                 new DefaultTableModel(

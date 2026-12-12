@@ -17,6 +17,7 @@ final class OrphanRecovery {
     private final String account;
     private final int world;
     private final long coins;
+    private final boolean confirmed;
     private final long started;
     private boolean geChecked, requestedGe, requestedBank, requestedClose;
     private long stableSince = -1, previous, bankCoins = -1;
@@ -25,15 +26,41 @@ final class OrphanRecovery {
     String status = "Checking missing offer";
 
     OrphanRecovery(Trade trade, String account, int world, long now, int reserve, int budget) {
+        this(trade, account, world, now, reserve, budget, 0);
+    }
+
+    static boolean legacy(Trade t) {
+        return eligible(t) && t.submissionCoins == 0 && t.openingCapital == 0;
+    }
+
+    OrphanRecovery(
+            Trade trade,
+            String account,
+            int world,
+            long now,
+            int reserve,
+            int budget,
+            long confirmedCoins) {
+        confirmed = confirmedCoins > 0;
+        if (confirmed && !legacy(trade))
+            throw new IllegalArgumentException("Only missing legacy balances may be confirmed");
         id = trade.id;
         this.account = account;
         this.world = world;
         started = previous = now;
         // v2.1.1 stored spendable capital only. A capped value cannot prove a balance.
         coins =
-                trade.submissionCoins > 0
-                        ? trade.submissionCoins
-                        : reserve == 0 && trade.openingCapital < budget ? trade.openingCapital : 0;
+                confirmed
+                        ? confirmedCoins
+                        : trade.submissionCoins > 0
+                                ? trade.submissionCoins
+                                : reserve == 0 && trade.openingCapital < budget
+                                        ? trade.openingCapital
+                                        : 0;
+    }
+
+    boolean needsConfirmation() {
+        return coins == 0;
     }
 
     static boolean eligible(Trade t) {
@@ -82,10 +109,22 @@ final class OrphanRecovery {
                 || world != v.world
                 || t.slot >= v.capacity)
             return result(Action.MANUAL, "Account, world or transaction changed");
-        if (coins <= 0 || coins != v.coins || coins < (long) t.requested * t.buy)
-            return result(Action.MANUAL, "Opening GP unverified - inspect trade");
-        if (!v.offers.isEmpty() || !v.occupied.isEmpty() || v.inventory.containsKey(t.item))
-            return result(Action.MANUAL, "Offer or stock present - inspect trade");
+        if (confirmed && !legacy(t)) return result(Action.MANUAL, "Legacy record changed");
+        if (coins <= 0)
+            return result(
+                    Action.MANUAL,
+                    legacy(t)
+                            ? "No GP record - confirm original GP in Transactions > Archive"
+                                  + " reviewed trade"
+                            : "Opening GP capped or reserved - check capital settings");
+        if (coins != v.coins)
+            return result(Action.MANUAL, "Expected " + coins + " GP, inventory has " + v.coins);
+        if (coins < (long) t.requested * t.buy)
+            return result(Action.MANUAL, "Original GP below buy commitment");
+        if (!v.offers.isEmpty() || !v.occupied.isEmpty())
+            return result(Action.MANUAL, "GE slots occupied - all slots must be empty");
+        if (v.inventory.containsKey(t.item))
+            return result(Action.MANUAL, "Inventory contains " + t.name);
         if (now < previous || now - started >= 60000)
             return result(Action.MANUAL, "Verification timed out - inspect trade");
         if (now - previous > 5000) {
@@ -128,8 +167,10 @@ final class OrphanRecovery {
             }
             return result(Action.WAIT, "Waiting for live bank stock");
         }
-        if (v.bankItems.getOrDefault(t.item, 0L) != 0 || (bankCoins >= 0 && bankCoins != v.bank))
-            return result(Action.MANUAL, "Bank stock or balance conflict");
+        if (v.bankItems.getOrDefault(t.item, 0L) != 0)
+            return result(Action.MANUAL, "Bank contains " + t.name);
+        if (bankCoins >= 0 && bankCoins != v.bank)
+            return result(Action.MANUAL, "Bank GP changed during verification");
         bankCoins = v.bank;
         if (!stable(now)) return result(Action.WAIT, "Confirming zero bank stock");
         return result(Action.ARCHIVE, "Verified zero-fill buy");
@@ -147,6 +188,11 @@ final class OrphanRecovery {
         last = null;
         t.phase = Trade.Phase.ARCHIVED;
         t.orphanRecovered = true;
-        t.reason = "Verified empty GE, no inventory or bank stock, unchanged GP. " + t.reason;
+        t.reason =
+                "Verified empty GE, no inventory or bank stock. "
+                        + (confirmed
+                                ? "User confirmed original GP " + coins + ", matched inventory. "
+                                : "Unchanged GP. ")
+                        + t.reason;
     }
 }
