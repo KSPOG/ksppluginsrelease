@@ -77,7 +77,7 @@ public final class FlipperScript extends Script
     private long lastGrandExchangeAttempt;
     private long lastDecisionLogAt;
     private String lastDecisionState = "";
-    private boolean geInputShortcutDispatched;
+    private GeInputPrompt lastShortcutPrompt;
     private static final long DECISION_LOG_INTERVAL_MS = 2_000L;
 
     @Inject
@@ -726,7 +726,7 @@ public final class FlipperScript extends Script
         GeInputPrompt prompt = readGeInputPrompt();
         if (prompt == null)
         {
-            geInputShortcutDispatched = false;
+            lastShortcutPrompt = null;
             return false;
         }
 
@@ -735,9 +735,9 @@ public final class FlipperScript extends Script
             return true;
         }
 
-        if (!geInputShortcutDispatched)
+        if (lastShortcutPrompt != prompt)
         {
-            geInputShortcutDispatched = true;
+            lastShortcutPrompt = prompt;
             LOG.info("GE Flipper GE input shortcut | prompt={} key=VK_E", prompt);
             Rs2Keyboard.keyPress(java.awt.event.KeyEvent.VK_E);
             scheduleNextAction();
@@ -763,8 +763,7 @@ public final class FlipperScript extends Script
     {
         return onClientThread(() ->
         {
-            if (client.getVarcIntValue(VarClientID.MESLAYERMODE) != INPUT_OPEN_MODE
-                || !Rs2GrandExchange.isOfferScreenOpen())
+            if (!Rs2GrandExchange.isOfferScreenOpen())
             {
                 return null;
             }
@@ -776,12 +775,18 @@ public final class FlipperScript extends Script
             }
             for (Widget widget : descendants(chatbox))
             {
+                if (!isVisibleWidget(widget))
+                {
+                    continue;
+                }
                 String text = normalize(widget.getText()).toLowerCase(java.util.Locale.ROOT);
-                if (text.startsWith("set a price") || text.startsWith("set a price:"))
+                if (text.startsWith("set a price")
+                    || (text.contains("press [e]") && text.contains("copilot price:")))
                 {
                     return GeInputPrompt.PRICE;
                 }
-                if (text.startsWith("how many do you wish to buy")
+                if ((text.contains("press [e]") && text.contains("copilot quantity:"))
+                    || text.startsWith("how many do you wish to buy")
                     || text.startsWith("how many do you want to buy")
                     || text.startsWith("how many do you wish to sell")
                     || text.startsWith("how many do you want to sell"))
@@ -795,9 +800,13 @@ public final class FlipperScript extends Script
 
     private CopilotPrompt readCopilotPrompt()
     {
+        if (!isChatboxInputOpen())
+        {
+            return null;
+        }
         return onClientThread(() ->
         {
-            if (client.getVarcIntValue(VarClientID.MESLAYERMODE) != INPUT_OPEN_MODE)
+            if (!Rs2GrandExchange.isOfferScreenOpen())
             {
                 return null;
             }
@@ -810,6 +819,10 @@ public final class FlipperScript extends Script
 
             for (Widget widget : descendants(chatbox))
             {
+                if (!isVisibleWidget(widget))
+                {
+                    continue;
+                }
                 Matcher matcher = COPILOT_VALUE_PATTERN.matcher(normalize(widget.getText()));
                 if (!matcher.find())
                 {
@@ -866,7 +879,7 @@ public final class FlipperScript extends Script
     {
         return onClientThread(
             () -> client.getVarcIntValue(VarClientID.MESLAYERMODE) == INPUT_OPEN_MODE,
-            false);
+            false) || readGeInputPrompt() != null;
     }
 
     private boolean isPriceWarningOpen()
@@ -968,7 +981,7 @@ public final class FlipperScript extends Script
     public void shutdown()
     {
         inventoryPrepared = false;
-        geInputShortcutDispatched = false;
+        lastShortcutPrompt = null;
         nextActionAt = 0L;
         lastGrandExchangeAttempt = 0L;
         attemptedHighlights.clear();
