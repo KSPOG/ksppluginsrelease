@@ -83,6 +83,7 @@ public final class FlipperScript extends Script
     private final FlipperWaiting waiting = new FlipperWaiting();
     private long logoutRequestedAt;
     private long lastTitleUpdate;
+    private boolean changedBankNoteMode;
 
     String getOverlayStatus() { return overlayStatus; }
     private GeInputPrompt lastShortcutPrompt;
@@ -218,6 +219,7 @@ public final class FlipperScript extends Script
             return;
         }
 
+        if (!Rs2Bank.isOpen()) changedBankNoteMode = false;
         List<ResolvedCopilotAction> actions = resolveHighlights(overlayReader.snapshot());
         if (config.smartWaiting())
         {
@@ -762,6 +764,43 @@ public final class FlipperScript extends Script
     private boolean clickWidgetOrBounds(ResolvedCopilotAction action)
     {
         Widget widget = action.getInteractiveWidget();
+        if (Rs2Bank.isOpen() && widget != null)
+        {
+            Boolean noteableBankItem = onClientThread(() ->
+            {
+                if (widget.isHidden() || widget.getItemId() <= 0) return null;
+                String[] options = widget.getActions();
+                if (options == null) return null;
+                boolean withdraw = false;
+                for (String option : options)
+                    if (option != null && normalize(option).startsWith("Withdraw-")) withdraw = true;
+                if (!withdraw) return null;
+                int itemId = widget.getItemId();
+                return itemId != ItemID.COINS && client.getItemDefinition(itemId).getLinkedNoteId() > 0;
+            }, null);
+            if (noteableBankItem != null)
+            {
+                if (noteableBankItem && !Rs2Bank.hasWithdrawAsNote())
+                {
+                    Rs2Bank.setWithdrawAsNote();
+                    changedBankNoteMode = true;
+                    LOG.info("GE Flipper selecting noted withdrawal; will resolve highlight again");
+                    return false;
+                }
+                if (!noteableBankItem && Rs2Bank.hasWithdrawAsNote())
+                {
+                    Rs2Bank.setWithdrawAsItem();
+                    changedBankNoteMode = false;
+                    return false;
+                }
+            }
+            else if (changedBankNoteMode && Rs2Bank.hasWithdrawAsNote())
+            {
+                Rs2Bank.setWithdrawAsItem();
+                changedBankNoteMode = false;
+                return false;
+            }
+        }
         if (widget != null && Rs2Widget.clickWidget(widget))
         {
             return true;
@@ -1021,6 +1060,7 @@ public final class FlipperScript extends Script
     public void shutdown()
     {
         waiting.reset();
+        changedBankNoteMode = false;
         logoutRequestedAt = 0;
         lastTitleUpdate = 0;
         inventoryPrepared = false;
