@@ -39,7 +39,35 @@ final class MarketTape {
         return RiskStore.update(dir, quotes, now, degraded);
     }
 
+    static final long MAX_ARCHIVE = 96L * 1024 * 1024;
+    volatile String resources = "Awaiting archive inventory";
     private long written = -1;
+
+    // Operate only on owned numeric hourly samples. Leave strategy, risk, account and user files alone.
+    void retain(long hour) throws IOException {
+        TreeMap<Long, Path> samples = new TreeMap<>();
+        long bytes = 0;
+        try (DirectoryStream<Path> files = Files.newDirectoryStream(dir, "*.gz")) {
+            for (Path path : files) {
+                String name = path.getFileName().toString();
+                if (!name.matches("(0|[1-9][0-9]{0,11})[.]gz")
+                        || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) continue;
+                long stamp = Long.parseLong(name.substring(0, name.length() - 3));
+                if (stamp < hour - 720) {
+                    Files.deleteIfExists(path);
+                } else if (stamp <= hour) {
+                    samples.put(stamp, path);
+                    bytes += Files.size(path);
+                }
+            }
+        }
+        while (bytes > MAX_ARCHIVE && samples.size() > 1) {
+            Path oldest = samples.pollFirstEntry().getValue();
+            bytes -= Files.size(oldest);
+            Files.deleteIfExists(oldest);
+        }
+        resources = samples.size() + " hourly files • " + ((bytes + 1023) / 1024) + " KiB / 96 MiB";
+    }
     volatile PortfolioHistory portfolio = PortfolioHistory.EMPTY;
     volatile StrategyBook strategies = StrategyBook.EMPTY;
 
@@ -81,7 +109,7 @@ final class MarketTape {
                             out.writeInt(p.high);
                             out.writeInt(p.flow);
                             out.writeInt(p.limit);
-                            count++;
+                            if (++count > 50000) throw new IOException("Hourly sample too large");
                         }
                         out.writeInt(0);
                     }
@@ -91,14 +119,7 @@ final class MarketTape {
                     Files.deleteIfExists(temp);
                 }
             }
-            try (DirectoryStream<Path> files = Files.newDirectoryStream(dir, "*.gz")) {
-                for (Path path : files) {
-                    String name = path.getFileName().toString();
-                    if (name.matches("[0-9]{1,12}\\.gz")
-                            && Long.parseLong(name.substring(0, name.length() - 3)) < hour - 720)
-                        Files.deleteIfExists(path);
-                }
-            }
+            retain(hour);
             index(quotes, now);
             written = hour;
             status = "Hourly archive current";

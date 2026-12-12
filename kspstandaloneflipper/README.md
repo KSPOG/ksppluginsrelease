@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 4.4.0
+# KSP Standalone GE Flipper 4.5.0
 
 [Illustrated user guide](docs/KSP_Standalone_GE_Flipper_Guide.md) · Setup, settings, overlay and dashboard screenshots
 
@@ -507,6 +507,36 @@ Invalid active capital, quantity, pricing, loss and exclusion settings pause new
 funding. Correct the setting shown in the status. Pending transfers and owned offers
 continue to reconcile. The scanner rechecks eligibility after saving an intent.
 
+## Long-running reliability in 4.5.0
+
+- The market scheduler checks a monotonic deadline every five seconds. Successful
+  cycles wait 60 seconds. Consecutive failed cycles wait 60, 120, 240, 480 and
+  then 900 seconds. A successful refresh resets the delay. Existing freshness
+  and volume deadlines still apply to retained data.
+- A separate watchdog checks every ten seconds. It interrupts an overdue download
+  after 90 seconds and restarts a terminated polling schedule. It reports slow
+  processing and long script ticks without launching concurrent GE actions or
+  interrupting journal writes. A non-interruptible operation can still require
+  a client restart. Closing the plugin stops both scheduled tasks.
+- Each HTTP body is limited to 8 MiB. Mapping and latest prices are limited to
+  50,000 rows each. Automatic discovery ranks its top 64 with a bounded queue
+  and keeps the existing rotation. Expired four-hour fills are swept even for
+  items no longer scanned. Unchanged profile and risk snapshots can skip writes.
+- The hourly public archive keeps the current hour and up to 720 prior buckets,
+  removing the oldest first above 96 MiB. The budget applies only to numeric
+  hourly files. Account history is separate. Duplicate journal fields and
+  decreasing cumulative fills, cost or proceeds are rejected. The journal
+  limits individual files to 64 MiB and retains one rolling damaged copy for
+  new repairs. It never evicts completed trades to make room. Capacity or
+  unverifiable state can pause trading and requires operator attention.
+- A collection in progress during restart, logout, pause or missing client data
+  must pass delayed receipt checks even within the usual ten-second window.
+  No offer is resubmitted based on a missing slot. Research remains independent.
+- **Research → Refresh report** includes retry timing, watchdog counts, hourly
+  storage, script CPU, tick duration, JVM heap and tracked limits. LongSessionTest
+  and MonthSessionTest advance a synthetic minute clock through seven and thirty
+  days of repeated outages, risk shocks and research activity.
+
 ## Adaptive risk and capital protection in 4.4.0
 
 **Research → Risk** reports market breadth, current restrictions and hypothetical
@@ -681,7 +711,7 @@ Members-first sorting and F2P fallback stay in effect.
 ## Automatic public research
 
 Start the plugin and open **Research → Automatic research** to see progress.
-[Read the illustrated walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-440).
+[Read the illustrated walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-450).
 
 - **Discovery** runs on the existing public market worker in scan and execution modes,
   even with the dashboard closed. A successful hourly-backed feed refresh supplies up
@@ -749,9 +779,9 @@ Closed history remains available for reporting and export.
 - The report worker caches chart ranges and up to 1,538 extrema-preserving indices per
   line. Tab repaints reuse those indices. Settlement totals retain full precision.
 
-## Research and portfolio controls (M6–M10, v4.4.0)
+## Research and portfolio controls (M6–M10, v4.5.0)
 
-See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-440).
+See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-450).
 The 32 existing config keys are unchanged. The optional profile field in a trade is absent
 in older journals. Analysis runs on demand outside the game thread.
 
@@ -821,9 +851,9 @@ to build on relevant pushes to dev. Manual dispatch also requires the dev ref.
 Pull requests never receive dependency URLs through this workflow.
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 80 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 86 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 4.4.0 is a development build
+profile return and hot unload require in-client validation. Version 4.5.0 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -831,7 +861,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 4.4.0 |
+| Area | Existing flipper | Standalone 4.5.0 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 32 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |

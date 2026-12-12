@@ -96,10 +96,18 @@ final class AutoResearch {
             // Half the budget follows liquid positive spreads. Rotate the remainder by ID
             // independently of map order, including negative spreads to avoid selection bias.
             Set<Integer> selected = new LinkedHashSet<>();
-            candidates.values().stream().filter(q -> margin(q.low, q.high) > 0)
-                    .sorted(Comparator.comparingDouble(AutoResearch::score).reversed()
-                            .thenComparingInt(q -> q.id))
-                    .limit(BATCH / 2).forEach(q -> selected.add(q.id));
+            Comparator<Quote> best = Comparator.comparingDouble(AutoResearch::score).reversed()
+                    .thenComparingInt(q -> q.id);
+            PriorityQueue<Quote> top = new PriorityQueue<>(BATCH / 2, best.reversed());
+            for (Quote q : candidates.values()) {
+                if (margin(q.low, q.high) <= 0) continue;
+                if (top.size() == BATCH / 2) {
+                    if (best.compare(q, top.peek()) >= 0) continue;
+                    top.remove();
+                }
+                top.add(q);
+            }
+            top.stream().sorted(best).forEach(q -> selected.add(q.id));
             int start = cursor;
             for (var ids : List.of(candidates.tailMap(start, false).keySet(),
                     candidates.headMap(start, true).keySet())) {

@@ -14,13 +14,16 @@ import java.util.concurrent.*;
 final class StandaloneFlipperMarket implements AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger(StandaloneFlipperMarket.class);
     private static final String BASE = "https://prices.runescape.wiki/api/v1/osrs/";
-    private final HttpClient http =
-            HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+    private HttpClient http;
+    final FeedHealth health = new FeedHealth();
+    private ScheduledFuture<?> polling;
+    private boolean tickWarning;
     private final ScheduledExecutorService executor =
-            Executors.newSingleThreadScheduledExecutor(
+            Executors.newScheduledThreadPool(2,
                     r -> {
                         Thread t = new Thread(r, "ksp-standalone-market");
                         t.setDaemon(true);
+                        t.setContextClassLoader(ClassLoader.getSystemClassLoader());
                         return t;
                     });
     private volatile Map<Integer, Quote> quotes = Collections.emptyMap();
@@ -61,7 +64,8 @@ final class StandaloneFlipperMarket implements AutoCloseable {
     String metrics() {
         return "Market " + status() + "   age " + ageSeconds() + " s   HTTP requests " + requests
                 + "   HTTP errors " + requestFailures + "   refreshes " + attempts
-                + "   failed " + failures + "   last refresh " + lastMillis + " ms   " + tape.status;
+                + "   failed " + failures + "   last refresh " + lastMillis + " ms   " + tape.status
+                + "\n" + health.describe(System.nanoTime()) + " • " + tape.resources;
     }
 
     private volatile long updated;
@@ -174,9 +178,40 @@ final class StandaloneFlipperMarket implements AutoCloseable {
         }
     }
 
-    void start() {
+    synchronized void start() {
+        if (polling != null || executor.isShutdown()) return;
         LOG.info("Standalone Flipper | market worker started, refresh=60s");
-        executor.scheduleWithFixedDelay(this::refresh, 0, 60, TimeUnit.SECONDS);
+        schedulePoll();
+        executor.scheduleWithFixedDelay(this::watch, 10, 10, TimeUnit.SECONDS);
+    }
+
+    private void schedulePoll() {
+        polling = executor.scheduleWithFixedDelay(this::poll, 0, 5, TimeUnit.SECONDS);
+    }
+
+    private synchronized void watch() {
+        if (executor.isShutdown()) return;
+        long now = System.nanoTime();
+        if (health.check(now)) LOG.warn("Standalone Flipper | market worker overdue");
+        boolean stuck = health.stalledTick(now);
+        if (stuck && !tickWarning) LOG.warn("Standalone Flipper | script tick overdue, no duplicate dispatch");
+        tickWarning = stuck;
+        if (polling.isDone()) {
+            LOG.warn("Standalone Flipper | restarting stopped feed schedule");
+            schedulePoll();
+        }
+    }
+
+    private void poll() {
+        if (!health.begin(System.nanoTime())) return;
+        long before = failures;
+        boolean completed = false;
+        try {
+            refresh();
+            completed = failures == before;
+        } finally {
+            health.finish(System.nanoTime(), completed);
+        }
     }
 
     synchronized Collection<Quote> quotes() {
@@ -234,8 +269,11 @@ final class StandaloneFlipperMarket implements AutoCloseable {
     }
 
     private JsonElement fetch(String path) throws Exception {
+        HttpClient client;
         synchronized (this) {
             if (executor.isShutdown()) throw new InterruptedException("Market closed");
+            if (http == null) http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+            client = http;
             marketStatus = "Downloading " + path;
         }
         long started = System.nanoTime();
@@ -249,16 +287,19 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                         .timeout(Duration.ofSeconds(12))
                         .GET()
                         .build();
-        HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
+        HttpResponse<byte[]> res = client.send(req, ignored -> new BoundedBody());
         LOG.info(
-                "Standalone Flipper | market endpoint={} HTTP={} elapsedMs={} responseChars={}",
+                "Standalone Flipper | market endpoint={} HTTP={} elapsedMs={} responseBytes={}",
                 path,
                 res.statusCode(),
                 TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started),
-                res.body().length());
+                res.body().length);
         if (res.statusCode() != 200)
             throw new IllegalStateException(path + " HTTP " + res.statusCode());
-        return new JsonParser().parse(res.body());
+        try (var reader = new java.io.InputStreamReader(new java.io.ByteArrayInputStream(res.body()),
+                java.nio.charset.StandardCharsets.UTF_8)) {
+            return new JsonParser().parse(reader);
+        }
     }
 
     private static int num(JsonObject o, String key) {
@@ -446,6 +487,10 @@ final class StandaloneFlipperMarket implements AutoCloseable {
             long fiveStart = completedStart(clock.getAsLong() / 1000, FIVE_MINUTES);
             JsonObject recent = recent(degraded ? fiveStart : 0);
 
+            if (!health.finishDownload() || Thread.currentThread().isInterrupted())
+                throw new InterruptedException("Download interrupted");
+            if (candidates.size() > 50000 || latest.size() > 50000)
+                throw new IllegalStateException("Market row limit exceeded");
             Map<Integer, Quote> next = new HashMap<>();
             for (JsonElement e : candidates) {
                 if (!e.isJsonObject()) continue;
@@ -578,6 +623,8 @@ final class StandaloneFlipperMarket implements AutoCloseable {
             // Never pin an unusable bucket for the rest of the hour.
             cachedHour = previousHour;
             cachedStamp = previousStamp;
+            if (ex instanceof InterruptedException && !executor.isShutdown())
+                marketStatus = "Interrupted - retry scheduled";
             if (ex instanceof InterruptedException) Thread.currentThread().interrupt();
             else {
                 synchronized (this) {
@@ -599,6 +646,8 @@ final class StandaloneFlipperMarket implements AutoCloseable {
         executor.shutdownNow();
         bindPaper(null, false);
         quotes = Collections.emptyMap();
+        risk = RiskModel.EMPTY;
+        http = null;
         updated = 0;
         marketStatus = "Stopped";
     }
