@@ -77,6 +77,9 @@ public final class FlipperScript extends Script
     private long lastGrandExchangeAttempt;
     private long lastDecisionLogAt;
     private String lastDecisionState = "";
+    private volatile String overlayStatus = "Starting";
+
+    String getOverlayStatus() { return overlayStatus; }
     private GeInputPrompt lastShortcutPrompt;
     private static final long DECISION_LOG_INTERVAL_MS = 2_000L;
 
@@ -172,6 +175,7 @@ public final class FlipperScript extends Script
         }
 
         Microbot.status = "Following Copilot: " + action.getRole();
+        overlayStatus = Microbot.status;
         LOG.info("GE Flipper action | role={} signature={}", action.getRole(), action.getSignature());
         boolean started = execute(action);
         LOG.info("GE Flipper action result | role={} dispatched={}", action.getRole(), started);
@@ -186,6 +190,7 @@ public final class FlipperScript extends Script
 
     private void traceDecision(String state)
     {
+        overlayStatus = Microbot.status;
         long now = System.currentTimeMillis();
         if (!state.equals(lastDecisionState) || now - lastDecisionLogAt >= DECISION_LOG_INTERVAL_MS)
         {
