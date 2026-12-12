@@ -126,7 +126,7 @@ public final class FlipperScript extends Script
             {
                 if (!Microbot.isLoggedIn())
                 {
-                    waiting.begin(now, config.waitMinMinutes(), config.waitMaxMinutes());
+                    waiting.begin(now);
                     logoutRequestedAt = 0;
                     LOG.info("GE Flipper waiting period started after logout");
                 }
