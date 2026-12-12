@@ -22,10 +22,13 @@ public final class CostBasisTest
             journal.append(UUID.randomUUID(), 1, BUY, 440, 4, 0, 401, 0, 401);
             journal.append(UUID.randomUUID(), 2, BUY, 453, 8, 0, 800, 0, 800);
             check(journal.basis.inventoryCost() == 1201 && journal.basis.matched() == 0);
+            check(journal.basis.allocation().produced == 0);
             UUID batch = UUID.randomUUID();
             journal.batch(batch, 3, STEEL_BAR, 4, 4, 0, 4, 8, 0, 0);
             journal.append(UUID.randomUUID(), 4, SALE_RECEIPT, 2353, 2, 2, 980, 4, 1000);
             check(journal.basis.inventoryCost() == 601 && journal.sessionMargin() == 380);
+            check(journal.basis.allocation().produced == 601);
+            check(journal.basis.allocation() == journal.basis.allocation());
             journal = new GeCollectionJournal(root, 9);
             journal.batch(batch, 3, STEEL_BAR, 4, 4, 0, 4, 8, 0, 0);
             check(journal.sessionMargin() == 0 && journal.basis.matched() == 380);

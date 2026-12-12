@@ -211,7 +211,13 @@ public class KspF2pGatheringProfitOverlay extends OverlayPanel
                 if (config.showBasis())
                 {
                     CostBasis costs = journal.basis;
-                    line("Tracked stock cost", gp(costs.inventoryCost()));
+                    CostBasis.Allocation allocation = costs.allocation();
+                    line("Tracked stock cost", gp(allocation.total));
+                    if (config.showDetails())
+                    {
+                        line("Produced stock", gp(allocation.produced));
+                        line("Purchased or mixed", gp(allocation.total - allocation.produced));
+                    }
                     var unrealized = journal.unrealized();
                     line("Est. unrealized", unrealized.isPresent() ? gp(unrealized.getAsLong()) : "Missing quote");
                     if (costs.writeOffs() > 0) line("Failed batch costs", gp(costs.writeOffs()));
@@ -283,8 +289,22 @@ public class KspF2pGatheringProfitOverlay extends OverlayPanel
                         line("Recipe matched", gp(journal.basis.recipe(recipe)));
                 }
             }
-            if (script.observedRate() > 0)
-                line("Observed attempts/h", String.format("%,d", script.observedRate()));
+            if (recipe != null)
+            {
+                ProductionPace.Summary pace = script.history().performance().summary(recipe.name(), System.currentTimeMillis());
+                if (pace != null)
+                {
+                    line("Recent attempts/h", Integer.toString(pace.recent));
+                    if (config.showDetails())
+                    {
+                        line("Baseline attempts/h", Integer.toString(recipe.unitsHour));
+                        line("Historical attempts/h", Integer.toString(pace.historical));
+                        line("Recent cycles", Integer.toString(pace.samples));
+                        line("Pace weight", config.adaptivePace() ? pace.weight + "%" : "Off");
+                        line("Last cycle", pace.age < 0 ? "Clock changed" : elapsed(pace.age) + " ago");
+                    }
+                }
+            }
             if (script.plannedBatch() > 0)
                 line("Batch attempts", script.batchAttempts() + " / " + script.plannedBatch());
         }

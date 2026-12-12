@@ -44,11 +44,35 @@ final class CostBasis
         return java.util.OptionalLong.of(margin);
     }
 
+    static final class Allocation
+    {
+        final long total, produced;
+
+        Allocation(long total, long produced)
+        {
+            this.total = total;
+            this.produced = produced;
+        }
+    }
+
+    private Allocation cached;
+
+    synchronized Allocation allocation()
+    {
+        if (cached != null) return cached;
+        long total = 0, produced = 0;
+        for (Stock entry : stock.values())
+        {
+            total = Math.addExact(total, entry.cost);
+            if (entry.source != null) produced = Math.addExact(produced, entry.cost);
+        }
+        cached = new Allocation(total, produced);
+        return cached;
+    }
+
     synchronized long inventoryCost()
     {
-        long total = 0;
-        for (Stock entry : stock.values()) total = Math.addExact(total, entry.cost);
-        return total;
+        return allocation().total;
     }
 
     synchronized long matched() { return matched; }
@@ -64,6 +88,7 @@ final class CostBasis
 
     private void add(int item, int quantity, long amount, int before, ProcessingProfitMethod source)
     {
+        cached = null;
         Stock current = stock.get(item);
         if (before == 0) current = null;
         if (amount < 0 || before < 0 || (before > 0 && (current == null || current.units != before)))
@@ -83,6 +108,7 @@ final class CostBasis
     private long remove(int item, int quantity, int before)
     {
         if (quantity == 0) return 0;
+        cached = null;
         Stock current = stock.get(item);
         if (current == null || current.units != before || quantity > before)
         {

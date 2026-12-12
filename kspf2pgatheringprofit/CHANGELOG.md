@@ -17,3 +17,7 @@ Added fill validation and consistent receipt checks across live accounting and j
 ## 0.0.39 • Adaptive pace history
 
 Production and site histories now distinguish recent speed from total units divided by total sampled time. Scoring uses a shared confidence calculation with a minimum of three samples and one-hour expiry.
+
+## 0.0.40 • Production and finance dashboards
+
+Show details compares baseline, recent and historical rates with sample counts and scoring weight. Tracked costs distinguish produced from purchased or mixed holdings. Allocation totals are cached until stock changes.
