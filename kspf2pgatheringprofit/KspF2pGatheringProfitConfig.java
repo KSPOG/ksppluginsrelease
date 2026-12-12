@@ -349,4 +349,9 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
             description = "Reduce projections after three measured bank cycles. Never raises baseline rates.",
             section = processingSection, position = 16)
     default boolean adaptivePace() { return false; }
+
+    @ConfigItem(keyName = "marketScreen", name = "Require market history",
+            description = "Require recent hourly output prices and volume. May delay selection until history loads.",
+            section = processingSection, position = 17)
+    default boolean marketScreen() { return false; }
 }
