@@ -42,7 +42,7 @@ public final class StandaloneFlipperScript extends Script {
     private final Client client;
     private final StandaloneFlipperConfig config;
     private volatile StandaloneFlipperMarket market;
-    private final ReceiptRecovery lateReceipt = new ReceiptRecovery();
+    private ReceiptRecovery lateReceipt = new ReceiptRecovery();
     private RebidLedger refunds = new RebidLedger();
     private final Map<String, Long> retryAfter = new HashMap<>();
     private int cursor;
@@ -175,7 +175,7 @@ public final class StandaloneFlipperScript extends Script {
         refunds.clear();
         cursor = 0;
         retryAfter.clear();
-        lateReceipt.clear();
+        lateReceipt = new ReceiptRecovery();
         trades = new LinkedHashMap<>();
         cooldown.clear();
         limits = new BuyLimits();
@@ -407,6 +407,7 @@ public final class StandaloneFlipperScript extends Script {
                 journal.restore(limits, System.currentTimeMillis());
         last = restored.last;
         trades = restored.trades;
+        lateReceipt = restored.receipts;
         book = new SlotBook(trades.values());
         boolean restoredGP = refunds.restore(last, book, view.world, view.coins);
         long now = System.currentTimeMillis();
@@ -469,7 +470,9 @@ public final class StandaloneFlipperScript extends Script {
         active.elapsedSeconds = runtimeSeconds();
         Properties next = active.snapshot();
         staged.checkpoint(next);
+        ReceiptRecovery receipts = lateReceipt.stage(previous, active, next);
         journal.save(next, last);
+        lateReceipt = receipts;
         refunds = staged;
         last = next;
         Trade committed = Trade.read(next);
@@ -986,6 +989,7 @@ public final class StandaloneFlipperScript extends Script {
         try {
             marketState = market.status();
             if (!Microbot.isLoggedIn()) {
+                lateReceipt.clear();
                 refunds.clear();
                 orphan = null;
                 scan = MarketScan.EMPTY;
@@ -1030,6 +1034,7 @@ public final class StandaloneFlipperScript extends Script {
             View v = snapshot();
             if (!running) return;
             if (v == null) {
+                lateReceipt.clear();
                 refunds.clear();
                 orphan = null;
                 report("Waiting for client data");
@@ -1071,6 +1076,7 @@ public final class StandaloneFlipperScript extends Script {
             ownedSlots = book.owned(v);
             if (showing) history.rate(session, runtimeSeconds());
             if (Microbot.pauseAllScripts.get()) {
+                lateReceipt.clear();
                 refunds.clear();
                 orphan = null;
                 if (showing && scan.time != 0) history.clearOpportunities("Paused");
@@ -1123,6 +1129,7 @@ public final class StandaloneFlipperScript extends Script {
                 }
             }
             if (!config.execute()) {
+                lateReceipt.clear();
                 refunds.clear();
                 orphan = null;
                 sessionAction = "Scan only";
@@ -1159,19 +1166,14 @@ public final class StandaloneFlipperScript extends Script {
 
     private void drive(View v, long now, boolean valid) throws java.io.IOException {
         SlotBook positions = book;
-        if (!positions.open.isEmpty() && "REVIEW".equals(last.getProperty("state"))) {
-            Trade pending = trades.get(last.getProperty("transactionId"));
-            if (pending != null && pending.awaitingReceipt()) {
-                Trade recovered = lateReceipt.observe(pending, last, v, now, retryLimit());
-                if (recovered != null) {
-                    commitReceipt(recovered, v.coins);
-                    return;
-                }
-                if (lateReceipt.sampling()) {
-                    report("Confirming delayed receipt - " + pending.name);
-                    return;
-                }
-            }
+        Trade recovered = lateReceipt.observe(positions, v, now, retryLimit());
+        if (recovered != null) {
+            commitReceipt(recovered, v.coins);
+            return;
+        }
+        if (lateReceipt.sampling()) {
+            report("Confirming delayed collection evidence");
+            return;
         }
         Trade next =
                 positions.next(v, now, this::staleMinutes, config.abortStale(), cursor, retryAfter);
@@ -1506,7 +1508,10 @@ public final class StandaloneFlipperScript extends Script {
     private void commitReceipt(Trade candidate, long gp) throws java.io.IOException {
         active = candidate;
         RebidLedger staged = refunds.copy();
-        boolean rebid = staged.settled(candidate, gp, retryLimit());
+        // Delayed evidence settles accounting only. Never renew a stale rebid permission.
+        Trade previous = trades.get(candidate.id);
+        int limit = previous != null && previous.awaitingReceipt() ? 0 : retryLimit();
+        boolean rebid = staged.settled(candidate, gp, limit);
         persist(staged);
         if (rebid) recoveryStatus = "Full refund verified - comparing new bids";
         report(recoveryStatus);
@@ -1535,6 +1540,15 @@ public final class StandaloneFlipperScript extends Script {
                 if (!t.sameCollection(offer)) review("Slot changed during collection");
                 else if (now - t.updated > 15000) review("Collection unconfirmed");
                 else report("Waiting for collection");
+                return;
+            }
+            // A restored collection can bypass REVIEW if the slot cleared while offline.
+            // Send it through fresh, repeated observations before accepting the receipt.
+            if (book.ambiguousCredit(t, v)
+                    || (t.receiptStarted > 0 && t.receiptWorld > 0
+                            && (v.world != t.receiptWorld || now < t.receiptStarted
+                                    || now - t.receiptStarted > 10000))) {
+                review("Collection unconfirmed");
                 return;
             }
             Trade candidate = Trade.read(t.snapshot());

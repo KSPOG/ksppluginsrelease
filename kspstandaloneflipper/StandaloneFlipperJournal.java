@@ -81,7 +81,10 @@ final class StandaloneFlipperJournal {
         final Properties last;
         final Map<String, Trade> trades;
 
-        Snapshot(Properties last, Map<String, Trade> trades) {
+        final ReceiptRecovery receipts;
+
+        Snapshot(Properties last, Map<String, Trade> trades, ReceiptRecovery receipts) {
+            this.receipts = receipts;
             this.last = last;
             this.trades = trades;
         }
@@ -90,12 +93,15 @@ final class StandaloneFlipperJournal {
     synchronized Snapshot restore(BuyLimits limits, long now) throws IOException {
         Properties data = ledger();
         Map<String, Trade> trades = new LinkedHashMap<>();
+        ReceiptRecovery receipts = new ReceiptRecovery();
         for (Properties row : rows(data)) {
             if (!row.containsKey("trade")) continue;
             Trade t = Trade.read(row);
-            limits.record(trades.put(t.id, t), t, now);
+            Trade previous = trades.put(t.id, t);
+            receipts.replay(previous, t, row);
+            limits.record(previous, t, now);
         }
-        return new Snapshot(latest(data), trades);
+        return new Snapshot(latest(data), trades, receipts);
     }
 
     private static Properties[] rows(Properties p) throws IOException {

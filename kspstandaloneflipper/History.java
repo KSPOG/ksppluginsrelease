@@ -352,7 +352,9 @@ final class History {
                                             .filter(t -> t.phase == Trade.Phase.REVIEW)
                                             .count()
                                     + "     Pending collections "
-                                    + book.open.stream().filter(Trade::collecting).count());
+                                    + book.open.stream()
+                                            .filter(t -> t.collecting() || t.awaitingReceipt())
+                                            .count());
                 });
     }
 
