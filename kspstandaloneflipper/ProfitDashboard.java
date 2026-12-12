@@ -169,7 +169,7 @@ final class ProfitDashboard {
     private final JLabel inventory = balance("Inventory GP", "Coins in inventory at the latest refresh");
     private final JLabel committed = balance("Committed GP", "All open reservations, including reviews");
     private final JLabel available = balance("Available trading GP", "Remaining budget limited by inventory after reserve");
-    private final JLabel managed = balance("Total managed GP", "Inventory plus exposure excluding pending bids and isolated reviews");
+    private final JLabel managed = balance("Total managed GP", "Inventory plus exposure excluding pending bids, zero-fill reviews and isolated reviews");
     private final JLabel unresolved = balance("Unresolved GP", "Review exposure already included in committed GP");
     private final JLabel archived = balance("Archived spend GP", "Lifetime archived purchases, excluded from commitments and realized profit");
 

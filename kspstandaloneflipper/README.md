@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 2.4.1
+# KSP Standalone GE Flipper 2.4.3
 
 [Illustrated user guide](docs/KSP_Standalone_GE_Flipper_Guide.md) · Setup, settings, overlay and dashboard screenshots
 
@@ -46,7 +46,7 @@ Automatic configuration starts on Balanced, including after an upgrade. **Enable
 | Balanced | 10% | 40% | 1% | 500 | 300 s | 15 min |
 | Aggressive | 5% | 50% | 0.5% | 250 | 450 s | 10 min |
 
-Capital includes inventory GP plus managed exposure, excluding pending buy intents and isolated reviews from the sum. The budget equals capital less the rounded-up reserve. The latest realized loss adds five percentage points to the reserve and removes five from the item cap until a newer win. Item performance and available cash further limit allocation. Quantities use at most one unit or 1/100, 1/80 or 1/60 of slower-side hourly flow, whichever is larger, subject to affordability and buy limits.
+Capital includes inventory GP plus managed exposure, excluding pending buy intents, zero-fill reviews and isolated reviews from the sum. The budget equals capital less the rounded-up reserve. The latest realized loss adds five percentage points to the reserve and removes five from the item cap until a newer win. Item performance and available cash further limit allocation. Quantities use at most one unit or 1/100, 1/80 or 1/60 of slower-side hourly flow, whichever is larger, subject to affordability and buy limits.
 
 Minimum batch net is the budget divided by 400, 800 or 1,600 respectively, rounded down and bounded to 1–5,000 GP. High turnover shortens quote lifetime. Thin markets and weak performance favor cautious prices. Missing five-minute comparisons require valid hourly deviation and tighten filters. These heuristics do not guarantee fills or profits.
 
@@ -87,7 +87,11 @@ the full bid until collection. Held and selling positions reserve cost less coll
 proceeds, floored at zero. Spendable GP is the smaller of inventory after reserve and
 remaining budget. The item cap still applies independently. The planner funds minimum
 viable quantities for as many eligible slots as the ranked shortlist can afford, weights extra GP by estimated hourly profit, ROI and liquidity,
-redistributes unused shares from capped items, then rescans after each submission. Slots can remain free when eligible items or GP run out.
+redistributes unused shares from capped items, then rescans after each submission.
+When planning four or more orders, the strongest allocation weight is limited to twice
+the average of its peers. Minimum order sizes, eligibility and members priority still apply.
+A missing partially filled bid reserves the full order while its managed value includes
+at most verified purchase cost. Unconfirmed refunds never increase spendable GP. Slots can remain free when eligible items or GP run out.
 It allocates 75% for new or mixed results, 50% after a loss or while cumulative net is
 negative, and 100% after at least three completed trades with positive net and a majority
 of wins, provided the last trade was not a loss. Two consecutive losses exclude that
@@ -135,7 +139,12 @@ ranking heuristic. Only confirmed settlements enter realized GP/hour.
 All automatic actions are off by default. They also require Execute offers.
 Use a single account and start close to a banker and GE clerk. Timing settings are clamped to 1–1,440 minutes.
 
-* **Fund from bank** checks the balance once per start when no order needs recovery.
+* **Fund from bank** checks the balance between positions. A shortfall of at least 20%
+  of the capped trading budget, or inventory at or below reserve, permits another check.
+  After a bank attempt the worker waits five minutes before a routine recheck. It limits
+  opening requests to three with increasing delays. Pending withdrawals always reconcile
+  before any further withdrawal. **Decisions** shows cumulative confirmed bank funding
+  separately from trading profit and shows reserved GP excluded from managed capital.
   Even in automatic mode, the funding target uses the saved manual budget plus reserve, limited by the per-item cap times free slots plus reserve when set. The plugin withdraws
   the shortfall up to the available bank GP. It never deposits your inventory or sells bank stock.
   Before withdrawal the journal stores both balances and the amount. On restart a pending
@@ -143,7 +152,7 @@ Use a single account and start close to a banker and GE clerk. Timing settings a
   the bank manually. A restored request allows three seconds for balances to synchronize before
   treating mismatched readings as final. If funding is disabled, open the bank manually.
   Matching deltas confirm receipt even after restart. Unchanged balances after 12 seconds
-  skip funding for this session. Conflicting balances block execution for review.
+  defer another funding check for five minutes. Conflicting balances block execution for review.
 * **Cancel stale offers** requests one abort after the effective stale interval without progress.
   The plugin checks slot, item, side, quantity, price, fill, value and available widget action.
   A missing action leaves the order untouched. An unconfirmed abort moves to review after 15 seconds.
@@ -272,6 +281,28 @@ can settle after restart if the slot cleared and inventory agrees. Partial buy c
 only the confirmed stock. A replacement starts with zero fills and only the remaining stock. The
 journal carries prior sale totals forward. Manual cancellations with returned stock require review.
 
+### Returning offers and bank receipts
+
+A missing managed offer can resume when two matching client readings at least 750 ms
+apart agree on the original world, side, slot, item, limit, quantity and cumulative fills.
+The journal must show an observed, dispatched order. Legacy rows require an identical
+prior order and recorded world. A pending abort, duplicate offer, conflicting stock,
+unconfirmed submission or ambiguous GE history cannot authorize restoration. A restored
+terminal offer goes through normal collection checks. A partial buy or sale retains
+its original transaction ID and prior totals.
+
+Bank receipt verification requires a recent live bank baseline captured before collection
+(within two minutes, same account, world and bank epoch), a cleared slot, no matching
+offer, and two consistent fresh bank readings. Stock must increase by exactly the outstanding
+quantity. A bank GP credit additionally requires the exact terminal offer at the baseline,
+unchanged inventory GP and a valid refund or sale amount. A bank credit does not advance
+inventory GP baselines. Without this evidence the transaction remains unresolved.
+
+Verified bank stock reserves its cost while other items can trade. Withdraw exactly
+the indicated amount and reopen the bank for verification. The live inventory quantity
+and restored bank baseline must both match. Close a manually opened bank afterward.
+The plugin does not automatically withdraw items or bypass sale loss and retry limits.
+
 ### Missing zero-fill buys
 
 With **Execute offers** enabled, a REVIEW with reason “Missing offer or unexpected stock”
@@ -351,7 +382,7 @@ Preserve the journal and its backup.
 
 Use the **Transactions** tab for sortable history. Type a filter and press Enter.
 Export writes visible rows to a new file. Time windows are rolling 24 hours and 7 days.
-The sale field is the API value. Received GP is the inventory increase during collection.
+The sale field is the API value. Received GP is the verified inventory or bank receipt during collection.
 Tax is blank if the field and received amount coincide. No second estimated fee is deducted.
 Net and ROI use verified purchases and sales. If a cancelled buy fills four of ten units,
 the trade can complete once all four units sell and both the refund and sale receipts match.
@@ -382,9 +413,9 @@ done
 ```
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 31 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 33 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 2.4.1 is a development build
+profile return and hot unload require in-client validation. Version 2.4.3 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -392,7 +423,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 2.4.1 |
+| Area | Existing flipper | Standalone 2.4.3 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 32 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |
@@ -415,6 +446,13 @@ java -ea -cp "$out:$cp" net.runelite.client.plugins.microbot.kspstandaloneflippe
 ```
 
 ## Changelog and Discord release notes
+
+**KSP Standalone GE Flipper 2.4.3 • dev (includes 2.4.2)**
+
+- Restore matching managed offers, including partial fills, from repeated verified readings.
+- Reconcile verified bank receipts, reserve banked stock and check returned inventory.
+- Recheck opt-in funding with bounded retries and separate confirmed transfers from profits.
+- Limit concentration in multi-slot allocations and keep unresolved bids reserved.
 
 **KSP Standalone GE Flipper 2.4.1 • dev**
 

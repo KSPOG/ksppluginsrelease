@@ -38,6 +38,7 @@ public final class CompatibilityTest {
                     MarketAnalysis.class,
                     MarketScan.class,
                     OrphanRecovery.class,
+                    OfferRecovery.class, BankReceipts.class, FundingWindow.class,
                     RefundGroup.class,
                     SessionPolicy.class
                 }) {
