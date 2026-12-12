@@ -78,6 +78,7 @@ public final class FlipperScript extends Script
     private long lastDecisionLogAt;
     private String lastDecisionState = "";
     private volatile String overlayStatus = "Starting";
+    private final FlipperWaiting waiting = new FlipperWaiting();
 
     String getOverlayStatus() { return overlayStatus; }
     private GeInputPrompt lastShortcutPrompt;
@@ -110,6 +111,28 @@ public final class FlipperScript extends Script
     {
         try
         {
+            if (waiting.isWaiting())
+            {
+                if (!config.smartWaiting() || Microbot.isLoggedIn())
+                {
+                    waiting.reset();
+                }
+                else
+                {
+                    overlayStatus = waiting.status();
+                    waiting.updateTitle();
+                    return;
+                }
+            }
+            if (config.smartWaiting() && !Microbot.isLoggedIn()
+                    && waiting.ready(System.currentTimeMillis(), config.waitOfferAgeMinutes())
+                    && "Offers pending - log out to wait".equals(overlayStatus))
+            {
+                waiting.begin(System.currentTimeMillis(), config.waitMinMinutes(), config.waitMaxMinutes());
+                overlayStatus = waiting.status();
+                waiting.updateTitle();
+                return;
+            }
             if (!super.run() || !Microbot.isLoggedIn())
             {
                 return;
@@ -171,11 +194,28 @@ public final class FlipperScript extends Script
         }
 
         List<ResolvedCopilotAction> actions = resolveHighlights(overlayReader.snapshot());
+        if (config.smartWaiting())
+        {
+            onClientThread(() ->
+            {
+                waiting.observe(client.getGrandExchangeOffers(), System.currentTimeMillis());
+                return true;
+            }, false);
+        }
         if (actions.isEmpty())
         {
             attemptedHighlights.clear();
             Microbot.status = "Waiting for Copilot highlight";
             traceDecision("WAITING_COPILOT_HIGHLIGHT");
+            if (config.smartWaiting() && Rs2GrandExchange.isOpen()
+                    && !isOfferSetupScreenOpen() && !isChatboxInputOpen()
+                    && waiting.ready(System.currentTimeMillis(), config.waitOfferAgeMinutes()))
+            {
+                // Let the player initiate logout, then retain the wait status
+                // while offline. No login credentials or external login control.
+                overlayStatus = "Offers pending - log out to wait";
+                return;
+            }
             ensureGrandExchangeAvailable();
             return;
         }
@@ -949,6 +989,7 @@ public final class FlipperScript extends Script
     @Override
     public void shutdown()
     {
+        waiting.reset();
         inventoryPrepared = false;
         lastShortcutPrompt = null;
         nextActionAt = 0L;
