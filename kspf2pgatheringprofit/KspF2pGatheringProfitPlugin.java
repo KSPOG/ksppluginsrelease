@@ -25,7 +25,7 @@ public class KspF2pGatheringProfitPlugin extends Plugin
 {
     private final KspBreakService breaks = new KspBreakService();
 
-    public static final String VERSION = "0.0.40";
+    public static final String VERSION = "0.0.41";
 
     @Inject private KspF2pGatheringProfitConfig config;
     @Inject private KspF2pGatheringProfitScript script;

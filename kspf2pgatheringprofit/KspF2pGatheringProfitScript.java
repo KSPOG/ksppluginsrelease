@@ -150,6 +150,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         smithingStartXp = skillXp(Skill.SMITHING);
         lastCombatXpSampleAt = 0L;
         coinsSampleAt = sampledCoins = 0L;
+        goals = null;
         skillProgressSampleAt = 0L;
         skillProgressMode = null;
         cachedSkillProgress = Collections.emptyList();
@@ -177,6 +178,8 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
             {
                 sampledCoins = geController.availableCoins();
                 coinsSampleAt = sampleTime;
+                goals = Microbot.getClientThread().runOnClientThreadOptional(() ->
+                        SkillGoals.progress(config, Microbot.getClient()::getSkillExperience)).orElse(null);
             }
             if (config.stopIfMembersWorld() && Rs2Player.isInMemberWorld())
             {
@@ -210,6 +213,14 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
             KspF2pGatheringProfitConfig.SkillMode selected = config.skillMode();
             if (selected == KspF2pGatheringProfitConfig.SkillMode.AUTO)
             {
+                SkillGoals.Progress progress = goals;
+                if (config.autoScope() == KspF2pGatheringProfitConfig.AutoScope.SKILL_GOALS_ONLY
+                        && effectiveMode == null && !processingController.awaitingDeposit() && progress != null
+                        && (progress.finished() || progress.configured == 0))
+                {
+                    status = progress.finished() ? "All skill goals reached" : "Set a skill goal";
+                    return;
+                }
                 // Pick from current inventory before scheduling any initial
                 // bank audit. If a valid selected method can already run,
                 // opening a bank adds no value and can interrupt gathering.
@@ -1489,6 +1500,8 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     public long getGeQueuedValue() { return geController.queuedSaleValue(); }
     public long getAvailableCapital() { return geController.spendingBudget(config); }
     private volatile long sampledCoins;
+    private volatile SkillGoals.Progress goals;
+    SkillGoals.Progress goals() { return goals; }
     private long coinsSampleAt;
     long observedCoins() { return sampledCoins; }
     long buySeconds() { return processingController.buySeconds(); }
@@ -1623,6 +1636,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         geController.reset();
         effectiveMode = null;
         coinsSampleAt = sampledCoins = 0L;
+        goals = null;
         skillProgressSampleAt = 0L;
         skillProgressMode = null;
         cachedSkillProgress = Collections.emptyList();

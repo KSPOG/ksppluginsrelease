@@ -21,6 +21,18 @@ public final class ObjectiveIntegrationTest
     public static void main(String[] args)
     {
         Settings config = new Settings();
+        KspF2pGatheringProfitConfig multiple = new KspF2pGatheringProfitConfig()
+        {
+            public int cookingGoal() { return 50; }
+            public int fishingGoal() { return 70; }
+        };
+        int xp50 = net.runelite.api.Experience.getXpForLevel(50);
+        int xp70 = net.runelite.api.Experience.getXpForLevel(70);
+        SkillGoals.Progress progress = SkillGoals.progress(multiple, skill -> xp50);
+        check(progress.complete == 1 && progress.configured == 2 && progress.remainingXp == xp70 - xp50);
+        check(SkillGoals.progress(multiple, skill -> xp70).finished());
+        check(SkillGoals.progress(multiple, skill -> -1) == null);
+        check(!SkillGoals.progress(new KspF2pGatheringProfitConfig() {}, skill -> xp70).finished());
         check(GeSpendingBudget.configured(10000, config).spendable() == 2000);
         check(GeSpendingBudget.configured(50000, config).spendable() == 3000);
         check(GeSpendingBudget.configured(5000, config).spendable() == 0);

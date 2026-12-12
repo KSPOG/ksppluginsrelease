@@ -6,6 +6,42 @@ final class SkillGoals
 {
     private SkillGoals() {}
 
+    private static final Skill[] TRACKED = {Skill.MINING, Skill.WOODCUTTING, Skill.FISHING,
+            Skill.COOKING, Skill.CRAFTING, Skill.SMITHING};
+
+    static final class Progress
+    {
+        final int complete, configured;
+        final long remainingXp;
+
+        Progress(int complete, int configured, long remainingXp)
+        {
+            this.complete = complete;
+            this.configured = configured;
+            this.remainingXp = remainingXp;
+        }
+
+        boolean finished() { return configured > 0 && complete == configured; }
+    }
+
+    static Progress progress(KspF2pGatheringProfitConfig config, java.util.function.ToIntFunction<Skill> xp)
+    {
+        int configured = 0, complete = 0;
+        long remaining = 0;
+        for (Skill skill : TRACKED)
+        {
+            int target = target(config, skill);
+            if (target == 0) continue;
+            configured++;
+            int current = xp.applyAsInt(skill);
+            if (current < 0) return null;
+            int left = net.runelite.api.Experience.getXpForLevel(target) - current;
+            if (left <= 0) complete++;
+            else remaining += left;
+        }
+        return new Progress(complete, configured, remaining);
+    }
+
     static boolean includeProcessing(KspF2pGatheringProfitConfig config)
     {
         switch (config.autoScope())

@@ -672,3 +672,5 @@ When market screening is enabled, projected ingredient costs use the higher of t
 Before collection, the controller checks completed quantities and buy consideration against the limit. Sale confirmation waits for at least 98% of reported consideration, rounded up. An increase above consideration pauses the controller. Check balances and the outstanding slot before restarting.
 
 Show details expands the production rate comparison and the tracked cost breakdown. A holding combining purchased and produced stock is counted under purchased or mixed. Historical attempts per hour uses all valid sampled cycles. Recent speed and weight reflect the current sampling window.
+
+Skill goals use real skill XP across Mining, Woodcutting, Fishing, Cooking, Crafting and Smithing. Skill goals only in AUTO distinguishes missing targets, finished targets and temporarily ineligible methods. Coin protection and reinvestment limits continue to apply separately.
