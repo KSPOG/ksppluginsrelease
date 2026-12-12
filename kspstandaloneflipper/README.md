@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 2.1.2
+# KSP Standalone GE Flipper 2.1.3
 
 Start near a GE clerk with inventory coins and two empty inventory spaces. Scan mode is the default.
 Enable **Execute offers** for one managed order at a time. Avoid changing offers, coins or stock while
@@ -139,6 +139,15 @@ the budget, and it exactly matches current coins. This assumes unchanged capital
 Conflicts or a one-minute timeout leave the transaction in review. Inspect it under
 **Transactions** before using the existing manual archive option.
 
+For a v2.0.1 missing zero-fill buy with neither balance saved, independently verify
+the original inventory GP and full refund in your logs. If either is unknown, leave it in REVIEW.
+Enable **Execute offers** and **Open dashboard and history** near the GE with the bank closed.
+In **Transactions**, select the REVIEW row and click **Archive reviewed trade**.
+Enter the original pre-buy GP as digits without commas. Confirmation applies only to that
+transaction and expires on restart. The amount must match inventory and cover the order.
+The same live GE and bank checks still apply. Read the status below the table for any
+conflicts. After resolving a conflict, close the bank and confirm again.
+
 Success preserves the REVIEW entry, appends an ARCHIVED snapshot under the same ID,
 and excludes the item for the stale interval across restarts. Other items can scan again.
 Recovery never collects, cancels or resubmits an offer, moves funds or books profit.
@@ -215,6 +224,11 @@ java -ea -cp "$out:$cp" net.runelite.client.plugins.microbot.kspstandaloneflippe
 
 ## Changelog and Discord release notes
 
+**KSP Standalone GE Flipper 2.1.3 • dev**
+- Confirm legacy zero-fill refunds in Transactions and verify GP, GE and bank before resuming.
+- Show archive rejection reasons and retain the original REVIEW and cooldown.
+- Test against a reconstructed Steel platebody snapshot serialized by v2.0.1 (2dccd389).
+
 **KSP Standalone GE Flipper 2.1.2 • dev**
 - Recover verified empty buys from REVIEW and show verification or conflict details.
 - Keep the original review through compaction and apply a restart-safe item cooldown.
@@ -278,7 +292,7 @@ margins, price deviation and prior completed net GP per unit. The weights are he
 The overlay shows the reference margins and prior results. A question mark means missing evidence.
 The ranking score never enters reported profit. Unchanged offers get a warning after 15 minutes.
 
-To archive a current REVIEW trade after independently resolving it, switch to scan mode, open
+For other manually resolved REVIEW trades, switch to scan mode, open
 the bank, select the history row and use **Archive reviewed trade**. The account must have no
 matching GE offers or matching stock in the bank or inventory. This preserves the record and
 excludes it from profit. Legacy snapshots still require separate manual review.
