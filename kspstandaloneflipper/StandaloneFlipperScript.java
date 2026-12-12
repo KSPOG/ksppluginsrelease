@@ -22,6 +22,31 @@ public final class StandaloneFlipperScript extends Script {
     private final Map<Integer,Long> cooldown=new HashMap<>();
     private volatile String status="Starting", recommendation="-";
     private volatile long expectedProfit;
+    private volatile long startedAt;
+    private volatile int scanCount, eligibleCount, availableCoins, occupiedSlots;
+    private volatile int candidateQuantity, candidateBuy, candidateSell;
+    private long nextStatusLog, nextScanLog, nextErrorLog;
+    private String previousStatus="";
+    long runtimeSeconds(){return Math.max(0,(System.currentTimeMillis()-startedAt)/1000);}
+    int scanCount(){return scanCount;}
+    int eligibleCount(){return eligibleCount;}
+    int availableCoins(){return availableCoins;}
+    int occupiedSlots(){return occupiedSlots;}
+    int candidateQuantity(){return candidateQuantity;}
+    int candidateBuy(){return candidateBuy;}
+    int candidateSell(){return candidateSell;}
+    String marketStatus(){return market==null?"Starting":market.status();}
+    long marketAgeSeconds(){return market==null?-1:market.ageSeconds();}
+    boolean executionEnabled(){return config.execute();}
+    private void report(String value){
+        status=value;
+        long now=System.currentTimeMillis();
+        if(!value.equals(previousStatus)||now>=nextStatusLog){
+            LOG.info("Standalone Flipper | status={} mode={} itemId={} quantity={} occupiedSlots={}",
+                value,config.execute()?"AUTO":"SCAN",itemId,quantity,occupiedSlots);
+            previousStatus=value;nextStatusLog=now+30000;
+        }
+    }
     private int itemId,quantity,buyPrice,sellPrice;
     private String itemName,account;
     private boolean buySubmitted,sellSubmitted;
@@ -31,97 +56,130 @@ public final class StandaloneFlipperScript extends Script {
     String recommendation(){return recommendation;}
     long expectedProfit(){return expectedProfit;}
     public boolean run(){
+        startedAt=System.currentTimeMillis();
+        previousStatus="";nextStatusLog=nextScanLog=nextErrorLog=0;
+        report("Starting market worker");
+        LOG.info("Standalone Flipper v{} startup | execute={} budget={} minMargin={} minVolume={} maxQuantity={} allowMembers={} excludedIds={}",
+            StandaloneFlipperPlugin.VERSION,config.execute(),config.budget(),config.minMargin(),config.minVolume(),config.maxQuantity(),config.allowMembers(),config.excludedIds());
         market=new StandaloneFlipperMarket();market.start();
         mainScheduledFuture=scheduledExecutorService.scheduleWithFixedDelay(this::safeTick,0,1000,TimeUnit.MILLISECONDS);
         return true;
     }
     private void safeTick(){
-        try{if(super.run()&&Microbot.isLoggedIn())tick();}
-        catch(RuntimeException ex){status="Error - see log";LOG.error("Standalone flipper tick failed",ex);}
+        try{
+            if(!Microbot.isLoggedIn()){report("Waiting for login");return;}
+            if(Microbot.pauseAllScripts.get()){report("Paused by Microbot");return;}
+            if(!config.execute()){choose(System.currentTimeMillis());report(market.quotes().isEmpty()?"Waiting for market data":"Scan only - offers disabled");return;}
+            if(!super.run()){report("Waiting for Microbot action gate");return;}
+            tick();
+        }catch(RuntimeException ex){
+            report("Error - see log");
+            long now=System.currentTimeMillis();
+            if(now>=nextErrorLog){nextErrorLog=now+30000;LOG.error("Standalone Flipper tick failed",ex);}
+        }
     }
     private void tick(){
         String name=Microbot.getClientThread().runOnClientThreadOptional(()->client.getLocalPlayer()==null?"":client.getLocalPlayer().getName()).orElse("");
-        if(name.isEmpty())return;
-        if(account!=null&&!account.equals(name)){status="Account changed - restart required";return;}
+        if(name.isEmpty()){report("Waiting for player data");return;}
+        if(account!=null&&!account.equals(name)){report("Account changed - restart required");return;}
         account=name;
         long now=System.currentTimeMillis();
         if(now<nextAction)return;
         GrandExchangeOffer[] offers=Microbot.getClientThread().runOnClientThreadOptional(()->client.getGrandExchangeOffers().clone()).orElse(null);
-        if(offers==null)return;
+        if(offers==null){report("Waiting for GE offer data");return;}
         GrandExchangeOffer active=null;int occupied=0;
         for(GrandExchangeOffer offer:offers){
             if(offer!=null&&offer.getState()!=GrandExchangeOfferState.EMPTY){occupied++;active=offer;}
         }
-        if(!config.execute()){choose(now);status="Scan only - offers disabled";return;}
+        occupiedSlots=occupied;
+        if(!config.execute()){choose(now);report("Scan only - offers disabled");return;}
         if(occupied>1||occupied==1&&(itemId==0||active.getItemId()!=itemId)){
-            status="Existing/unowned GE offers - manual review required";return;
+            report("Existing/unowned GE offers - manual review required");return;
         }
         if(occupied==1){
             GrandExchangeOfferState state=active.getState();
             if(state==GrandExchangeOfferState.BUYING||state==GrandExchangeOfferState.SELLING){
-                status="Waiting for "+state+" "+itemName+" ("+active.getQuantitySold()+"/"+active.getTotalQuantity()+")";return;
+                report("Waiting for "+state+" "+itemName+" ("+active.getQuantitySold()+"/"+active.getTotalQuantity()+")");return;
             }
             if(state==GrandExchangeOfferState.BOUGHT||state==GrandExchangeOfferState.SOLD||state==GrandExchangeOfferState.CANCELLED_BUY||state==GrandExchangeOfferState.CANCELLED_SELL){
                 if(!open())return;
-                status="Collecting "+itemName;
-                Rs2GrandExchange.collectAllToInventory();nextAction=now+3000;
+                report("Collecting "+itemName);
+                boolean dispatched=Rs2GrandExchange.collectAllToInventory();
+                LOG.info("Standalone Flipper | collect dispatched={} itemId={} state={} filled={} spent={}",dispatched,itemId,state,active.getQuantitySold(),active.getSpent());
+                nextAction=now+3000;
                 return;
             }
-            status="Unrecognized offer state";return;
+            report("Unrecognized offer state");return;
         }
         if(itemId!=0){
             int held=Rs2Inventory.itemQuantity(itemId);
             if(held>0){
-                if(!buySubmitted){status="Unexpected inventory - manual review";return;}
-                if(sellSubmitted){status="Sell confirmation uncertain - manual review";return;}
+                if(!buySubmitted){report("Unexpected inventory - manual review");return;}
+                if(sellSubmitted){report("Sell confirmation uncertain - manual review");return;}
                 if(!open())return;
-                status="Submitting sell "+itemName;
+                report("Submitting sell "+itemName);
                 sellSubmitted=true;
-                Rs2GrandExchange.sellItem(itemName,held,sellPrice);
+                boolean dispatched=Rs2GrandExchange.sellItem(itemName,held,sellPrice);
+                LOG.info("Standalone Flipper | sell dispatched={} item={} id={} quantity={} unitPrice={}",dispatched,itemName,itemId,held,sellPrice);
                 nextAction=now+5000;return;
             }
             if(sellSubmitted){
                 cooldown.put(itemId,now+14400000L);
                 itemId=quantity=buyPrice=sellPrice=0;itemName=null;buySubmitted=sellSubmitted=false;
-            }else if(buySubmitted){status="Buy confirmation or collection uncertain - manual review";return;}
+            }else if(buySubmitted){report("Buy confirmation or collection uncertain - manual review");return;}
         }
         StandaloneFlipperMarket.Quote selected=choose(now);
-        if(selected==null){status="No fresh profitable candidates";return;}
+        if(selected==null){report("No fresh profitable candidates");return;}
         if(!open())return;
-        if(Rs2Inventory.itemQuantity(selected.id)>0){status="Existing candidate inventory - remove before execution";return;}
+        if(Rs2Inventory.itemQuantity(selected.id)>0){report("Existing candidate inventory - remove before execution");return;}
         int coins=Rs2Inventory.itemQuantity(995);
         int qty=StandaloneFlipperStrategy.quantity(coins,Math.max(0,config.budget()),selected.low,selected.limit,Math.max(1,config.maxQuantity()),selected.volume);
-        if(qty<=0){status="Insufficient inventory coins";return;}
+        if(qty<=0){report("Insufficient inventory coins");return;}
         itemId=selected.id;itemName=selected.name;quantity=qty;buyPrice=selected.low;sellPrice=selected.high;
         buySubmitted=true;
-        status="Submitting buy "+itemName;
-        Rs2GrandExchange.buyItem(itemName,buyPrice,quantity);
+        report("Submitting buy "+itemName);
+        boolean dispatched=Rs2GrandExchange.buyItem(itemName,buyPrice,quantity);
+        LOG.info("Standalone Flipper | buy dispatched={} item={} id={} quantity={} unitPrice={} targetSell={} estimatedNet={}",dispatched,itemName,itemId,quantity,buyPrice,sellPrice,expectedProfit);
         nextAction=now+5000;
     }
     private boolean open(){
         if(Rs2GrandExchange.isOpen())return true;
-        status="Opening GE - start near a clerk";
-        Rs2GrandExchange.openExchange();nextAction=System.currentTimeMillis()+3000;return false;
+        report("Opening GE - start near a clerk");
+        boolean dispatched=Rs2GrandExchange.openExchange();
+        LOG.debug("Standalone Flipper | open GE dispatched={}",dispatched);
+        nextAction=System.currentTimeMillis()+3000;return false;
     }
     private StandaloneFlipperMarket.Quote choose(long now){
         int coins=Rs2Inventory.itemQuantity(995);
+        availableCoins=coins;
         boolean members=config.allowMembers()&&Microbot.getClientThread().runOnClientThreadOptional(()->client.getWorldType().contains(WorldType.MEMBERS)).orElse(false);
         Set<Integer> excluded=new HashSet<>();
         for(String token:config.excludedIds().split(",")){try{excluded.add(Integer.parseInt(token.trim()));}catch(NumberFormatException ignored){}}
         cooldown.entrySet().removeIf(e->e.getValue()<=now);
         StandaloneFlipperMarket.Quote best=null;long score=0;
+        int scanned=0,eligible=0,filtered=0,stale=0,marginRejected=0,unaffordable=0,bestQuantity=0;
         for(StandaloneFlipperMarket.Quote q:market.quotes()){
-            if(q.members&&!members||excluded.contains(q.id)||cooldown.containsKey(q.id)||q.volume<Math.max(1,config.minVolume()))continue;
-            if(!StandaloneFlipperStrategy.fresh(q.lowTime,now/1000)||!StandaloneFlipperStrategy.fresh(q.highTime,now/1000))continue;
+            scanned++;
+            if(q.members&&!members||excluded.contains(q.id)||cooldown.containsKey(q.id)||q.volume<Math.max(1,config.minVolume())){filtered++;continue;}
+            if(!StandaloneFlipperStrategy.fresh(q.lowTime,now/1000)||!StandaloneFlipperStrategy.fresh(q.highTime,now/1000)){stale++;continue;}
             long margin=StandaloneFlipperStrategy.margin(q.low,q.high);
-            if(margin<Math.max(1,config.minMargin()))continue;
+            if(margin<Math.max(1,config.minMargin())){marginRejected++;continue;}
             int qty=StandaloneFlipperStrategy.quantity(coins,Math.max(0,config.budget()),q.low,q.limit,Math.max(1,config.maxQuantity()),q.volume);
             long profit=margin*qty;
-            if(profit>score){best=q;score=profit;}
+            if(qty<=0){unaffordable++;continue;}
+            eligible++;
+            if(profit>score){best=q;score=profit;bestQuantity=qty;}
         }
         expectedProfit=score;
-        recommendation=best==null?"-":best.name+" | "+best.low+" -> "+best.high+" GP";
+        recommendation=best==null?"-":best.name;
+        scanCount=scanned;eligibleCount=eligible;candidateQuantity=bestQuantity;
+        candidateBuy=best==null?0:best.low;candidateSell=best==null?0:best.high;
+        if(now>=nextScanLog){
+            nextScanLog=now+30000;
+            LOG.info("Standalone Flipper | scan market={} scanned={} eligible={} filtered={} stale={} marginRejected={} unaffordable={} coins={} members={} candidate={} buy={} sell={} qty={} net={}",
+                market.status(),scanned,eligible,filtered,stale,marginRejected,unaffordable,coins,members,recommendation,candidateBuy,candidateSell,bestQuantity,score);
+        }
         return best;
     }
-    @Override public void shutdown(){super.shutdown();if(market!=null)market.close();status="Stopped";}
+    @Override public void shutdown(){super.shutdown();if(market!=null)market.close();report("Stopped");}
 }
