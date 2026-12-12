@@ -95,6 +95,7 @@ public class KSPGELooterScript extends KspBreakAwareScript
     private String lastWaitReason;
     private volatile boolean stopping;
     private boolean ownsPriorityPause;
+    private boolean ownsBankPause;
 
     // Targets that repeatedly fail or are not collision-reachable are ignored
     // until that exact ground item disappears. This prevents a single bad
@@ -142,11 +143,14 @@ public class KSPGELooterScript extends KspBreakAwareScript
                     return;
                 }
 
-                if (ownsPriorityPause && !sharedPause)
+                // A different plugin may clear Microbot's shared gate during its startUp().
+                // Restore it while this looter owns the priority takeover.
+                if (ownsPriorityPause && !Microbot.pauseAllScripts.get())
                 {
-                    ownsPriorityPause = priorityPauseOwned = false;
+                    Microbot.pauseAllScripts.compareAndSet(false, true);
+                    log.warn("GE Looter Priority Mode: restored shared pause cleared by another plugin");
                 }
-                if (!config.priorityMode() && ownsPriorityPause)
+                if (!config.priorityMode() && priorityTakeoverActive)
                 {
                     releasePriorityPause("Priority Mode disabled");
                 }
@@ -260,6 +264,7 @@ public class KSPGELooterScript extends KspBreakAwareScript
         failedLootTargets.clear();
         rejectedLootTargets.clear();
         staffOfFireEquipped = insideArea = priorityTakeoverActive = priorityPauseOwned = ownsPriorityPause = false;
+        ownsBankPause = false;
     }
 
     private void logWait(String reason)
@@ -276,6 +281,7 @@ public class KSPGELooterScript extends KspBreakAwareScript
     {
         stopping = true;
         releasePriorityPause("Looter stopped");
+        releaseBankPause();
         super.shutdown();
         status = "Stopped";
         clearTarget();
@@ -306,6 +312,15 @@ public class KSPGELooterScript extends KspBreakAwareScript
         if (ownsPriorityPause)
         {
             priorityPauseOwned = true;
+            Microbot.pauseAllScripts.compareAndSet(false, true);
+            return;
+        }
+
+        if (ownsBankPause)
+        {
+            // Promote the bank lease to the priority lease without dropping the pause.
+            ownsBankPause = false;
+            ownsPriorityPause = priorityPauseOwned = true;
             return;
         }
 
@@ -316,7 +331,7 @@ public class KSPGELooterScript extends KspBreakAwareScript
         }
         else
         {
-            // Another component already owns the shared pause. Never release a pause we did not acquire.
+            // A pre-existing pause belongs to someone else: never clear it on release.
             priorityPauseOwned = false;
         }
     }
@@ -328,8 +343,11 @@ public class KSPGELooterScript extends KspBreakAwareScript
         priorityReleaseAt = priorityHandoffReadyAt = 0L;
         if (!ownsPriorityPause) return;
 
-        Microbot.pauseAllScripts.compareAndSet(true, false);
         ownsPriorityPause = false;
+        if (!ownsBankPause)
+        {
+            Microbot.pauseAllScripts.compareAndSet(true, false);
+        }
         Microbot.log("KSP GE Looter Priority Mode: resumed scripts - " + reason);
     }
 
@@ -828,7 +846,7 @@ public class KSPGELooterScript extends KspBreakAwareScript
         }
         finally
         {
-            if (releaseBankPause) releasePriorityPause("Bank transaction complete");
+            if (releaseBankPause) releaseBankPause();
         }
     }
 
@@ -970,9 +988,20 @@ public class KSPGELooterScript extends KspBreakAwareScript
 
     private boolean acquireBankPause()
     {
-        if (ownsPriorityPause || !Microbot.pauseAllScripts.compareAndSet(false, true)) return false;
-        ownsPriorityPause = priorityPauseOwned = true;
+        if (ownsPriorityPause || ownsBankPause
+                || !Microbot.pauseAllScripts.compareAndSet(false, true)) return false;
+        ownsBankPause = true;
         return true;
+    }
+
+    private void releaseBankPause()
+    {
+        if (!ownsBankPause) return;
+        ownsBankPause = false;
+        if (!ownsPriorityPause)
+        {
+            Microbot.pauseAllScripts.compareAndSet(true, false);
+        }
     }
 
     private void refreshRunePricesIfNeeded()
