@@ -16,17 +16,34 @@ public final class StandaloneFlipperJournalTest {
         if (!a.load().equals(p) || !b.load().isEmpty()) throw new AssertionError("isolation");
         Path file;
         try (java.util.stream.Stream<Path> paths = Files.list(dir)) {
-            file = paths.filter(x -> x.toString().endsWith(".properties")).findFirst().orElseThrow();
+            file =
+                    paths.filter(x -> x.toString().endsWith(".properties"))
+                            .findFirst()
+                            .orElseThrow();
         }
         Properties raw = new Properties();
-        try (java.io.InputStream in = Files.newInputStream(file)) { raw.load(in); }
+        try (java.io.InputStream in = Files.newInputStream(file)) {
+            raw.load(in);
+        }
         if (!"1".equals(raw.getProperty("count"))) throw new AssertionError("duplicate");
         p.setProperty("state", "BOUGHT");
         a.save(p);
-        if (!a.load().equals(p) || !Files.exists(file.resolveSibling(file.getFileName()+".bak"))) throw new AssertionError("backup");
+        if (!a.load().equals(p) || !Files.exists(file.resolveSibling(file.getFileName() + ".bak")))
+            throw new AssertionError("backup");
+        Files.writeString(file, Files.readString(file).replace("BOUGHT", "SOLD"));
+        try {
+            a.load();
+            throw new AssertionError("tamper accepted");
+        } catch (java.io.IOException expected) {
+        }
+        Files.writeString(file, "itemId=42\nstate=BOUGHT\n");
+        assert "LEGACY_REVIEW".equals(a.load().getProperty("certainty"));
         Files.writeString(file, "schema=2\ncount=9\n");
-        try { a.load(); throw new AssertionError("corruption accepted"); }
-        catch (java.io.IOException expected) { }
+        try {
+            a.load();
+            throw new AssertionError("corruption accepted");
+        } catch (java.io.IOException expected) {
+        }
         System.out.println("Journal regression passed");
     }
 }
