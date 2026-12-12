@@ -142,6 +142,16 @@ final class SlotBook {
             boolean cancel,
             int cursor,
             Map<String, Long> retryAfter) {
+        return next(v, now, t -> staleMinutes, cancel, cursor, retryAfter);
+    }
+
+    Trade next(
+            StandaloneFlipperScript.View v,
+            long now,
+            java.util.function.ToIntFunction<Trade> stale,
+            boolean cancel,
+            int cursor,
+            Map<String, Long> retryAfter) {
         Trade best = null;
         int priority = Integer.MAX_VALUE;
         for (int i = 0; i < open.size(); i++) {
@@ -153,7 +163,7 @@ final class SlotBook {
                             t,
                             v,
                             now,
-                            staleMinutes,
+                            stale.applyAsInt(t),
                             cancel,
                             retryAfter.getOrDefault(t.id, 0L) > now);
             if (p < priority) {

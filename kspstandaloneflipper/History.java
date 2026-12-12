@@ -99,6 +99,7 @@ final class History {
                 () -> {
                     if (frame == null) return;
                     opportunities.setRowCount(0);
+                    refreshRows(effective, new Object[][] {{"Status", reason, ""}});
                     scanLabel.setText(reason);
                     scanLabel.setToolTipText(null);
                 });
@@ -116,6 +117,14 @@ final class History {
             stats.count == 0 ? 0L : stats.net / stats.count,
             Math.round(stats.roi * 100.0) / 100.0
         };
+    }
+
+    void decisions(Object[][] rows) {
+        if (GraphicsEnvironment.isHeadless()) return;
+        post(
+                () -> {
+                    if (frame != null) refreshRows(effective, rows);
+                });
     }
 
     void dashboard(Collection<Trade> trades, long start, long now) {
@@ -180,7 +189,7 @@ final class History {
         };
     }
 
-    private DefaultTableModel items, managed;
+    private DefaultTableModel items, managed, effective;
     private JLabel committed;
 
     static Object[] position(Trade t) {
@@ -512,6 +521,14 @@ final class History {
         live.add(committed, BorderLayout.NORTH);
         live.add(new JScrollPane(slots));
         tabs.addTab("Managed slots", live);
+        effective = readOnly("Setting", "Effective value", "Reason / source");
+        JTable settings = new JTable(effective);
+        settings.setRowHeight(24);
+        settings.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
+        settings.getColumnModel().getColumn(0).setPreferredWidth(180);
+        settings.getColumnModel().getColumn(1).setPreferredWidth(280);
+        settings.getColumnModel().getColumn(2).setPreferredWidth(850);
+        tabs.addTab("Decisions", new JScrollPane(settings));
         tabs.addTab("Performance", new JScrollPane(dashboard));
         tabs.addTab("Opportunities", market);
         tabs.addTab("Transactions", transactions);
@@ -530,7 +547,7 @@ final class History {
                 () -> {
                     if (frame != null) frame.dispose();
                     frame = null;
-                    model = items = opportunities = periods = managed = null;
+                    model = items = opportunities = periods = managed = effective = null;
                     committed = null;
                     summary = scanLabel = null;
                 });

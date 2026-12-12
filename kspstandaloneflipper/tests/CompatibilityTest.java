@@ -24,6 +24,7 @@ public final class CompatibilityTest {
                     StandaloneFlipperConfig.class,
                     Trade.class,
                     SlotBook.class,
+                    AdaptivePolicy.class,
                     RebidLedger.class,
                     ReceiptRecovery.class,
                     History.class,
@@ -118,7 +119,14 @@ public final class CompatibilityTest {
                         "smartWaiting",
                         "waitMinutes",
                         "restMinutes"));
-        assert keys.size() == 27
+        assert keys.size() == 32
+                && keys.containsAll(
+                        Set.of(
+                                "automatic",
+                                "riskProfile",
+                                "manualCapital",
+                                "manualMarket",
+                                "manualTiming"))
                 && keys.containsAll(
                         Set.of(
                                 "maxLossGp",
@@ -127,6 +135,9 @@ public final class CompatibilityTest {
                                 "pricingStrategy",
                                 "crashPercent"));
         StandaloneFlipperConfig defaults = new StandaloneFlipperConfig() {};
+        assert defaults.automatic()
+                && defaults.riskProfile() == StandaloneFlipperConfig.Pricing.BALANCED;
+        assert !defaults.manualCapital() && !defaults.manualMarket() && !defaults.manualTiming();
         assert defaults.pricingStrategy() == StandaloneFlipperConfig.Pricing.BALANCED
                 && defaults.crashPercent() == 10;
         assert !defaults.repriceStale() && defaults.maxLossGp() == 0 && defaults.maxReprices() == 2;

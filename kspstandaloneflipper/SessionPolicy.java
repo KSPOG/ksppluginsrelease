@@ -47,14 +47,28 @@ final class SessionPolicy {
     }
 
     static String invalid(StandaloneFlipperConfig c) {
-        if (c.budget() <= 0 || c.itemCap() < 0 || c.reserve() < 0) return "budget, cap or reserve";
-        if (c.maxQuantity() <= 0 || c.minVolume() < 0 || c.maxAge() <= 0)
-            return "quantity, volume or quote age";
-        if (c.minMargin() < 0 || c.minTotal() < 0 || c.minRoi() < 0) return "margin, total or ROI";
-        if (c.pricingStrategy() == null
-                || c.volatility() < 0
-                || c.crashPercent() < 1
-                || c.crashPercent() > 100) return "pricing or volatility";
+        return invalid(c, true, true);
+    }
+
+    static String effectiveInvalid(StandaloneFlipperConfig c) {
+        if (c.automatic() && c.riskProfile() == null) return "risk profile";
+        return invalid(c, !c.automatic() || c.manualCapital(), !c.automatic() || c.manualMarket());
+    }
+
+    private static String invalid(StandaloneFlipperConfig c, boolean capital, boolean market) {
+        if ((capital || c.fundFromBank())
+                && (c.budget() <= 0 || c.itemCap() < 0 || c.reserve() < 0))
+            return "budget, cap or reserve";
+        if (capital && c.maxQuantity() <= 0) return "maximum quantity";
+        if (market) {
+            if (c.minVolume() < 0 || c.maxAge() <= 0) return "quantity, volume or quote age";
+            if (c.minMargin() < 0 || c.minTotal() < 0 || c.minRoi() < 0)
+                return "margin, total or ROI";
+            if (c.pricingStrategy() == null
+                    || c.volatility() < 0
+                    || c.crashPercent() < 1
+                    || c.crashPercent() > 100) return "pricing or volatility";
+        }
         if (c.maxLossGp() < 0 || c.maxReprices() < 0 || c.maxReprices() > 10)
             return "loss or repricing limit";
         if (c.excludedIds() == null) return "excluded IDs";

@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 2.2.2
+# KSP Standalone GE Flipper 2.3.0
 
 Start near a GE clerk with inventory coins and two empty inventory spaces. Scan mode is the default.
 Enable **Execute offers** to use available GE slots (three F2P or eight members). Avoid changing offers, coins or stock while
@@ -7,9 +7,25 @@ it runs. Disable other trading plugins. Never run multiple instances on the same
 The scanner downloads OSRS Wiki mapping, latest prices, 5m and 1h data. It estimates
 net margin after a conservative 2% fee capped at 5 million GP per item.
 Exemptions can make this estimate pessimistic. The optional deviation limit compares latest prices with
-5m averages and 5m with hourly averages. Missing averages fail that filter when enabled.
+5m averages and 5m with hourly averages. Missing averages fail the manual deviation filter when enabled.
 100 basis points means 1% ROI. GP reserve is excluded before applying the budget and item cap.
 Bank funding is optional.
+
+## Automatic configuration
+
+Automatic configuration starts on Balanced, including after an upgrade. **Enable Use manual capital settings if you need your saved budget to remain a hard trading limit.** The automatic budget can exceed that value. Advanced capital, Advanced market and Session each have an independent override. Switch automatic configuration off to use all 27 original settings. No saved values or journal records are rewritten by switching modes.
+
+| Profile | Reserve | Item cap | Base ROI | Hourly flow per side | Quote age | Base stale time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Conservative | 20% | 30% | 2% | 1,000 | 180 s | 20 min |
+| Balanced | 10% | 40% | 1% | 500 | 300 s | 15 min |
+| Aggressive | 5% | 50% | 0.5% | 250 | 450 s | 10 min |
+
+Capital includes inventory GP plus managed exposure, excluding pending buy intents from the sum. The budget equals capital less the rounded-up reserve. The latest realized loss adds five percentage points to the reserve and removes five from the item cap until a newer win. Item performance and available cash further limit allocation. Quantities use at most one unit or 1/100, 1/80 or 1/60 of slower-side hourly flow, whichever is larger, subject to affordability and buy limits.
+
+Minimum batch net is the budget divided by 400, 800 or 1,600 respectively, rounded down and bounded to 1–5,000 GP. High turnover shortens quote lifetime. Thin markets and weak performance favor cautious prices. Missing five-minute comparisons require valid hourly deviation and tighten filters. These heuristics do not guarantee fills or profits.
+
+Open **Decisions** in history for current limits, rejection counts, the last top candidate and stale thresholds. Each offer uses three minutes plus estimated remaining fill time rounded up, capped at twice the base time. Missing flow uses the base time. Automatic calculations never enable execution, funding, cancellation, repricing or logout. Retry limits and maximum loss always apply.
 
 ## Concurrent offers
 
@@ -41,7 +57,7 @@ Repeated snapshots and sales never consume the limit twice. Restarting replays t
 account journal. This is a conservative local estimate. Manual purchases, purchases by
 other plugins and limits shared across different item IDs are outside its scope.
 
-The existing budget key now caps total committed GP across all slots. Open buys reserve
+The effective budget caps total committed GP across all slots. Open buys reserve
 the full bid until collection. Held and selling positions reserve cost less collected
 proceeds, floored at zero. Spendable GP is the smaller of inventory after reserve and
 remaining budget. The item cap still applies independently. The planner funds minimum
@@ -95,7 +111,7 @@ All automatic actions are off by default. They also require Execute offers.
 Use a single account and start close to a banker and GE clerk. Timing settings are clamped to 1–1,440 minutes.
 
 * **Fund from bank** checks the balance once per start when no order needs recovery.
-  Target GP is the budget plus reserve, limited by the per-item cap times free slots plus reserve when set. The plugin withdraws
+  Even in automatic mode, the funding target uses the saved manual budget plus reserve, limited by the per-item cap times free slots plus reserve when set. The plugin withdraws
   the shortfall up to the available bank GP. It never deposits your inventory or sells bank stock.
   Before withdrawal the journal stores both balances and the amount. On restart a pending
   transfer requires a live bank snapshot. If the automatic opening timeout expires, open
@@ -103,10 +119,10 @@ Use a single account and start close to a banker and GE clerk. Timing settings a
   treating mismatched readings as final. If funding is disabled, open the bank manually.
   Matching deltas confirm receipt even after restart. Unchanged balances after 12 seconds
   skip funding for this session. Conflicting balances block execution for review.
-* **Cancel stale offers** requests one abort after 15 minutes without progress by default.
+* **Cancel stale offers** requests one abort after the effective stale interval without progress.
   The plugin checks slot, item, side, quantity, price, fill, value and available widget action.
   A missing action leaves the order untouched. An unconfirmed abort moves to review after 15 seconds.
-  A zero-fill cancelled buy gets a cooldown equal to the stale interval. The exception
+  A zero-fill cancelled buy gets a cooldown equal to the base stale interval. The exception
   below allows a brief comparison after a verified automatic cancellation.
 * **Reprice stale offers** requires **Cancel stale offers**. The existing switch now
   covers both buys and sales. It defaults off. The maximum defaults to two per side (0–10).
@@ -223,7 +239,7 @@ trade outcome, non-trade records and fill observations for trades still within t
 window. The file continues to grow with lifetime history. Startup reads the latest state,
 statistics and buy-limit history from one checksummed snapshot.
 
-Invalid capital, quantity, pricing, loss and exclusion settings pause new purchases and
+Invalid active capital, quantity, pricing, loss and exclusion settings pause new purchases and
 funding. Correct the setting shown in the status. Pending transfers and owned offers
 continue to reconcile. The scanner rechecks eligibility after saving an intent.
 
@@ -241,9 +257,9 @@ done
 ```
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The thirteen assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 19 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 2.1.2 is a development build
+profile return and hot unload require in-client validation. Version 2.3.0 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -251,7 +267,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 2.2.2 |
+| Area | Existing flipper | Standalone 2.3.0 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 27 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |
@@ -274,6 +290,11 @@ java -ea -cp "$out:$cp" net.runelite.client.plugins.microbot.kspstandaloneflippe
 ```
 
 ## Changelog and Discord release notes
+
+**KSP Standalone GE Flipper 2.3.0 • dev**
+
+- Add automatic capital, market and timing settings with three profiles and independent manual overrides.
+- Explain risk limits, pricing, performance feedback and per-offer timing in Decisions.
 
 **KSP Standalone GE Flipper 2.2.2 • dev**
 - Persist verified GP movements with the account journal and reconcile delayed receipts.

@@ -10,7 +10,7 @@ final class MarketAnalysis {
     }
 
     final Trend trend;
-    final int drawdownBps, liquidity;
+    final int drawdownBps, liquidity, hourlyDeviation;
     private final int lowFlow, highFlow;
 
     MarketAnalysis(
@@ -27,6 +27,10 @@ final class MarketAnalysis {
         lowFlow = flow(lowVolume, fastLowVolume);
         highFlow = flow(highVolume, fastHighVolume);
         liquidity = Math.min(lowFlow, highFlow);
+        hourlyDeviation =
+                Math.max(
+                        StandaloneFlipperStrategy.deviation(low, hourLow),
+                        StandaloneFlipperStrategy.deviation(high, hourHigh));
         drawdownBps = Math.max(drop(low, hourLow, fastLow), drop(high, hourHigh, fastHigh));
         if (hourLow <= 0 || hourHigh <= 0) {
             trend = Trend.UNKNOWN;
