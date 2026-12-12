@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 2.1.1
+# KSP Standalone GE Flipper 2.1.2
 
 Start near a GE clerk with inventory coins and two empty inventory spaces. Scan mode is the default.
 Enable **Execute offers** for one managed order at a time. Avoid changing offers, coins or stock while
@@ -117,11 +117,31 @@ The account-name journal lives under ~/.runelite/ksp/standalone-flipper. Each ch
 snapshot with a checksum, an atomic replacement and a previous-file backup. An observed order must
 match slot, side, item, price, quantity and monotonic fills. The game exposes no unique order ID, so
 a manually recreated identical order cannot be distinguished. After restart, a recorded successful dispatch still requires an exact matching offer.
-The plugin never automatically repeats an interrupted submission. Unconfirmed intents, missing
-offers, conflicting stock and unresolved old snapshots require manual review. A recorded collection
+The plugin never automatically repeats an interrupted submission. Unconfirmed intents,
+conflicting stock and missing offers without the evidence below require manual review. A recorded collection
 can settle after restart if the slot cleared and inventory agrees. Partial buy cancellation can sell
 only the confirmed stock. A replacement starts with zero fills and only the remaining stock. The
 journal carries prior sale totals forward. Manual cancellations with returned stock require review.
+
+### Missing zero-fill buys
+
+With **Execute offers** enabled, a REVIEW with reason “Missing offer or unexpected stock”
+can recover when there is no recorded fill, cost, proceeds, abort or terminal state.
+After at least 15 seconds in review, the plugin checks all GE slots and then opens the
+bank for a read-only stock check, even when automatic GP funding is off. Start near the
+GE clerk and banker. Each view must remain clear over multiple readings spanning at least
+three seconds. The account, world and inventory GP must match, with no matching stock in
+inventory or bank. The plugin checks again before writing the archive.
+
+New buys save actual inventory GP before dispatch. For older journals, the plugin can use
+recorded opening capital only when the reserve is zero, the value is positive and below
+the budget, and it exactly matches current coins. This assumes unchanged capital settings.
+Conflicts or a one-minute timeout leave the transaction in review. Inspect it under
+**Transactions** before using the existing manual archive option.
+
+Success preserves the REVIEW entry, appends an ARCHIVED snapshot under the same ID,
+and excludes the item for the stale interval across restarts. Other items can scan again.
+Recovery never collects, cancels or resubmits an offer, moves funds or books profit.
 
 For manual review, disable execution and stop the plugin. Check the GE, inventory and bank. Preserve
 the account file and .bak before any repair. A backup can be restored by copying it over the primary
@@ -161,9 +181,9 @@ done
 ```
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The twelve assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The thirteen assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 2.1.1 is a development build
+profile return and hot unload require in-client validation. Version 2.1.2 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -171,7 +191,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 2.1.1 |
+| Area | Existing flipper | Standalone 2.1.2 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 27 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |
@@ -194,6 +214,11 @@ java -ea -cp "$out:$cp" net.runelite.client.plugins.microbot.kspstandaloneflippe
 ```
 
 ## Changelog and Discord release notes
+
+**KSP Standalone GE Flipper 2.1.2 • dev**
+- Recover verified empty buys from REVIEW and show verification or conflict details.
+- Keep the original review through compaction and apply a restart-safe item cooldown.
+- Retain all 27 settings. Live client verification remains pending.
 
 **KSP Standalone GE Flipper 2.1.1 • dev**
 - Count verified partial buys after final sale and reject inconsistent fill costs and receipts.

@@ -128,6 +128,7 @@ final class StandaloneFlipperJournal {
                 continue;
             }
             Trade t = Trade.read(data[i]);
+            if (t.phase == Trade.Phase.REVIEW) keep.set(i);
             Trade old = prior.put(t.id, t);
             if (old != null && (old.item != t.item || old.purchased > t.purchased))
                 throw new IOException("Inconsistent purchase history");
@@ -142,8 +143,9 @@ final class StandaloneFlipperJournal {
             Properties row = data[i];
             if (row.containsKey("trade")) {
                 String id = row.getProperty("transactionId");
-                if (latest.get(id) != i && prior.get(id).updated <= now - BuyLimits.WINDOW)
-                    continue;
+                if (!"REVIEW".equals(row.getProperty("state"))
+                        && latest.get(id) != i
+                        && prior.get(id).updated <= now - BuyLimits.WINDOW) continue;
             }
             String prefix = "record." + n++ + ".";
             for (String key : row.stringPropertyNames())
