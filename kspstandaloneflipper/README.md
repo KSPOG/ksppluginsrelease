@@ -1,5 +1,7 @@
 # KSP Standalone GE Flipper 2.3.9
 
+[Illustrated user guide](docs/KSP_Standalone_GE_Flipper_Guide.md) · Setup, settings, overlay and dashboard screenshots
+
 Start near a GE clerk with inventory coins and two empty inventory spaces. Scan mode is the default.
 Enable **Execute offers** to use available GE slots (three F2P or eight members). Avoid changing offers, coins or stock while
 it runs. Disable other trading plugins. Never run multiple instances on the same account.
