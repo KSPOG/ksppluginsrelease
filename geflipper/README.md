@@ -1,12 +1,12 @@
 # KSP GE Flipper (Microbot)
 
-This folder contains the Microbot-native GE Flipper source from the provided `geflipper.zip` (originally v1.0.5), integrated on the `dev` branch. The KSP fork declares **v1.2.82** to distinguish its plugin release from the separate Microbot-Hub GE Flipper. This is a version-label change only; it does **not** import the upstream v1.2.x implementation.
+This folder contains the Microbot-native GE Flipper source from the provided `geflipper.zip` (originally v1.0.5), integrated on the `dev` branch. The KSP fork declares **v1.2.83** to distinguish its plugin release from the separate Microbot-Hub GE Flipper. This is a version-label change only; it does **not** import the upstream v1.2.x implementation.
 
 The plugin follows Flipping Copilot's live RuneLite overlay highlights, resolves GE widgets, and uses Microbot APIs for clicks, banking, input, and actions. Flipping Copilot must be installed and enabled separately.
 
 ## Price and quantity input
 
-The supplied Microbot implementation reads the numeric price or quantity from Copilot's visible chatbox prompt and calls `Rs2GrandExchange.setChatboxValue(...)`, then `Rs2Keyboard.enter()`. This is **not** the KLite GE Flipper, and its direct-value path does not use a hardcoded `E` shortcut. The existing path has been preserved rather than replaced without verification.
+The follower now detects the native GE **Set a price** and **How many do you wish/want to buy/sell?** chatbox prompts while the offer editor is open and sends `VK_E` once for each opened prompt. It does not send this shortcut for unrelated chatbox input. If Copilot also exposes a `Copilot price:` or `Copilot quantity:` numeric value while the prompt remains open, the existing `Rs2GrandExchange.setChatboxValue(...)` + `Rs2Keyboard.enter()` path remains available as a fallback. Live key dispatch and dialogue transitions still require verification in the client.
 
 ## Diagnostic logging
 
