@@ -45,6 +45,10 @@ final class Trade {
     long coinsBefore, tax = -1, boughtAt, openingCapital;
     int item, requested, buy, sell, slot, purchased, sold;
     boolean partial;
+    // Stock from an explicit bank sale has no recorded purchase or known cost basis.
+    int bankUnits;
+    boolean recovered, membersItem, membershipKnown;
+    long buySettledAt, firstSaleAt;
     long submissionCoins;
     long estimatedNet, estimatedMinutes, legStarted;
     int buyReprices;
@@ -79,10 +83,10 @@ final class Trade {
         if (coinsBefore < 0 || coinsBefore > Integer.MAX_VALUE
                 || cost > (long) this.buy * purchased || (purchased > 0) != (cost > 0)
                 || (buy && (sold != 0 || proceeds != 0 || saleValue != 0))
-                || (!buy && (purchased == 0 || soldBefore >= purchased || proceeds > valueBefore
+                || (!buy && (units() == 0 || soldBefore >= units() || proceeds > valueBefore
                         || (soldBefore == 0) != (proceeds == 0)))
                 || ("BOUGHT".equals(terminal) && purchased != requested)
-                || ("SOLD".equals(terminal) && sold != purchased)) return false;
+                || ("SOLD".equals(terminal) && sold != units())) return false;
         if (!(buy
                 ? "BOUGHT".equals(terminal) || "CANCELLED_BUY".equals(terminal)
                 : "SOLD".equals(terminal) || "CANCELLED_SELL".equals(terminal))) return false;
@@ -92,6 +96,8 @@ final class Trade {
     }
 
     String diagnostic() {
+        if (bankUnits > 0) return bankedStock ? "Bank sale - verify withdrawal of " + bankUnits
+                : "Bank sale - proceeds only, purchase cost unknown";
         if (bankedStock) return "Verified bank stock • withdraw " + outstanding() + " then reopen bank";
         if (stockReview()) return "Stock review - require " + outstanding() + " in inventory";
         if (awaitingReceipt()) return "Receipt from " + coinsBefore + " GP — review selected purchase";
@@ -151,7 +157,7 @@ final class Trade {
                 || !terminal.equals(o.state)) return false;
         boolean b = (collecting() ? phase : receiptPhase) == Phase.COLLECT_BUY;
         return o.price == (b ? buy : sell)
-                && o.quantity == (b ? requested : purchased - soldBefore)
+                && o.quantity == (b ? requested : units() - soldBefore)
                 && o.filled == (b ? purchased : sold - soldBefore)
                 && o.value == (b ? cost : saleValue - valueBefore);
     }
@@ -180,7 +186,7 @@ final class Trade {
     }
 
     boolean permits(int price, int maxLoss) {
-        return price > 0
+        return price > 0 && (bankUnits == 0 || price >= sell)
                 && outstanding() > 0
                 && (price - StandaloneFlipperStrategy.tax(price)) * outstanding()
                         >= cost - proceeds - Math.max(0, maxLoss);
@@ -214,7 +220,7 @@ final class Trade {
     }
 
     void beginSale(int nextSlot, int price) {
-        if (phase != Phase.HELD || outstanding() <= 0 || price <= 0)
+        if (phase != Phase.HELD || outstanding() <= 0 || price <= 0 || (bankUnits > 0 && price < sell))
             throw new IllegalStateException("Invalid sale");
         if (retrySale()) reprices++;
         slot = nextSlot;
@@ -272,8 +278,12 @@ final class Trade {
         return phase == Phase.COLLECT_BUY || phase == Phase.COLLECT_SELL;
     }
 
+    int units() {
+        return bankUnits > 0 ? bankUnits : purchased;
+    }
+
     int outstanding() {
-        return purchased - sold;
+        return units() - sold;
     }
 
     long net() {
@@ -306,7 +316,7 @@ final class Trade {
             review("Unexpected offer transition");
             return;
         }
-        int count = b ? requested : purchased - soldBefore;
+        int count = b ? requested : units() - soldBefore;
         int previous = b ? purchased : sold - soldBefore;
         long value = b ? cost : saleValue - valueBefore;
         boolean cancelled = (b ? "CANCELLED_BUY" : "CANCELLED_SELL").equals(o.state);
@@ -381,12 +391,22 @@ final class Trade {
             proceeds = Math.addExact(proceeds, received);
             if (units > 0)
                 tax = received < gross && (soldBefore == 0 || tax >= 0) ? saleValue - proceeds : -1;
+            if (bankUnits > 0 && "CANCELLED_SELL".equals(terminal)) {
+                phase = Phase.ARCHIVED;
+                reason = "Cancelled bank sale - " + held + " returned, cost unknown";
+                return;
+            }
             if (outstanding() > 0) {
                 if (abortSent
                         && abortAt > 0
                         && "CANCELLED_SELL".equals(terminal)
                         && reprices < retryLimit) phase = Phase.HELD;
                 else review("Cancelled sale with returned stock");
+                return;
+            }
+            if (bankUnits > 0 && sold == bankUnits && proceeds > 0 && "SOLD".equals(terminal)) {
+                phase = Phase.ARCHIVED;
+                reason = "Bank sale collected - cost unknown";
                 return;
             }
             // A cancelled buy can leave a smaller, fully verified position.
@@ -421,13 +441,17 @@ final class Trade {
                 || t.slot >= 8
                 || t.name == null
                 || t.name.isBlank()
-                || t.buy <= 0
+                || t.bankUnits < 0
+                || (t.bankUnits == 0 ? t.buy <= 0
+                        : t.buy != 0 || t.purchased != 0 || t.cost != 0 || t.bankUnits != t.requested
+                                || t.buying() || t.phase == Phase.COLLECT_BUY
+                                || t.phase == Phase.COMPLETE || t.receiptPhase == Phase.COLLECT_BUY)
                 || t.sell <= 0
                 || t.requested <= 0
                 || t.purchased < 0
                 || t.purchased > t.requested
                 || t.sold < 0
-                || t.sold > t.purchased
+                || t.sold > t.units()
                 || t.soldBefore < 0
                 || t.soldBefore > t.sold
                 || t.valueBefore < 0

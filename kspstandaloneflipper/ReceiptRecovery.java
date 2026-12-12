@@ -61,6 +61,7 @@ final class ReceiptRecovery {
             delta = -(long) next.requested * next.buy;
         } else if ((previous.collecting() || previous.awaitingReceipt())
                 && (next.phase == Trade.Phase.HELD || next.phase == Trade.Phase.COMPLETE
+                        || (next.bankUnits > 0 && next.phase == Trade.Phase.ARCHIVED)
                         || next.phase == Trade.Phase.CANCELLED || next.stockReview() || next.bankedStock)) {
             Trade.Phase side = previous.collecting() ? previous.phase : previous.receiptPhase;
             delta = side == Trade.Phase.COLLECT_BUY

@@ -1,8 +1,8 @@
-# KSP Standalone GE Flipper 2.6.1
+# KSP Standalone GE Flipper 2.8.0
 
 [Illustrated user guide](docs/KSP_Standalone_GE_Flipper_Guide.md) · Setup, settings, overlay and dashboard screenshots
 
-Start near a GE clerk with inventory coins and two empty inventory spaces. Scan mode is the default.
+Keep two inventory spaces free. Scan mode is the default and does not walk or submit orders.
 Enable **Execute offers** to use available GE slots (three F2P or eight members). Avoid changing offers, coins or stock while
 it runs. Disable other trading plugins. Never run multiple instances on the same account.
 
@@ -205,8 +205,13 @@ count toward realized totals. They are excluded from both sides of the compariso
 
 ## Session controls
 
-All automatic actions are off by default. They also require Execute offers.
-Use a single account and start close to a banker and GE clerk. Timing settings are clamped to 1–1,440 minutes.
+With **Execute offers** enabled, the worker can approach the Varrock GE using Microbot's
+GE route. This is the single destination supported by the 2.6.74 GE helper. It checks
+distance, movement, login state, interfaces, combat, instances, Wilderness and PvP or
+Deadman world status before walking. Walking, banker and clerk attempts back off
+independently. A dispatched interaction must still produce a live interface. The worker
+does not deposit unrelated inventory to make room. Use one account at a time.
+Timing settings are clamped to 1–1,440 minutes.
 
 * **Fund from bank** checks the balance between positions. A shortfall of at least 20%
   of the capped trading budget, or inventory at or below reserve, permits another check.
@@ -215,7 +220,7 @@ Use a single account and start close to a banker and GE clerk. Timing settings a
   before any further withdrawal. **Decisions** shows cumulative confirmed bank funding
   separately from trading profit and shows reserved GP excluded from managed capital.
   Even in automatic mode, the funding target uses the saved manual budget plus reserve, limited by the per-item cap times free slots plus reserve when set. The plugin withdraws
-  the shortfall up to the available bank GP. It never deposits your inventory or sells bank stock.
+  the shortfall up to the available bank GP. GP funding cannot authorize an item sale.
   Before withdrawal the journal stores both balances and the amount. On restart a pending
   transfer requires a live bank snapshot. If the automatic opening timeout expires, open
   the bank manually. A restored request allows three seconds for balances to synchronize before
@@ -295,7 +300,7 @@ Toggle the setting off and on to reopen it. Trading continues independently.
 The header stays visible across tabs. Session profit and lifetime profit count only completed
 journal transactions. Realized GP/hour uses session runtime, including recovered runtime.
 The session win rate divides profitable flips by all completed flips, including break-even trades.
-Green indicates gains and red indicates losses. Sorting uses raw numbers. CSV exports retain their original fields.
+Green indicates gains and red indicates losses. Sorting uses raw numbers. CSV exports follow the visible sort order, filters and column order. Transaction exports append evidence fields to the original columns.
 
 **Performance** opens first. Inventory and available trading GP use the latest inventory snapshot.
 Committed GP includes unresolved reviews. Total managed GP excludes pending buy intents and isolated reviews.
@@ -313,7 +318,17 @@ and assumes remaining live buys fill at the bid. Terminal buys include only fill
 Unconfirmed buy intents and reviews are excluded. Estimates never enter realized results.
 
 The **Managed slots** tab lists open positions, fills, prices, repricing counts, review reasons and GP exposure.
-Performance compares session, rolling 24-hour, rolling seven-day and lifetime settlements.
+Performance includes session, rolling 24-hour, 7-day and 30-day windows, calendar day,
+Monday-based week and month in UTC, lifetime and item membership groups. Scroll right
+to compare best and worst items by total net, verified buy and sale times in seconds,
+recovered transactions, pending reviews, forecasts, matched realized GP and separate
+bank-sale proceeds. Windows use the latest transaction timestamp. A recovered flag records
+a managed trade leaving REVIEW. Counts use the latest state of each ID. Legacy rows
+without timing or membership evidence leave missing durations blank and use Unknown
+for item membership. Buy timing runs from intent to confirmed purchase collection.
+Sell timing runs from the first sale submission to final settlement, including retries.
+Utilization divides managed exposure by inventory GP plus managed exposure. It excludes
+unconfirmed bids. Export summaries from Performance and Item performance.
 Opportunities shows up to 25 eligible entries. With **Allow members items** enabled on a
 members world, members-only items rank first, with F2P fallback. Within each group, estimated
 GP/hour ranks higher first and lower item ID breaks ties. Eligibility and risk checks apply
@@ -373,7 +388,27 @@ inventory GP baselines. Without this evidence the transaction remains unresolved
 Verified bank stock reserves its cost while other items can trade. Withdraw exactly
 the indicated amount and reopen the bank for verification. The live inventory quantity
 and restored bank baseline must both match. Close a manually opened bank afterward.
-The plugin does not automatically withdraw items or bypass sale loss and retry limits.
+Alternatively select the verified receipt under **Bank stock** and confirm the exact
+withdrawal. Managed stock keeps the original cost basis, sale limits and retry policy.
+
+### Optional sale of existing bank stock
+
+With execution on and no open managed trades, open the bank near the GE. Select
+**Bank stock** and choose one item, quantity and the displayed price. Confirm only
+stock you intend to sell. Select Note mode at the bank for multiple non-stackable units.
+No blanket liquidation or inventory deposit is performed. Authorization is bound to
+the displayed account, world, bank opening, item, balance and price. The request expires
+after 60 seconds. A free slot, inventory room, current quote, membership and item checks
+are required. The journal stores the intent before withdrawal. The plugin checks for an
+exact bank decrease and inventory increase on two fresh readings before proceeding.
+An interrupted withdrawal is never automatically repeated. Reopen the bank to reconcile.
+
+Existing stock has no verified purchase. Its bank units and collected GP appear separately
+in Transactions and Performance. The sale uses the confirmed price without automatic
+cancellation or repricing. A verified collection archives the sale. Unsold units from a
+manual cancellation stay in inventory. These sales do not change flip profit, ROI, buy
+limits, forecast accuracy, drawdown or item ranking. Ordinary trading can resume after
+settlement. Disable execution to stop new orders.
 
 ### Missing zero-fill buys
 
@@ -485,9 +520,9 @@ done
 ```
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 36 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 38 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 2.6.1 is a development build
+profile return and hot unload require in-client validation. Version 2.8.0 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -495,12 +530,12 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 2.6.1 |
+| Area | Existing flipper | Standalone 2.8.0 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 32 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |
 | Offer lifecycle | Resolves highlighted widgets | Multiple verified slots, individual collection, recovery, cancellation and bounded replacements. Unrelated offers are excluded. |
-| Travel and bank | Auto-walk, inventory preparation and withdrawals | Start near GE. No auto-walk, bulk deposit or liquidation of prior stock. Live bank balance and optional capped coin funding are supported. |
+| Travel and bank | Auto-walk, inventory preparation and withdrawals | GE routing, bounded interaction retries, inventory checks, verified bank receipts, one-at-a-time confirmed stock sales and optional capped coin funding. |
 | Profit and history | Session FIFO gross on observed activity including manual offers | Actual verified GP receipts on fully settled managed trades, account journal, period comparisons, item statistics and CSV. Manual offers are excluded. |
 | Overlay and diagnostics | Optional session overlay, action and prompt logs | Compact capital, trade and market sections. No standalone master overlay toggle. Transition logs and optional KSP Debug operational fields. |
 | Waiting and login | Watches pending offers, timed return and title reminder | Market-aware wait across all owned slots, countdown in overlay, same-profile and world return. No title rewrite or automatic login after restart. |
@@ -518,6 +553,12 @@ java -ea -cp "$out:$cp" net.runelite.client.plugins.microbot.kspstandaloneflippe
 ```
 
 ## Changelog and Discord release notes
+
+**KSP Standalone GE Flipper 2.8.0 • dev (includes 2.7.0)**
+
+- Approach the GE, verify bank and clerk interactions and protect unrelated items and offers.
+- Resume verified banked trades and optionally sell selected existing stock with separate accounting.
+- Add calendar and rolling statistics, item cohorts, leg durations, utilization, recovery counts and CSV reports.
 
 **KSP Standalone GE Flipper 2.6.1 • dev (includes 2.6.0)**
 

@@ -40,6 +40,7 @@ public final class CompatibilityTest {
                     OfferTiming.class,
                     MarketScan.class,
                     OrphanRecovery.class,
+                    BankSale.class, ExchangeAccess.class,
                     OfferRecovery.class, BankReceipts.class, FundingWindow.class,
                     RefundGroup.class,
                     SessionPolicy.class

@@ -18,7 +18,7 @@ The screenshots illustrate the interface; their prices, profits and saved settin
 ## 1. Before you start
 
 1. Load KSP Standalone GE Flipper in Microbot.
-2. Log into the account you intend to use and stand near a Grand Exchange clerk and banker.
+2. Log into the account you intend to use. Start near the Varrock GE or allow the plugin to walk there when you enable **Execute offers**. Scan mode stays in place. If travel is blocked, move to the GE yourself.
 3. Put the GP you want available for trading in your inventory.
 4. Leave at least two inventory spaces empty.
 5. Disable other GE trading plugins. Do not run multiple instances on the same account.
@@ -88,7 +88,7 @@ Open **Managed slots** to follow active offers and **Transactions** to inspect c
 
 ![In-game overlay](images/overlay.webp)
 
-The overlay is the quickest way to see what the plugin is doing. The screenshots show an earlier layout. In v2.6.1, scroll horizontally in wide tables to see the new columns.
+The overlay is the quickest way to see what the plugin is doing. The screenshots show an earlier layout. In v2.8.0, scroll horizontally in wide tables to see the new columns.
 
 | Field | How to use it |
 | --- | --- |
@@ -127,9 +127,13 @@ Enable **Open dashboard and history** in Statistics to open the dashboard. Closi
 | Unresolved GP | Open **Managed slots** to inspect REVIEW entries. This amount is already included in committed GP. |
 | Archived spend GP | Filter **Transactions** for ARCHIVED to inspect lifetime purchase costs removed from active tracking. Archiving alone establishes neither profit nor loss. |
 
-**2. Compare completed flips.** Pick Session, 24 hours, 7 days or Lifetime. Each row covers its own period. The periods overlap, so use one row at a time.
+**2. Compare completed flips.** Choose Session, 24 hours, 7 days, 30 days or Lifetime. Scroll down for the UTC day, week starting Monday and month, plus lifetime Members and F2P item results. Unknown covers trades with no item membership record. Each row covers its own period. The periods overlap, so use one row at a time.
 
 **Purchases GP** (formerly Cost GP) adds up purchase costs across completed flips. **Proceeds GP** adds up collected sale proceeds for those same flips. Subtract purchases from proceeds to check **Realized GP**. For example, spending 100,000 GP twice after selling the first batch shows 200,000 GP in purchases. If the two sales returned 204,000 GP, realized profit is 4,000 GP and weighted ROI is 4,000 ÷ 200,000 × 100 = 2%. Mean ROI gives each flip equal weight. Weighted ROI is blank without purchase cost.
+
+Scroll right for average buy and sell times in seconds, best and worst items by total net, recovery counts and forecast comparisons. Blank durations mean no recorded timing. **Recovered** counts managed trades that left REVIEW, while **In review** shows unresolved managed trades in the period. Compare **Forecast GP** with **Matched GP** for the same completed flips. Use **Export statistics CSV** to save this table.
+
+**Utilization** measures the share of managed capital currently tied up. For example, 75,000 GP of managed exposure and 225,000 GP in inventory give 75,000 ÷ 300,000 = 25%.
 
 **3. Read the charts.** Cumulative realized profit adds settled gains and losses in settlement order. **Realized capital growth** starts with the first recorded opening trading balance and adds realized results from that settlement onward. Deposits, withdrawals and open estimates do not change this chart.
 
@@ -147,6 +151,14 @@ For example, 15,365 GP realized and 61,276 GP estimated does not mean 76,641 GP 
 ![Managed slots](images/managed-slots.webp)
 
 Select this tab to see each active position, requested/bought/sold quantities, buy and sell prices, committed GP, estimated profit and any review reason. Check pending collections before concluding that a position is stuck.
+
+### Bank stock — resume a trade or sell existing items
+
+1. Enable the dashboard and **Execute offers**. At the GE, leave two free inventory spaces. Close the bank for a tick and reopen it to obtain a fresh reading. **Fund from bank** is only for GP.
+2. Open **Bank stock**. A managed receipt uses the exact verified amount. Existing items appear when there are no open managed trades. To start with existing stock, open the bank in scan mode before enabling execution. Check for an eligible quote, a free GE slot and no matching inventory stack or existing offer.
+3. For several non-stackable units, select **Note** in the bank. Choose one row and click **Withdraw and sell selected stock**. Enter the quantity if prompted. Check the item, quantity and price before confirming.
+4. Keep the bank open until the withdrawal is verified. If interrupted, reopen it and inspect **Managed slots** before trying again. The plugin checks both inventory and bank quantities and never repeats an uncertain withdrawal on its own.
+5. Follow the sale in **Transactions**. An existing item has no known purchase cost, so its collected proceeds appear under **Bank sale GP**. Its sale price stays fixed. A verified collection archives that sale. A managed receipt keeps the original trade accounting. Normal flipping can resume afterward.
 
 ### Decisions — understand why the plugin is waiting
 
@@ -174,7 +186,7 @@ Compare **Est. minutes** for the full buy and sell cycle. Check **5m samples** b
 
 ![Transactions](images/transactions.png)
 
-Type a filter and press Enter to find records. Sort columns to inspect fills, cost, received GP and net results. Use the CSV export to save the visible rows. Archive controls are for independently resolved REVIEW transactions only; see troubleshooting below.
+Type a filter and press Enter to find records. Sort columns to inspect fills, cost, received GP and net results. Use **Export visible CSV** to save the filtered rows in their current sort and column order. Pick a new filename. The export includes timestamps, membership, forecasts, durations, recovery status and bank units. **Item performance** has a separate CSV export. Archive controls are for independently resolved REVIEW transactions only; see troubleshooting below.
 
 ### Item performance — compare historical results by item
 
@@ -292,7 +304,7 @@ A review means the plugin cannot safely confirm the transaction outcome. Some ve
 
 **If an offer reappears**, leave it in place. The plugin checks the original world, slot, item, side, price and fill history twice before resuming the order. Recreating the order yourself can make ownership ambiguous.
 
-**If Managed slots shows verified bank stock**, withdraw only the indicated quantity, close the bank and reopen it. Wait for the stock check to finish, then close the bank. The plugin checks both the inventory quantity and the remaining bank stock before resuming. If the original bank balance was unknown, the plugin cannot identify a receipt from the current balance alone.
+**If Managed slots shows verified bank stock**, use the Bank stock tab above or manually withdraw only the indicated quantity, close the bank and reopen it. Wait for the stock check to finish, then close the bank. The plugin checks both the inventory quantity and the remaining bank stock before resuming. If the original bank balance was unknown, the plugin cannot identify a receipt from the current balance alone.
 
 Open **Decisions** to check confirmed bank withdrawals and reservations excluded from managed capital. Moving GP from your bank does not earn profit.
 

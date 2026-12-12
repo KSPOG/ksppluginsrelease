@@ -96,7 +96,7 @@ final class OrphanRecovery {
     static boolean eligible(Trade t) {
         return t.phase == Trade.Phase.REVIEW
                 && MISSING.equals(t.reason)
-                && t.purchased == 0
+                && t.bankUnits == 0 && t.purchased == 0
                 && t.sold == 0
                 && t.cost == 0
                 && t.saleValue == 0
