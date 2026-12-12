@@ -24,6 +24,7 @@ public class KspF2pGatheringProfitOverlay extends OverlayPanel
     private static final int PANEL_WIDTH = 306;
     private static final int MAX_VALUE_LENGTH = 33;
     private final KspF2pGatheringProfitPlugin plugin;
+    @Inject private KspF2pGatheringProfitConfig config;
 
     @Inject
     public KspF2pGatheringProfitOverlay(KspF2pGatheringProfitPlugin plugin)
@@ -107,71 +108,109 @@ public class KspF2pGatheringProfitOverlay extends OverlayPanel
         panelComponent.setPreferredSize(new Dimension(PANEL_WIDTH, 0));
         section("KSP F2P Profit  v" + KspF2pGatheringProfitPlugin.VERSION);
 
+        line("Objective", config.objective().toString());
         line("Skill", humanize(script.getActiveSkill()));
         line("Method", humanize(script.getMethodName()));
         line("Activity", shortStatus(script.getStatus()));
-        line("Observed activity", humanize(script.getObservedActivity()));
-        line("Activity time", elapsed(script.getObservedActivityMillis()));
-        line("Sampled session", elapsed(script.getObservedSessionMillis()));
-        line("GE", shortStatus(script.getGeStatus()));
-        line("Available capital", gp(script.getAvailableCapital()));
-        if (script.getGeQueuedValue() > 0)
-            line("Queued sales", gp(script.getGeQueuedValue()));
-
-        List<KspF2pGatheringProfitScript.SkillProgress> skillLevels = script.getSkillProgress();
-        if (!skillLevels.isEmpty())
+        if (config.showDetails())
         {
-            section("SKILL PROGRESS");
-            for (KspF2pGatheringProfitScript.SkillProgress progress : skillLevels)
+            line("Observed activity", humanize(script.getObservedActivity()));
+            line("Activity time", elapsed(script.getObservedActivityMillis()));
+            line("Sampled session", elapsed(script.getObservedSessionMillis()));
+        }
+
+        line("GE", shortStatus(script.getGeStatus()));
+        if (config.showFinance())
+        {
+            long coins = script.observedCoins();
+            GeSpendingBudget limits = GeSpendingBudget.calculate(coins, config.geCoinReserve(),
+                    config.geCoinReservePercent(), config.geMaxSpendGp());
+            line("Observed coins", gp(coins));
+            line("Reserved", gp(Math.min(coins, limits.reserve())));
+            line("Spendable", gp(limits.spendable()));
+            if (config.coinGoal() > 0)
+                line("Coin goal", coins >= config.coinGoal() ? "Reached" : gp(config.coinGoal() - coins) + " left");
+            if (script.getGeQueuedValue() > 0)
+                line("Queued sales", gp(script.getGeQueuedValue()));
+        }
+
+        if (config.showSkills())
+        {
+            List<KspF2pGatheringProfitScript.SkillProgress> skillLevels = script.getSkillProgress();
+            if (!skillLevels.isEmpty())
             {
-                String skillName = humanize(progress.skill.name());
-                line(skillName, "Level " + progress.level + " / 99");
+                section("SKILL PROGRESS");
+                for (KspF2pGatheringProfitScript.SkillProgress progress : skillLevels)
+                {
+                    String skillName = humanize(progress.skill.name());
+                    line(skillName, "Level " + progress.level + " / 99");
+                    int goal = SkillGoals.target(config, progress.skill);
+                    if (goal > 0)
+                    {
+                        int left = net.runelite.api.Experience.getXpForLevel(goal) - progress.currentXp;
+                        line("Goal " + goal, left <= 0 ? "Reached" : String.format("%,d XP left", left));
+                    }
 
-                // RuneLite's native progress bar handles scaling in the
-                // overlay layout, rather than drawing graphics by hand.
-                ProgressBarComponent bar = new ProgressBarComponent();
-                bar.setMinimum(0);
-                bar.setMaximum(progress.levelXpSpan);
-                bar.setValue(progress.xpIntoLevel);
-                bar.setLabelDisplayMode(ProgressBarComponent.LabelDisplayMode.PERCENTAGE);
-                panelComponent.getChildren().add(bar);
+                    // RuneLite's native progress bar handles scaling in the
+                    // overlay layout, rather than drawing graphics by hand.
+                    ProgressBarComponent bar = new ProgressBarComponent();
+                    bar.setMinimum(0);
+                    bar.setMaximum(progress.levelXpSpan);
+                    bar.setValue(progress.xpIntoLevel);
+                    bar.setLabelDisplayMode(ProgressBarComponent.LabelDisplayMode.PERCENTAGE);
+                    panelComponent.getChildren().add(bar);
 
-                if (progress.level < 99)
-                    line("To level " + (progress.level + 1),
-                            String.format("%,d XP", progress.xpToNext));
-                else
-                    line("Level 99", "Maximum level");
+                    if (progress.level < 99)
+                        line("To level " + (progress.level + 1),
+                                String.format("%,d XP", progress.xpToNext));
+                    else
+                        line("Level 99", "Maximum level");
+                }
             }
         }
 
-        section("PROFIT");
-        line(script.isProcessingMode() ? "Projected margin/h" : "Est. GP/h",
-                gp(script.getGpHour()));
-        if (!script.isProcessingMode())
-            line(script.isCombatMode() ? "Gross loot/h" : "Measured GP/h",
-                    gp(script.getRealGpHour()));
-        else
-            line("Estimated margin", gp(script.getProcessingMargin()));
-
-        if (script.isCombatMode())
-            line("Loot value", gp(script.getCombatLootGp()));
-        if (script.getGeSpent() > 0 || script.getGeReceived() > 0)
+        if (config.showFinance())
         {
-            line("GE buys confirmed", gp(script.getGeSpent()));
-            line("GE proceeds observed", gp(script.getGeReceived()));
+            section("PROFIT");
+            line(script.isProcessingMode() ? "Projected margin/h" : "Est. GP/h",
+                    gp(script.getGpHour()));
+            if (!script.isProcessingMode())
+                line(script.isCombatMode() ? "Gross loot/h" : "Measured GP/h",
+                        gp(script.getRealGpHour()));
+            else
+            {
+                line("Est. input cost", gp(script.estimatedInputs()));
+                line("Est. margin", gp(script.getProcessingMargin()));
+            }
+
+            if (script.isCombatMode())
+                line("Loot value", gp(script.getCombatLootGp()));
+            if (script.getGeSpent() > 0 || script.getGeReceived() > 0)
+            {
+                line("GE buys confirmed", gp(script.getGeSpent()));
+                line("GE proceeds observed", gp(script.getGeReceived()));
+            }
         }
 
         section("SESSION");
-        line("XP/h", String.format("%,d", script.getActualXpHour()));
-        line("XP gained", String.format("%,d", script.getXpGained()));
+        if (config.showSkills())
+        {
+            line("XP/h", String.format("%,d", script.getActualXpHour()));
+            line("XP gained", String.format("%,d", script.getXpGained()));
+        }
+
         if (script.isCombatMode())
         {
             line("Items looted", String.format("%,d", script.getGathered()));
             line("Gear", script.getGearHint());
         }
-        else if (script.isProcessingMode())
+        else if (script.isProcessingMode() && config.showProduction())
+        {
             line("Items produced", String.format("%,d", script.getGathered()));
-        else if (script.getHops() > 0)
+            if (script.plannedBatch() > 0)
+                line("Batch attempts", script.batchAttempts() + " / " + script.plannedBatch());
+        }
+        else if (!script.isProcessingMode() && script.getHops() > 0)
             line("World hops", String.format("%,d", script.getHops()));
 
         if (script.getFailures() > 0)

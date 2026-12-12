@@ -46,7 +46,11 @@ final class KspF2pProcessingController
     private volatile ProcessingProfitMethod method;
     private volatile String status = "Waiting for processing recipe";
     private volatile long grossOutputValue, inputCost;
-    private volatile int made;
+    private volatile int made, plannedBatch, batchAttempts;
+    int plannedBatch() { return plannedBatch; }
+    int batchAttempts() { return batchAttempts; }
+    long estimatedInputs() { return inputCost; }
+    int failures() { return failures; }
 
     void start(KspF2pProfitGe ge)
     {
@@ -60,6 +64,7 @@ final class KspF2pProcessingController
         pendingOutputBeforeDeposit = pendingOutputDepositId = 0;
         pendingOutputDepositName = null;
         method = null;
+        plannedBatch = batchAttempts = 0;
         lastConsumableCounts.clear();
         nextActionAt = lastProgressAt = lastPickAt = 0L;
         bankAttemptAt = nextBankDiagnosticAt = 0L;
@@ -80,7 +85,7 @@ final class KspF2pProcessingController
     String status() { return status; }
     int itemsMade() { return made; }
     long grossOutputValue() { return grossOutputValue; }
-    long realizedMargin() { return grossOutputValue - inputCost; }
+    long estimatedMargin() { return grossOutputValue - inputCost; }
     int estimatedGpHour() { return (int) lastProjectedGpHour; }
 
     /** Profit per hour AFTER GE sale tax and input prices, before travel. */
@@ -134,6 +139,22 @@ final class KspF2pProcessingController
         return Math.max(0, inInventory) + Math.max(0, inBank);
     }
 
+    double selectionScore(KspF2pGatheringProfitConfig config, ProcessingProfitMethod candidate,
+                          int gp, int xp)
+    {
+        long cost = 0;
+        if (config.objective() == KspF2pGatheringProfitConfig.Objective.CAPITAL_GROWTH)
+        {
+            int units = ProductionBatchCalculator.units(candidate.recipe, id -> Integer.MAX_VALUE,
+                    id -> 0, 28, 28, candidate.extraSlotsPerAttempt);
+            if (units <= 0) return Double.NEGATIVE_INFINITY;
+            cost = candidate.recipe.acquisitionCost(units,
+                    id -> candidate.recipe.reusableTools().contains(id) ? available(id) : 0, this::inputPrice);
+        }
+        return TrainingObjectiveScore.productionScore(config.objective(), gp, xp,
+                config.gpWeight(), config.xpWeight(), cost);
+    }
+
     ProcessingProfitMethod selectBest(KspF2pGatheringProfitConfig config, Skill filter)
     {
         ProcessingProfitMethod best = null;
@@ -146,7 +167,8 @@ final class KspF2pProcessingController
             if (filter != null && candidate.skill != filter) continue;
             if (config.processingTarget() != KspF2pGatheringProfitConfig.ProcessingTarget.AUTO
                     && !candidate.name().equals(config.processingTarget().name())) continue;
-            if (Rs2Player.getRealSkillLevel(candidate.skill) < candidate.minimumSelectionLevel) continue;
+            int level = Rs2Player.getRealSkillLevel(candidate.skill);
+            if (level < candidate.minimumSelectionLevel || SkillGoals.reached(config, candidate.skill, level)) continue;
             boolean manual = config.processingTarget() != KspF2pGatheringProfitConfig.ProcessingTarget.AUTO;
             if (!manual && !hasStock(candidate) && (ge == null || !ge.canFund(candidate, config))) continue;
             if (manual) return candidate;
@@ -156,7 +178,7 @@ final class KspF2pProcessingController
             int xp = candidate.recipe.estimatedXpPerHour();
             if (experienceFocused ? value < 0 || xp <= 0 : value < Math.max(1, config.geMinProfitGpHour()))
                 continue;
-            double score = TrainingObjectiveScore.score(objective, value, xp, config.gpWeight(), config.xpWeight());
+            double score = selectionScore(config, candidate, value, xp);
             if (score > bestScore)
             {
                 best = candidate;
@@ -173,6 +195,7 @@ final class KspF2pProcessingController
         if (method != null && unsoldProduced > 0 && ge != null)
             LOG.info("KSP processing method change | previous={} unbankedOutputs={}", method, unsoldProduced);
         method = next;
+        plannedBatch = batchAttempts = 0;
         lastConsumableCounts.clear();
         nextActionAt = lastProgressAt = bankAttemptAt = 0L;
         lastOutputCount = next == null ? 0 : Rs2Inventory.itemQuantity(next.outputId);
@@ -220,6 +243,11 @@ final class KspF2pProcessingController
                     }
                 }
                 ProcessingProfitMethod next = selectBest(config, filter);
+                if (next == null && filter != null && SkillGoals.reached(config, filter, Rs2Player.getRealSkillLevel(filter)))
+                {
+                    status = filter + " goal reached";
+                    return;
+                }
                 if (next == null && ge != null && ge.recoverCapital(null, config))
                 {
                     status = ge.status();
@@ -271,14 +299,16 @@ final class KspF2pProcessingController
             if (previous != null && lastProgressAt > 0L && !Rs2Bank.isOpen() && previous > quantity)
                 inputCost += (long) (previous - quantity) * inputPrice(id);
         }
-        if (lastProgressAt > 0L && (produced > lastOutputCount || remaining < lastInputCount))
+        if (lastProgressAt > 0L && !Rs2Bank.isOpen() && (produced > lastOutputCount || remaining < lastInputCount))
         {
             int gain = Math.max(0, produced - lastOutputCount);
             made += gain;
             unsoldProduced += gain;
             grossOutputValue += gain * (long) unitPrice(recipe.outputId);
-            inputCost += gain * ((long) recipe.firstAmount * inputPrice(recipe.firstId)
-                    + (long) recipe.secondAmount * inputPrice(recipe.secondId));
+            int attempts = recipe.recipe.attemptsConsumed(lastInputCount, remaining);
+            batchAttempts += attempts;
+            inputCost += attempts * ((long) recipe.firstAmount * inputPrice(recipe.firstId)
+                    + (long) recipe.secondAmount * inputPrice(recipe.secondId) + recipe.recipe.feePerAttempt());
             lastProgressAt = now;
             lastConfirmedProductionAt = now;
             productionStarted = true;
@@ -364,6 +394,14 @@ final class KspF2pProcessingController
                 return;
             }
 
+            if (SkillGoals.reached(config, recipe.skill, Rs2Player.getRealSkillLevel(recipe.skill)))
+            {
+                choose(null);
+                status = recipe.skill + " goal reached";
+                Rs2Bank.closeBank();
+                return;
+            }
+
             if (ge != null && ge.ensureRecipe(recipe, config))
             {
                 status = ge.status();
@@ -398,6 +436,8 @@ final class KspF2pProcessingController
             int secondHeld = recipe.secondId == 0 ? 0 : Rs2Inventory.itemQuantity(recipe.secondId);
             int units = ProductionBatchCalculator.units(recipe.recipe, this::available,
                     Rs2Inventory::itemQuantity, Rs2Inventory.emptySlotCount(), 28, recipe.extraSlotsPerAttempt);
+            plannedBatch = units;
+            batchAttempts = 0;
             if (units == 0)
             {
                 int excessId = remaining > recipe.firstAmount ? recipe.firstId

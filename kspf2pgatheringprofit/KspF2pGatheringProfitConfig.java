@@ -21,6 +21,15 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
     @ConfigSection(name = "Grand Exchange Automation", description = "Trade only plugin-produced outputs and required inputs", position = 70)
     String geSection = "geAutomation";
 
+    @ConfigSection(name = "Training objectives", description = "Training objectives", position = 45)
+    String trainingSection = "training";
+
+    @ConfigSection(name = "Capital management", description = "Capital management", position = 65)
+    String capitalSection = "capital";
+
+    @ConfigSection(name = "Overlay", description = "Overlay", position = 80)
+    String overlaySection = "overlay";
+
     String GROUP = "ksp-f2p-gathering-profit";
 
     enum Objective
@@ -31,7 +40,8 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
         GP_PRIORITY("Profit priority"),
         XP_PRIORITY("Experience priority"),
         COMBINED("Combined (50/50)"),
-        CUSTOM("Custom weights");
+        CUSTOM("Custom weights"),
+        CAPITAL_GROWTH("Capital growth");
 
         private final String label;
 
@@ -84,14 +94,14 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
     @ConfigItem(keyName = "skillMode", name = "Skill", description = "AUTO compares F2P gathering and combat profit methods; COMBAT chooses only monsters.", position = 0)
     default SkillMode skillMode() { return SkillMode.AUTO; }
 
-    @ConfigItem(keyName = "objective", name = "Objective", description = "How GP and XP are prioritized.", position = 1)
+    @ConfigItem(keyName = "objective", name = "Objective", description = "How GP and XP are prioritized.", section = trainingSection, position = 1)
     default Objective objective() { return Objective.BALANCED; }
 
-    @ConfigItem(keyName = "gpWeight", name = "GP weight", description = "GP weight for Custom and the legacy Balanced mode.", position = 2)
+    @ConfigItem(keyName = "gpWeight", name = "GP weight", description = "GP weight for Custom and the legacy Balanced mode.", section = trainingSection, position = 2)
     @Range(min = 0, max = 100)
     default int gpWeight() { return 60; }
 
-    @ConfigItem(keyName = "xpWeight", name = "XP weight", description = "XP weight for Custom and the legacy Balanced mode.", position = 3)
+    @ConfigItem(keyName = "xpWeight", name = "XP weight", description = "XP weight for Custom and the legacy Balanced mode.", section = trainingSection, position = 3)
     @Range(min = 0, max = 100)
     default int xpWeight() { return 40; }
 
@@ -226,18 +236,18 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
 
     @Range(min = 0, max = 10000000)
     @ConfigItem(keyName = "geMaxSpendGp", name = "Max GE spending (GP)",
-            description = "Maximum GP for a restock; 0 uses all available bank and inventory coins minus the reserve.", position = 4, section = geSection)
+            description = "Maximum GP for a restock; 0 uses all available bank and inventory coins minus the reserve.", position = 4, section = capitalSection)
     default int geMaxSpendGp() { return 0; }
 
     @Range(min = 0, max = 10000000)
     @ConfigItem(keyName = "geCoinReserve", name = "Coins to reserve",
-            description = "Retain this many coins when purchasing inputs.", position = 5, section = geSection)
+            description = "Retain this many coins when purchasing inputs.", position = 5, section = capitalSection)
     default int geCoinReserve() { return 5000; }
 
     @Range(min = 0, max = 100)
     @ConfigItem(keyName = "geCoinReservePercent", name = "Coin reserve (%)",
             description = "Retain at least this percentage of combined coins, or the fixed reserve if larger. Zero disables the percentage reserve.",
-            position = 13, section = geSection)
+            position = 13, section = capitalSection)
     default int geCoinReservePercent() { return 0; }
 
     @Range(min = 0, max = 100000)
@@ -268,4 +278,44 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
             position = 11, section = geSection)
     default int geMaxReprices() { return 3; }
 
+
+    @ConfigItem(keyName = "miningGoal", name = "Mining goal", description = "Stop selecting Mining at this real level. Zero disables the goal.", section = trainingSection, position = 10)
+    @Range(min = 0, max = 99)
+    default int miningGoal() { return 0; }
+
+    @ConfigItem(keyName = "woodcuttingGoal", name = "Woodcutting goal", description = "Stop selecting Woodcutting at this real level. Zero disables the goal.", section = trainingSection, position = 11)
+    @Range(min = 0, max = 99)
+    default int woodcuttingGoal() { return 0; }
+
+    @ConfigItem(keyName = "fishingGoal", name = "Fishing goal", description = "Stop selecting Fishing at this real level. Zero disables the goal.", section = trainingSection, position = 12)
+    @Range(min = 0, max = 99)
+    default int fishingGoal() { return 0; }
+
+    @ConfigItem(keyName = "cookingGoal", name = "Cooking goal", description = "Stop selecting Cooking at this real level. Zero disables the goal.", section = trainingSection, position = 13)
+    @Range(min = 0, max = 99)
+    default int cookingGoal() { return 0; }
+
+    @ConfigItem(keyName = "craftingGoal", name = "Crafting goal", description = "Stop selecting Crafting at this real level. Zero disables the goal.", section = trainingSection, position = 14)
+    @Range(min = 0, max = 99)
+    default int craftingGoal() { return 0; }
+
+    @ConfigItem(keyName = "smithingGoal", name = "Smithing goal", description = "Stop selecting Smithing at this real level. Zero disables the goal.", section = trainingSection, position = 15)
+    @Range(min = 0, max = 99)
+    default int smithingGoal() { return 0; }
+
+    @ConfigItem(keyName = "coinGoal", name = "Coin goal", description = "Display progress using inventory and cached bank coins. Zero hides progress.", section = capitalSection, position = 14)
+    @Range(min = 0, max = 2147483647)
+    default int coinGoal() { return 0; }
+
+    @ConfigItem(keyName = "showFinance", name = "Show finance", description = "Display finance on the overlay.", section = overlaySection, position = 0)
+    default boolean showFinance() { return true; }
+
+    @ConfigItem(keyName = "showSkills", name = "Show skills", description = "Display skills on the overlay.", section = overlaySection, position = 1)
+    default boolean showSkills() { return true; }
+
+    @ConfigItem(keyName = "showProduction", name = "Show production", description = "Display production on the overlay.", section = overlaySection, position = 2)
+    default boolean showProduction() { return true; }
+
+    @ConfigItem(keyName = "showDetails", name = "Show details", description = "Display details on the overlay.", section = overlaySection, position = 3)
+    default boolean showDetails() { return true; }
 }

@@ -127,6 +127,11 @@ final class ProductionRecipe
             throw new IllegalArgumentException("Invalid or duplicate recipe item: " + itemId);
     }
 
+    int attemptsConsumed(int before, int after)
+    {
+        return Math.max(0, before - after) / ingredients.get(0).quantity;
+    }
+
     int estimatedXpPerHour()
     {
         return (int) Math.round(xpPerSuccess * successProbability * attemptsPerHour);
