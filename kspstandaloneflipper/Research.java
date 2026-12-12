@@ -295,6 +295,7 @@ final class Research {
         final StandaloneFlipperJournal journal;
         final MarketTape tape;
         final AutoResearch.Snapshot automatic;
+        final StrategyBook strategies;
 
         Input(Research r, long now, Collection<Trade> trades, SlotBook book,
                 StandaloneFlipperScript.View v, StandaloneFlipperMarket feed,
@@ -306,6 +307,7 @@ final class Research {
             this.journal = journal;
             tape = feed.tape;
             automatic = feed.automated.snapshot;
+            strategies = tape.strategies;
             ids = book.items;
             StringBuilder rows = new StringBuilder();
             Map<String, Long> categories = new TreeMap<>();
@@ -351,6 +353,8 @@ final class Research {
             result.line(journal.inspectCopies(now));
             result.line("PUBLIC RESEARCH • " + automatic.status);
             for (int item : items) result.line(automatic.describe(item));
+            result.line("WALK-FORWARD • virtual scores in GP • " + strategies.status);
+            for (int item : items) result.line(strategies.describe(item));
             result.line("\nPORTFOLIO   " + portfolio);
             Set<Integer> wanted = new TreeSet<>(ids);
             for (int item : items) wanted.add(item);

@@ -26,6 +26,7 @@ final class ResearchPanel extends JPanel {
     final AtomicReference<Request> pending = new AtomicReference<>();
     private final JTextArea text = new JTextArea("Enter up to eight comma-separated item IDs and refresh to inspect the account and compare virtual strategies.");
     final DiscoveryPanel discovery;
+    final StrategyPanel strategies = new StrategyPanel();
     final Charts charts = new Charts();
     final JLabel state = new JLabel("Automatic research runs independently. Start paper controls a separate manual experiment.");
     private final JButton refresh = new JButton("Refresh report");
@@ -75,6 +76,7 @@ final class ResearchPanel extends JPanel {
         views.addTab("Charts", new JScrollPane(charts));
         discovery = new DiscoveryPanel(item);
         views.addTab("Automatic research", discovery);
+        views.addTab("Strategy evaluation", strategies);
         views.setSelectedComponent(discovery);
         add(views);
         for (JButton button : List.of(refresh, start, resume, stop, apply, caps)) button.addActionListener(e -> {
@@ -158,6 +160,7 @@ final class ResearchPanel extends JPanel {
     void close() {
         closed = true;
         discovery.close();
+        strategies.close();
         pending.set(null);
         if (worker != null) worker.cancel(true);
     }

@@ -18,6 +18,14 @@ final class PaperStrategy {
     }
 
     void step(MarketTape.Point p) {
+        step(p, 100);
+    }
+
+    // Only the walk-forward replay varies this percentage. Preserve the existing
+    // profile's wallet, participation, fees, four-hour limit and fill rules.
+    void step(MarketTape.Point p, int offsetPercent) {
+        if (offsetPercent != 75 && offsetPercent != 100 && offsetPercent != 125)
+            throw new IllegalArgumentException("Invalid strategy offset");
         if (p.time <= last) return;
         long elapsed = Math.min(MarketTape.HOUR, p.time - last);
         last = p.time;
@@ -63,7 +71,7 @@ final class PaperStrategy {
         }
         int risk = profile == Pricing.CONSERVATIVE ? 0 : profile == Pricing.BALANCED ? 1 : 2;
         long room = Math.max(0, margin(p.low, p.high) - 1);
-        int step = (int) (room * risk / 10);
+        int step = (int) Math.round((room * risk / 10) * offsetPercent / 100.0);
         bid = p.low + step;
         ask = p.high - step;
         pending = p.time;

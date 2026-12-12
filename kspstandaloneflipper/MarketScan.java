@@ -11,7 +11,7 @@ final class MarketScan {
         final StandaloneFlipperMarket.Quote quote;
         final MarketAnalysis.Prices prices;
         final int quantity, remaining;
-        final long profit;
+        final long profit, eligibleMargin;
         final double hourly, cycleFactor;
         final ResearchSignal signal;
         final PortfolioPlan.Factors factors;
@@ -41,6 +41,13 @@ final class MarketScan {
         Entry(StandaloneFlipperMarket.Quote quote, MarketAnalysis.Prices prices,
                 int quantity, int remaining, long profit, double hourly, double cycleFactor,
                 ResearchSignal signal, PortfolioPlan.Factors factors) {
+            this(quote, prices, quantity, remaining, profit, hourly, cycleFactor, signal, factors, Long.MAX_VALUE);
+        }
+
+        Entry(StandaloneFlipperMarket.Quote quote, MarketAnalysis.Prices prices,
+                int quantity, int remaining, long profit, double hourly, double cycleFactor,
+                ResearchSignal signal, PortfolioPlan.Factors factors, long priorMargin) {
+            eligibleMargin = Math.min(priorMargin, profit / Math.max(1, quantity));
             this.factors = factors;
             this.signal = signal;
             this.cycleFactor = cycleFactor * signal.duration;
