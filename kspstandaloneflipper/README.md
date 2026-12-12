@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 2.0.0
+# KSP Standalone GE Flipper 2.0.1
 
 Start near a GE clerk with inventory coins and two empty inventory spaces. Scan mode is the default.
 Enable **Execute offers** for one managed order at a time. Avoid changing offers, coins or stock while
@@ -68,9 +68,9 @@ done
 ```
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The six assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The seven assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 2.0.0 is a development build
+profile return and hot unload require in-client validation. Version 2.0.1 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Parity with geflipper
@@ -85,6 +85,11 @@ on dev pending that validation. No stable binary has been published.
 | Diagnostics | Overlay, transition logs, settlement evidence, bank receipts and market errors. |
 
 ## Changelog and Discord release notes
+
+**KSP Standalone GE Flipper 2.0.1**
+- Retry a delayed or invalid hourly response using the previous completed UTC hour. Reuse validated hourly data only while fresh. Logs include the endpoint, received and expected Unix timestamps and age in seconds.
+- A failed 5m refresh shows Ready - 1h only. The volatility filter still requires both averages when enabled. No volume is fabricated. The 180-second snapshot limit and per-side price age checks still apply.
+- If the quote or client changes before a buy is sent, archive the unsent intent and rescan. Uncertain submissions still need review.
 
 **KSP Standalone GE Flipper 2.0.0 • dev**
 - Optional GP funding, stale-offer cancellation and smart waiting. All default off.
