@@ -19,10 +19,12 @@ final class Concentration {
         private final Map<String, Long> used = new HashMap<>();
 
         Remaining(Concentration caps, int capital, SlotBook book) {
+            capital = Math.max(0, capital);
             itemBudget = caps.item == 0 ? Integer.MAX_VALUE : (long) capital * caps.item / 100;
             groupBudget = caps.group == 0 ? Integer.MAX_VALUE : (long) capital * caps.group / 100;
             if (caps.group != 0) for (Trade t : book.open)
-                used.merge(Research.category(t), SlotBook.exposure(t), Long::sum);
+                // A profitable partial sale cannot erase the cost of unsold units.
+                used.merge(Research.category(t), Math.max(SlotBook.exposure(t), t.invested()), Long::sum);
         }
 
         int cash(String name) {

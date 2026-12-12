@@ -23,13 +23,15 @@ final class Research {
 
     void restore(StandaloneFlipperJournal journal) {
         storage = journal;
+        day = -1;
+        dailyNet = nextSample = 0;
+        balances.clear();
+        paper = null;
+        paperStatus = "Stopped";
+        capitalStatus = "";
+        capitalDamaged = false;
         try {
-            String raw = journal.extra(Extra.CAPS);
-            if (raw != null) {
-                int[] settings = JSON.fromJson(raw, int[].class);
-                if (settings.length != 2) throw new IOException("Invalid caps");
-                caps = new Concentration(settings[0], settings[1]);
-            }
+            caps = readCaps();
         } catch (IOException | RuntimeException e) {
             caps = null;
         }
@@ -37,7 +39,7 @@ final class Research {
             String raw = journal.extra(Extra.PAPER);
             if (raw != null) {
                 PaperPortfolio saved = JSON.fromJson(raw, PaperPortfolio.class);
-                saved.check();
+                saved.checkSaved();
                 saved.running = false;
                 paper = saved;
                 paperStatus = "Saved • use Resume paper in scan mode";
@@ -53,7 +55,8 @@ final class Research {
             long prev = 0;
             for (long[] row : rows) {
                 if (row.length != 4 || row[0] <= prev || row[1] < 0 || row[2] < -1
-                        || row[3] < 0 || row[3] > row[1]) throw new IOException("Invalid history");
+                        || row[3] < 0 || row[3] > row[1] || row[1] - row[3] > Integer.MAX_VALUE
+                        || row[0] > Long.MAX_VALUE - 60000) throw new IOException("Invalid history");
                 prev = row[0];
             }
             balances.addAll(Arrays.asList(rows));
@@ -64,10 +67,33 @@ final class Research {
         }
     }
 
+    private Concentration readCaps() throws IOException {
+        String raw = storage.extra(Extra.CAPS);
+        if (raw == null) return Concentration.OFF;
+        int[] settings = JSON.fromJson(raw, int[].class);
+        if (settings.length != 2 || !JSON.toJson(settings).equals(raw))
+            throw new IOException("Invalid caps");
+        return new Concentration(settings[0], settings[1]);
+    }
+
+    // Recheck after the intent write. A changed limit requires a fresh decision.
+    boolean verifyCaps() {
+        if (caps == null) return false;
+        try {
+            Concentration saved = readCaps();
+            if (saved.item == caps.item && saved.group == caps.group) return true;
+        } catch (IOException | RuntimeException e) {
+            // Preserve the damaged file until the operator explicitly applies settings.
+        }
+        caps = null;
+        return false;
+    }
+
     void apply(Concentration value) {
         try {
             storage.extra(Extra.CAPS, JSON.toJson(new int[]{value.item, value.group}));
             caps = value;
+            verifyCaps();
         } catch (IOException | RuntimeException e) {
             caps = null;
         }
@@ -133,7 +159,7 @@ final class Research {
     private void savePaper() {
         if (storage == null) return;
         try {
-            paper.check();
+            paper.checkSaved();
             storage.extra(Extra.PAPER, JSON.toJson(paper));
         } catch (IOException | RuntimeException e) {
             paper.running = false;
@@ -236,7 +262,7 @@ final class Research {
                         expectedTime += t.estimatedMinutes;
                     }
                 }
-                if (t.item == id && t.buySettledAt > t.created) {
+                if (t.item == id && t.buySettledAt > t.created && t.buySettledAt <= t.updated && !t.recovered) {
                     buySeconds += (t.buySettledAt - t.created) / 1000;
                     buyCount++;
                 }

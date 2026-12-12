@@ -357,7 +357,19 @@ bid can stay open during a verified refund. A changing debit, competing receipt,
 ambiguous sum or GP mismatch keeps the reservation pending. Check Managed slots
 before intervening. Avoid moving GP during verification.
 
-## Use Research in 3.6.0
+## Check a delayed collection
+
+1. Open **Managed slots** and find the item in REVIEW. Leave unrelated GE offers in place.
+   A second offer for the same item in any slot prevents automatic confirmation.
+2. Keep the collected items and GP in inventory while the plugin checks two readings.
+   For example, two 1,000 GP purchases costing 990 and 980 GP return 10 + 20 = 30 GP.
+   Starting from 5,000 GP after placing both bids, the expected balance is 5,030 GP.
+   Both item quantities must also match. A refund adds no realized profit.
+3. Check **Transactions** for each purchase. A confirmed purchase moves to HELD.
+   If a balance or quantity differs, check GE history and bank stock before any manual
+   action. The plugin keeps uncertain exposure reserved. Never archive solely to clear a slot.
+
+## Use Research in 3.7.0
 
 Open **Dashboard → Research**. The first row controls the virtual experiment.
 The second row changes **real trading safeguards** for the logged-in account.
@@ -399,6 +411,8 @@ Concentration** after applying. These limits persist for the account and affect 
 For example, with 100,000 GP of managed trading budget, a 20% item cap and a 40% category
 cap allow up to 20,000 GP per item and 40,000 GP across runes. If rune offers already reserve
 35,000 GP, another rune bid can use at most 5,000 GP. REVIEW reservations count too.
+A partial sale still counts at least the cost of the unsold units. If saved caps change
+during a submission, check the values and use **Apply caps** again to resume new bids.
 The existing risk rules may lower the quantity further. Categories are estimates from
 item names, so all unclassified items share **Other**. Existing offers stay in place.
 
@@ -407,7 +421,10 @@ item names, so all unclassified items share **Other**. Existing offers stay in p
 Under **Market**, check how many reconciled bids contributed to each rate. Any fill includes
 partial purchases. Full fill means the entire request was purchased. The interval widens
 with less evidence. Small samples show counts only. First-fill timing measures when the
-plugin observed the fill and can include time offline. Open and unresolved bids are excluded.
+plugin observed the fill and can include time offline. First-fill timing uses the latest
+128 valid observations. Recovered orders and inconsistent clocks are excluded from timing.
+Duration forecasts use up to 32 recent completed flips for that item, starting at three
+matched estimates. A single unusually long flip has less influence on the median.
 
 The latest 1,440 managed-capital and utilization observations persist per account. They
 are usually one minute apart, with additional samples for verified bank changes.

@@ -224,7 +224,7 @@ public final class StandaloneFlipperScript extends Script {
         offlineReason = "Waiting for login";
         transfer = null;
         orphan = null;
-        reviewedBook = null;
+        reviewSchedule.clear();
         inspectedStock.clear();
         funded = closingBank = showing = false;
         access = new ExchangeAccess();
@@ -488,14 +488,18 @@ public final class StandaloneFlipperScript extends Script {
     private void publish() {
         book = new SlotBook(trades.values(), automaticReview.isolated);
         comparisons.clear();
+        reviewSchedule.retain(book);
+        inspectedStock.removeIf(id -> book.open.stream().noneMatch(t -> id.equals(t.id) && t.stockReview()));
         transactionState =
                 book.open.isEmpty()
                         ? "Idle"
                         : book.open.size() + " managed | " + book.reserved + " GP committed";
         int staleMinutes = policy(book).baseStale;
+        long now = System.currentTimeMillis();
+        cooldown.values().removeIf(until -> until <= now);
         for (Trade t : trades.values()) {
             long until = t.cooldownUntil(staleMinutes);
-            if (until > 0) cooldown.merge(t.item, until, Math::max);
+            if (until > now) cooldown.merge(t.item, until, Math::max);
         }
         // Open fills change reservations, not the ranking of settled items.
         if (resultsChanged) {
@@ -1002,7 +1006,7 @@ public final class StandaloneFlipperScript extends Script {
                 || !config.fundFromBank()
                 || !Rs2Bank.isOpen()) return true;
         if (SessionPolicy.effectiveInvalid(config) != null
-                || research.paused() || policy(book).pauseSeconds > 0
+                || research.paused() || !research.verifyCaps() || policy(book).pauseSeconds > 0
                 || amount
                         != SessionPolicy.topUp(
                                 check.coins,
@@ -1586,7 +1590,7 @@ public final class StandaloneFlipperScript extends Script {
                 sessionAction = "Scan only";
                 onlineSince = tickTime;
                 choose(now);
-                reviewedBook = null;
+                reviewSchedule.clear();
                 report("Scan only - offers disabled");
                 return;
             }
@@ -1713,8 +1717,17 @@ public final class StandaloneFlipperScript extends Script {
             return;
         }
         if (automaticReview.opening || automaticReview.sampling()) {
-            inspectPurchases(v, now);
-            return;
+            if (!positions.hasReadyCollection(v)) {
+                inspectPurchases(v, now);
+                return;
+            }
+            boolean close = automaticReview.opening && Rs2Bank.isOpen();
+            automaticReview.cancel();
+            if (close && sessionAllowed()) {
+                Rs2Bank.closeBank();
+                nextAction = now + 1500;
+                return;
+            }
         }
         Trade recovered = lateReceipt.observe(positions, v, now, retryLimit());
         if (recovered != null) {
@@ -1769,6 +1782,9 @@ public final class StandaloneFlipperScript extends Script {
         if (next != null) {
             cursor = positions.open.indexOf(next) + 1;
             if (active.phase == Trade.Phase.REVIEW) {
+                if (orphan != null && (!orphan.current(positions) || orphan.target(positions) == null))
+                    orphan = null;
+                if (orphan != null) select(orphan.target(positions));
                 if (active.bankUnits > 0) {
                     report("Bank sale review - verify bank, inventory and offer");
                     return;
@@ -1777,11 +1793,7 @@ public final class StandaloneFlipperScript extends Script {
                     report(active.diagnostic());
                     return;
                 }
-                if (orphan != null && (!orphan.current(positions) || orphan.target(positions) == null))
-                    orphan = null;
                 if (orphan != null) {
-                    // Keep the proof pinned while the scheduler rotates equal-priority slots.
-                    select(orphan.target(positions));
                     recoverReview(v, now);
                 } else if (automaticReview.needed(positions, v, now)) {
                     inspectPurchases(v, now);
@@ -1789,12 +1801,13 @@ public final class StandaloneFlipperScript extends Script {
                     // The purchase inspector owns this retry window. Do not start a second
                     // zero-fill bank sweep immediately after a failed purchase inspection.
                     report("Waiting for purchase evidence - " + active.name);
-                } else if (now < reviewRetry && reviewedBook != null
-                        && reviewedBook.open.stream().anyMatch(t -> t.id.equals(active.id)
-                                && t.updated == active.updated) && reviewWorld == v.world
-                        && !active.stockReview()) {
-                    report("Review pending - " + reviewProblem);
-                } else recoverReview(v, now);
+                } else if (AutomaticReview.matching(active, v)) {
+                    report("Matching offer still present - " + active.name);
+                } else {
+                    String pending = reviewSchedule.pending(active, v.world, now);
+                    if (pending == null) recoverReview(v, now);
+                    else report(active.name + " review pending - " + pending);
+                }
                 return;
             }
             if (Rs2Bank.isOpen()) {
@@ -1919,6 +1932,7 @@ public final class StandaloneFlipperScript extends Script {
         persist();
         // Re-run the same eligibility rules after the durable write, including live config changes.
         if (SessionPolicy.effectiveInvalid(config) != null
+                || !research.verifyCaps()
                 || !matches(pick, choose(System.currentTimeMillis(), before))
                 || !unchanged(v, active, 0, before)
                 || book.reserved > policy(before).budget
@@ -2011,7 +2025,7 @@ public final class StandaloneFlipperScript extends Script {
         String refusal = archiveRejection(request, active, v, config.execute());
         if (refusal != null) return refusal;
         orphan = null;
-        reviewedBook = null;
+        reviewSchedule.clear();
         if (request.originalGP > 0) {
             if (book.open.size() != 1)
                 return "Wait for other transactions to settle before confirming GP";
@@ -2077,10 +2091,8 @@ public final class StandaloneFlipperScript extends Script {
 
     private OrphanRecovery orphan;
     private int orphanEpoch, reviewWorld;
-    private long reviewRetry;
-    private SlotBook reviewedBook;
+    private final ReviewSchedule reviewSchedule = new ReviewSchedule();
     private final Set<String> inspectedStock = new HashSet<>();
-    private String reviewProblem = "";
 
     private void inspectPurchases(View v, long now) throws java.io.IOException {
         sessionAction = "Checking purchase evidence";
@@ -2202,20 +2214,15 @@ public final class StandaloneFlipperScript extends Script {
                 break;
             case MANUAL:
                 sessionAction = "Manual review";
-                reviewProblem = orphan.status + " | Check Transactions";
-                reviewedBook = book;
-                reviewRetry = now + 60000;
-                for (Trade position : book.open) {
-                    if (position.phase != Trade.Phase.REVIEW) continue;
-                    if (position.stockReview() && (live || position.id.equals(t.id)))
-                        inspectedStock.add(position.id);
-                    LOG.info("Standalone Flipper | review item={} reason={} reserved={} matchingGE={}"
-                                    + " inventory={} liveBank={} inventoryGP={} bankGP={} decision={}",
-                            position.name, position.reason, SlotBook.exposure(position),
-                            AutomaticReview.matching(position, v), v.inventory.getOrDefault(position.item, 0),
-                            live ? v.bankItems.getOrDefault(position.item, 0L) : "unknown",
-                            v.coins, live ? v.bank : "unknown", reviewProblem);
-                }
+                String reviewProblem = orphan.status + " | Check Transactions";
+                reviewSchedule.defer(t, v.world, now, reviewProblem);
+                if (t.stockReview()) inspectedStock.add(t.id);
+                LOG.info("Standalone Flipper | review item={} reason={} reserved={} matchingGE={}"
+                                + " inventory={} liveBank={} inventoryGP={} bankGP={} decision={}",
+                        t.name, t.reason, SlotBook.exposure(t),
+                        AutomaticReview.matching(t, v), v.inventory.getOrDefault(t.item, 0),
+                        live ? v.bankItems.getOrDefault(t.item, 0L) : "unknown",
+                        v.coins, live ? v.bank : "unknown", reviewProblem);
                 orphan = null;
                 if (orphanEpoch >= 0 && bank && sessionAllowed()) {
                     Rs2Bank.closeBank();
@@ -2235,6 +2242,9 @@ public final class StandaloneFlipperScript extends Script {
         int limit = previous != null && previous.awaitingReceipt() ? 0 : retryLimit();
         boolean rebid = staged.settled(candidate, gp, limit);
         persist(staged);
+        if (previous != null && previous.awaitingReceipt())
+            recoveryStatus = candidate.name + " • " + candidate.phase + " • "
+                    + (candidate.reason.isEmpty() ? "Verified delayed receipt" : candidate.reason);
         if (rebid) recoveryStatus = "Full refund verified - comparing new bids";
         report(recoveryStatus);
     }
@@ -2249,11 +2259,17 @@ public final class StandaloneFlipperScript extends Script {
         Trade.Offer offer = v.offers.get(t.slot);
         for (Trade.Offer other : v.offers.values()) {
             if (other.item == t.item && other.slot != t.slot) {
-                review("Ambiguous matching offers");
+                review(t.collecting() ? "Slot changed during collection" : "Ambiguous matching offers");
                 return;
             }
         }
         if (t.collecting()) {
+            if (offer != null && offer.item != t.item) {
+                // A different occupant provides no collection evidence. Use the delayed
+                // two-snapshot path, including the original account/world and GP checks.
+                review("Collection unconfirmed");
+                return;
+            }
             if (v.occupied.contains(t.item) && offer == null) {
                 review("Slot changed during collection");
                 return;

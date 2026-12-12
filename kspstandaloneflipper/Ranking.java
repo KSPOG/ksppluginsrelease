@@ -14,6 +14,22 @@ final class Ranking {
         double timedNet, timedHours;
         long timedCount, forecasts, forecastNet, actualNet, forecastMinutes, actualMinutes;
 
+        // Populated in settlement order. Compute the median once per ranking rebuild.
+        private final double[] recentCycles = new double[32];
+        private int index, size;
+        private double factor = Double.NaN;
+
+        double cycleFactor() {
+            if (size < 3) return 1;
+            if (Double.isNaN(factor)) {
+                double[] sorted = java.util.Arrays.copyOf(recentCycles, size);
+                java.util.Arrays.sort(sorted);
+                double median = (sorted[(size - 1) / 2] + sorted[size / 2]) / 2;
+                factor = 1 + (median - 1) * size / (size + 10.0);
+            }
+            return factor;
+        }
+
         void add(Trade t) {
             name = t.name;
             if (t.created > 0 && t.updated > t.created) {
@@ -30,6 +46,13 @@ final class Ranking {
                 actualMinutes += elapsed;
                 double profitRatio = (double) t.net() / t.estimatedNet;
                 double timeRatio = (double) elapsed / t.estimatedMinutes;
+                if (!t.recovered && t.bankUnits == 0 && t.purchased > 0 && t.sold == t.purchased
+                        && t.cost > 0 && t.buySettledAt > t.created && t.buySettledAt <= t.updated) {
+                    recentCycles[index] = Math.max(.5, Math.min(2, timeRatio));
+                    index = (index + 1) % recentCycles.length;
+                    size = Math.min(size + 1, recentCycles.length);
+                    factor = Double.NaN;
+                }
                 profitError += Math.min(1, Math.abs(1 - profitRatio));
                 timeError += Math.min(1, Math.abs(1 - timeRatio));
                 // Penalize missed targets only. Beating a forecast is not a risk signal.
@@ -247,9 +270,7 @@ final class Ranking {
     // Cap the influence of offline gaps and unusually fast settlements.
     double cycleFactor(int id) {
         Performance p = results.get(id);
-        if (p == null || p.forecasts < 3 || p.forecastMinutes <= 0) return 1;
-        double ratio = Math.max(.5, Math.min(2, (double) p.actualMinutes / p.forecastMinutes));
-        return 1 + (ratio - 1) * p.forecasts / (p.forecasts + 10.0);
+        return p == null ? 1 : p.cycleFactor();
     }
 
     double hourly(StandaloneFlipperMarket.Quote q, long margin, int quantity) {

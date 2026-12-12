@@ -5,7 +5,8 @@ import java.util.*;
 /** One observation per reconciled bid, not per journal row or unit. */
 final class FillEvidence {
     int bids, any, full;
-    private final List<Long> seconds = new ArrayList<>();
+    private final PriorityQueue<Trade> recent = new PriorityQueue<>(
+            Comparator.comparingLong((Trade t) -> t.boughtAt).thenComparing(t -> t.id));
 
     void add(Trade t) {
         if (t.bankUnits != 0 || !t.dispatched || t.requested <= 0 || t.created <= 0) return;
@@ -20,8 +21,11 @@ final class FillEvidence {
         bids++;
         any++;
         if (t.purchased == t.requested) full++;
-        if (t.boughtAt >= t.created && t.boughtAt <= t.updated)
-            seconds.add((t.boughtAt - t.created + 999) / 1000);
+        if (!t.recovered && t.boughtAt >= t.created && t.boughtAt <= t.buySettledAt
+                && t.buySettledAt <= t.updated) {
+            recent.add(t);
+            if (recent.size() > 128) recent.remove();
+        }
     }
 
     String describe() {
@@ -30,6 +34,8 @@ final class FillEvidence {
         double p = any / (double) bids, z = 1.96, z2 = z*z;
         double center = (p + z2 / (2*bids)) / (1 + z2/bids);
         double radius = z * Math.sqrt((p*(1-p) + z2/(4*bids))/bids) / (1 + z2/bids);
+        List<Long> seconds = new ArrayList<>(recent.size());
+        for (Trade t : recent) seconds.add((t.boughtAt - t.created + 999) / 1000);
         Collections.sort(seconds);
         return sample + String.format(Locale.ROOT,
                 "   observed %.1f%% (95%% Wilson %.1f–%.1f%%)   full %.1f%%",
