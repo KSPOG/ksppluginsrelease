@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper v1.0.3
+# KSP Standalone GE Flipper v1.0.4
 
 Independent plugin. Does not read or require Flipping CoPilot, its overlays, login, or service.
 
@@ -15,3 +15,7 @@ The overlay uses a 275px preferred width, separate activity/market/recommendatio
 ## v1.0.3
 
 Unrelated occupied slots no longer block a new flip when a usable slot is free. Candidate selection excludes items already offered. Collection targets the matched slot only. The overlay displays occupied/free and owned slots, and logs individual offer states. Persistent recovery remains outstanding.
+
+## v1.0.4 transaction audit
+
+The account-scoped local journal atomically saves the most recent matched offer snapshot, including slot, state, quantity, filled quantity, price and reported transaction value. On startup the prior record is loaded for review; it is not proof of ownership and does not authorize actions. Overlay shows audit status and last observed completed buy and sale values separately, not realized profit. Automatic recovery, a complete historical ledger and net profit accounting are not included.

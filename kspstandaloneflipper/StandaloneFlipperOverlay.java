@@ -42,6 +42,10 @@ public final class StandaloneFlipperOverlay extends OverlayPanel
         line("Occupied / free", script.occupiedSlots() + " / " + script.freeSlots(), Color.WHITE);
         line("Owned offers", script.ownedSlots() + " / 1", Color.WHITE);
         line("Inventory coins", script.availableCoins() < 0 ? "Waiting for inventory" : gp(script.availableCoins()), Color.WHITE);
+        title("TRANSACTION AUDIT", Color.LIGHT_GRAY);
+        wrapped(script.recoveryStatus(), Color.WHITE);
+        line("Observed buy cost", gp(script.observedBuyCost()), Color.WHITE);
+        line("Observed sale value", gp(script.observedSaleValue()), Color.WHITE);
         title("MARKET", Color.LIGHT_GRAY);
         wrapped(script.marketStatus(), Color.WHITE);
         long age = script.marketAgeSeconds();
