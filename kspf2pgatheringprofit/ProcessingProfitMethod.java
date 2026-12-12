@@ -99,7 +99,14 @@ public enum ProcessingProfitMethod
     COOK_SALMON(25, 58, "Salmon", 329, 331, 90),
     COOK_TUNA(30, 63, "Tuna", 361, 359, 100),
     COOK_LOBSTER(40, 74, "Lobster", 379, 377, 120),
-    COOK_SWORDFISH(45, 80, "Swordfish", 373, 371, 140);
+    COOK_SWORDFISH(45, 80, "Swordfish", 373, 371, 140),
+
+    BAKE_BREAD(1, 38, "Bread", 2309, 2307, 40),
+    BAKE_REDBERRY_PIE(10, 45, "Redberry pie", 2325, 2321, 78),
+    BAKE_MEAT_PIE(20, 54, "Meat pie", 2327, 2319, 110),
+    BAKE_APPLE_PIE(30, 63, "Apple pie", 2323, 2317, 130),
+    BAKE_PLAIN_PIZZA(35, 68, "Plain pizza", 2289, 2287, 143),
+    BAKE_CAKE(40, 74, "Cake", 1891, 1889, 180);
 
     public final Skill skill;
     public final int level;
@@ -235,7 +242,8 @@ public enum ProcessingProfitMethod
         if (firstId > 0 && firstAmount > 0) inputs.add(new Ingredient(firstId, firstAmount, false));
         if (secondId > 0 && secondAmount > 0) inputs.add(new Ingredient(secondId, secondAmount, false));
         // Flour and water leave an empty pot and jug in addition to the dough.
-        this.extraSlotsPerAttempt = firstId == 1933 && secondId == 1937 ? 1 : 0;
+        // Baking a cake also returns a cake tin.
+        this.extraSlotsPerAttempt = (firstId == 1933 && secondId == 1937) || firstId == 1889 ? 1 : 0;
         this.recipe = new ProductionRecipe(skill, level, productionType, outputId, 1, inputs,
                 toolId > 0 ? List.of(toolId) : List.of(),
                 productionType == ProductionType.LEATHER_CRAFTING

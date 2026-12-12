@@ -41,6 +41,7 @@ final class KspF2pProcessingController
     private String pendingOutputDepositName;
     private long nextActionAt, lastProgressAt, lastPickAt;
     private long bankAttemptAt, nextBankDiagnosticAt;
+    private int lastBurnt;
     private int lastOutputCount, lastInputCount, failures;
     private volatile long lastProjectedGpHour;
     private volatile ProcessingProfitMethod method;
@@ -137,7 +138,10 @@ final class KspF2pProcessingController
 
     private int unitPrice(int id) { return ge == null ? 0 : ge.quote(id, false); }
 
-    private int inputPrice(int id) { return ge == null ? 0 : ge.quote(id, true); }
+    private int inputPrice(int id)
+    {
+        return ge == null ? 0 : BakedFood.cost(id, item -> ge.quote(item, true));
+    }
 
     /**
      * The inventory alone can support a batch. Checking the bank to
@@ -225,6 +229,7 @@ final class KspF2pProcessingController
             int level = Rs2Player.getRealSkillLevel(candidate.skill);
             if (level < candidate.minimumSelectionLevel || SkillGoals.reached(config, candidate.skill, level)) continue;
             boolean manual = config.processingTarget() != KspF2pGatheringProfitConfig.ProcessingTarget.AUTO;
+            if (BakedFood.stockOnly(candidate.firstId) && !hasStock(candidate)) continue;
             boolean needsInputs = !manual && !hasStock(candidate);
             if (needsInputs && config.marketScreen() && ge != null && ge.waitingForLimit(candidate)) continue;
             boolean unfunded = needsInputs && (ge == null || !ge.canFund(candidate, config));
@@ -264,6 +269,8 @@ final class KspF2pProcessingController
         departedAt = 0L;
         lastConsumableCounts.clear();
         nextActionAt = lastProgressAt = bankAttemptAt = 0L;
+        lastBurnt = next == null || BakedFood.burntId(next.firstId) == 0 ? 0
+                : Rs2Inventory.itemQuantity(BakedFood.burntId(next.firstId));
         lastOutputCount = next == null ? 0 : Rs2Inventory.itemQuantity(next.outputId);
         lastInputCount = next == null ? 0 : Rs2Inventory.itemQuantity(next.firstId);
         unsoldProduced = 0;
@@ -286,8 +293,7 @@ final class KspF2pProcessingController
     {
         if (productionBlocked || bankActionBlocked)
         {
-            status = productionBlocked ? "Production stalled: manual review"
-                    : "Bank operation stalled: manual review";
+            if (!productionBlocked) status = "Bank operation stalled: manual review";
             return;
         }
         ProcessingProfitMethod recipe = method;
@@ -356,6 +362,10 @@ final class KspF2pProcessingController
                 }
             }
         }
+        int burntId = BakedFood.burntId(recipe.firstId);
+        int burnt = burntId == 0 ? 0 : Rs2Inventory.itemQuantity(burntId);
+        boolean unexpectedBurn = burnt > lastBurnt && lastProgressAt > 0 && !Rs2Bank.isOpen();
+        lastBurnt = burnt;
         int produced = Rs2Inventory.itemQuantity(recipe.outputId);
         int remaining = Rs2Inventory.itemQuantity(recipe.firstId);
         for (ProcessingProfitMethod.Ingredient consumable : recipe.recipe.consumables())
@@ -386,6 +396,12 @@ final class KspF2pProcessingController
         }
         lastOutputCount = produced;
         lastInputCount = remaining;
+        if (unexpectedBurn && config.pauseOnBurn())
+        {
+            productionBlocked = true;
+            status = "Unexpected burn: check Cooking level";
+            return;
+        }
 
         if (now < nextActionAt) return;
         if (Rs2Player.isAnimating())
@@ -399,6 +415,7 @@ final class KspF2pProcessingController
         // A bank trip ends each batch; prefer the selected recipe while stock
         // remains, and return to AUTO selection when its inputs are exhausted.
         if (Rs2Bank.isOpen() || !hasInventoryInputs(recipe)
+                || (recipe == ProcessingProfitMethod.BAKE_CAKE && remaining > Rs2Inventory.emptySlotCount())
                 || (recipe.productionType == ProcessingProfitMethod.ProductionType.ANVIL_SMITHING
                 && AnvilProduction.hasMixedBars(recipe.firstId, Rs2Inventory::itemQuantity)))
         {
@@ -505,6 +522,14 @@ final class KspF2pProcessingController
                 status = "Withdrawing " + recipe.toolName;
                 trackBankAction(recipe.toolId);
                 Rs2Bank.withdrawOne(recipe.toolId);
+                nextActionAt = now + ACTION_GAP_MS;
+                return;
+            }
+            if (recipe == ProcessingProfitMethod.BAKE_CAKE && remaining > Rs2Inventory.emptySlotCount())
+            {
+                status = "Making room for returned cake tins";
+                trackBankAction(recipe.firstId);
+                Rs2Bank.depositAll();
                 nextActionAt = now + ACTION_GAP_MS;
                 return;
             }
@@ -747,7 +772,10 @@ final class KspF2pProcessingController
                         nextActionAt = now + ACTION_GAP_MS;
                         return;
                     }
-                    boolean dispatched = jewellery
+                    if (burntId != 0 && Rs2Inventory.get(recipe.firstId) == null) return;
+                    boolean dispatched = burntId != 0
+                            ? Rs2Inventory.useUnNotedItemOnObject(Rs2Inventory.get(recipe.firstId).getName(), station)
+                            : jewellery
                             ? Rs2Inventory.useUnNotedItemOnObject("Gold bar", station)
                             : station.click(spinning ? "Spin" : rangeCooking ? "Cook" : anvil ? "Smith" : "Smelt");
                     if (dispatched)

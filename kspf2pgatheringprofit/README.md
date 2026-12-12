@@ -605,3 +605,9 @@ The test does not start a client or place trades. Live verification still needs 
 The plugin descriptor remains at 0.0.35 pending release validation.
 
 With market screening enabled, production restocks also check Microbot's per-item four-hour trade limits. Each missing input can reduce the batch, including tools and thread. The plugin accounts for its own collected buy quantities over the preceding four hours in this session. It cannot see purchases before startup, manual purchases or buys by other plugins. If a limit is missing or too low for the minimum batch, automatic recipe selection skips that restock for five minutes. Already owned materials remain usable.
+
+## Range baking
+
+Bread, redberry pie, meat pie, apple pie, plain pizza and cake use the Edgeville stove. Selection requires the ordinary range threshold in the [Cooking burn table](https://oldschool.runescape.wiki/w/Cooking/Burn_level). An unexpected burnt bake pauses new production by default. Turning off that option banks burnt items on the next deposit.
+
+Bring prepared uncooked pizza or uncooked cake. These two inputs are never ordered. Cost estimates use pizza base, tomato and cheese, or flour, milk and egg. The cake tin returns, so a fresh cake batch reserves 14 spaces for tins. The existing-stock sale scan skips the six new baked foods. The plugin can still queue newly produced and deposited food for sale.

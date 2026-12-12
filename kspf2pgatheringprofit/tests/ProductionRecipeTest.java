@@ -21,7 +21,7 @@ public final class ProductionRecipeTest
             if (method.secondId > 0)
                 check(recipe.ingredients().get(1).quantity == method.secondAmount);
         }
-        check(ProcessingProfitMethod.values().length == 83);
+        check(ProcessingProfitMethod.values().length == 89);
         int jewelleryCount = 0;
         for (ProcessingProfitMethod method : ProcessingProfitMethod.values())
         {
@@ -142,7 +142,7 @@ public final class ProductionRecipeTest
         {
             check(expected.getMessage().contains("duplicate"));
         }
-        System.out.println("Production recipe and batch tests passed (83 recipes, including 18 legacy definitions).");
+        System.out.println("Production recipe and batch tests passed (89 recipes, including 18 legacy definitions).");
     }
 
     private static ProductionRecipe create(List<Ingredient> inputs)

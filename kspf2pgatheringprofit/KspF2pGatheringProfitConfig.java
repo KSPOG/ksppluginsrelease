@@ -82,7 +82,8 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
         SMITH_RUNE_WARHAMMER, SMITH_RUNE_PLATEBODY, SPIN_WOOL,
         COOK_SHRIMPS, COOK_ANCHOVIES, COOK_SARDINE, COOK_HERRING,
         COOK_TROUT, COOK_PIKE, COOK_SALMON, COOK_TUNA,
-        COOK_LOBSTER, COOK_SWORDFISH
+        COOK_LOBSTER, COOK_SWORDFISH,
+        BAKE_BREAD, BAKE_REDBERRY_PIE, BAKE_MEAT_PIE, BAKE_APPLE_PIE, BAKE_PLAIN_PIZZA, BAKE_CAKE
     }
     enum CombatTarget {
         AUTO, CHICKENS, COWS, MONKEYS, BEARS, IMPS, WIZARDS,
@@ -354,4 +355,9 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
             description = "Require recent hourly output prices, volume and verified GE input limits for restocks.",
             section = processingSection, position = 17)
     default boolean marketScreen() { return false; }
+
+    @ConfigItem(keyName = "pauseOnBurn", name = "Pause after a burnt bake",
+            description = "Pause baking for review if a burnt product appears at the expected no-burn level. Otherwise bank it.",
+            section = processingSection, position = 18)
+    default boolean pauseOnBurn() { return true; }
 }

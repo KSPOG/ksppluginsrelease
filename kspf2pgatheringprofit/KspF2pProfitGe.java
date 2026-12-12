@@ -402,6 +402,7 @@ final class KspF2pProfitGe
     {
         if (recipe == null) return false;
         if (ownedUnits(recipe) > 0) return true;
+        if (BakedFood.stockOnly(recipe.firstId)) return false;
         return config.geAutoTrade() && config.geAutoBuy()
                 && affordableUnits(recipe, config) >= minimumPurchaseUnits(config)
                 && recipeCost(recipe, minimumPurchaseUnits(config)) > 0L;
@@ -414,7 +415,7 @@ final class KspF2pProfitGe
         var protectedInputs = protectedInputIds(active);
         for (ProcessingProfitMethod method : ProcessingProfitMethod.values())
         {
-            if (protectedInputs.contains(method.outputId))
+            if (BakedFood.burntId(method.firstId) != 0 || protectedInputs.contains(method.outputId))
                 continue;
             long owned = (long) bankCount(method.outputId)
                     + Rs2Inventory.itemQuantity(method.outputName, true);
@@ -634,7 +635,7 @@ final class KspF2pProfitGe
      */
     boolean ensureRecipe(ProcessingProfitMethod recipe, KspF2pGatheringProfitConfig config)
     {
-        if (!config.geAutoTrade() || !config.geAutoBuy() || recipe == null) return false;
+        if (!config.geAutoTrade() || !config.geAutoBuy() || recipe == null || BakedFood.stockOnly(recipe.firstId)) return false;
         if (isBusy()) return true;
         if (!ensureFundingSnapshot()) return true;
         if (restockDisabled(config))
