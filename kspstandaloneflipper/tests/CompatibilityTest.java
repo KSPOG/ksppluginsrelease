@@ -28,6 +28,7 @@ public final class CompatibilityTest {
                     SmartLogoutTitle.class,
                     RebidLedger.class,
                     ReceiptRecovery.class,
+                    ReviewEvidence.class,
                     History.class,
                     ProfitDashboard.class,
                     Ranking.class,

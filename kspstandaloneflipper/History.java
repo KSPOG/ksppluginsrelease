@@ -42,8 +42,14 @@ final class History {
     static final class ArchiveRequest {
         final String id;
         final long originalGP;
+        final ReviewEvidence confirmed;
 
         ArchiveRequest(String id, long originalGP) {
+            this(id, originalGP, null);
+        }
+
+        ArchiveRequest(String id, long originalGP, ReviewEvidence confirmed) {
+            this.confirmed = confirmed;
             this.id = id;
             this.originalGP = originalGP;
         }
@@ -64,6 +70,21 @@ final class History {
 
     ArchiveRequest takeRequest() {
         return request.getAndSet(null);
+    }
+
+    void confirmReview(ReviewEvidence evidence) {
+        long ticket = generation.get();
+        post(ticket, () -> {
+            if (frame == null) return;
+            String[] options = {"Keep in REVIEW", "I resolved this trade — archive"};
+            int choice = JOptionPane.showOptionDialog(frame, evidence.summary,
+                    "Verify manual resolution", JOptionPane.DEFAULT_OPTION,
+                    JOptionPane.WARNING_MESSAGE, null, options, options[0]);
+            if (ticket != generation.get() || frame == null) return;
+            if (choice == 1) {
+                request.compareAndSet(null, new ArchiveRequest(evidence.id, 0, evidence));
+            } else archiveStatus.setText("Kept in REVIEW");
+        });
     }
 
     private volatile boolean dismissed;
@@ -237,7 +258,8 @@ final class History {
             t.reprices,
             t.reason,
             t.diagnostic(),
-            ProfitDashboard.estimate(t)
+            ProfitDashboard.estimate(t),
+            t.id
         };
     }
 
@@ -426,6 +448,11 @@ final class History {
                     String id = model.getValueAt(index, 18).toString();
                     String item = model.getValueAt(index, 2) + " x " + model.getValueAt(index, 4);
                     long gp = 0;
+                    if (((Number) model.getValueAt(index, 6)).intValue() > 0) {
+                        archiveStatus.setText("Inspecting journal and live bank stock");
+                        request.compareAndSet(null, new ArchiveRequest(id, 0));
+                        return;
+                    }
                     if (legacyIds.contains(id)) {
                         String input =
                                 JOptionPane.showInputDialog(
@@ -562,7 +589,8 @@ final class History {
                         "Resales",
                         "Review",
                         "Recovery / accounting",
-                        "Est. profit (GP)");
+                        "Est. profit (GP)",
+                        "Transaction");
         JTable slots = new JTable(managed);
         slots.setAutoCreateRowSorter(true);
         slots.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
@@ -577,6 +605,22 @@ final class History {
         committed = new JLabel();
         live.add(committed, BorderLayout.NORTH);
         live.add(new JScrollPane(slots));
+        JButton inspect = new JButton("Review selected purchase");
+        inspect.addActionListener(e -> {
+            int selected = slots.getSelectedRow();
+            int row = selected < 0 ? -1 : slots.convertRowIndexToModel(selected);
+            if (row < 0 || !"REVIEW".equals(managed.getValueAt(row, 2))
+                    || ((Number) managed.getValueAt(row, 4)).intValue() <= 0) {
+                JOptionPane.showMessageDialog(frame, "Select a purchased REVIEW trade. "
+                        + "Use Transactions for zero-fill recovery.");
+                return;
+            }
+            String id = managed.getValueAt(row, 14).toString();
+            tabs.setSelectedComponent(transactions);
+            archiveStatus.setText("Inspecting journal and live bank stock");
+            request.compareAndSet(null, new ArchiveRequest(id, 0));
+        });
+        live.add(inspect, BorderLayout.SOUTH);
         tabs.addTab("Managed slots", live);
         effective = readOnly("Setting", "Effective value", "Reason / source");
         JTable settings = new JTable(effective);

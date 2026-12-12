@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 2.3.6
+# KSP Standalone GE Flipper 2.3.7
 
 Start near a GE clerk with inventory coins and two empty inventory spaces. Scan mode is the default.
 Enable **Execute offers** to use available GE slots (three F2P or eight members). Avoid changing offers, coins or stock while
@@ -282,10 +282,22 @@ Success preserves the REVIEW entry, appends an ARCHIVED snapshot under the same 
 and excludes the item for the stale interval across restarts. Other items can scan again.
 Recovery never collects, cancels or resubmits an offer, moves funds or books profit.
 
-For manual review, disable execution and stop the plugin. Check the GE, inventory and bank. Preserve
-the account file and .bak before any repair. A backup can be restored by copying it over the primary
-while stopped after checking it against current offers. Never discard an unresolved order to resume.
-Old observations cannot establish a full cost basis and stay in the journal outside the results table.
+### Purchased items missing after a disconnect
+
+Disable **Execute offers** and keep the plugin running. Check the GE and your actual
+trade history. Leave the bank closed for two seconds, then open it yourself. In
+**Managed slots**, select one purchased REVIEW and click **Review selected purchase**.
+The **Archive reviewed trade** button on **Transactions** opens the same inspection.
+The plugin reads the live bank without withdrawing, depositing or claiming stock.
+A matching offer or stock in either container blocks the archive.
+
+Check the recorded fills, cost, GP evidence and transaction ID. Missing items and
+empty slots cannot establish a sale. Keep the trade in REVIEW if its outcome is
+unknown. Only if you independently resolved it, confirm the archive within two
+minutes while keeping the bank open. The plugin checks the evidence again, appends
+an ARCHIVED record and releases only that transaction's exposure. It never credits
+GP or changes prior profit. Repeat separately for any other resolved transaction.
+Preserve the journal and its backup.
 
 Use the **Transactions** tab for sortable history. Type a filter and press Enter.
 Export writes visible rows to a new file. Time windows are rolling 24 hours and 7 days.
@@ -320,9 +332,9 @@ done
 ```
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 25 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 26 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 2.3.6 is a development build
+profile return and hot unload require in-client validation. Version 2.3.7 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -330,9 +342,9 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 2.3.6 |
+| Area | Existing flipper | Standalone 2.3.7 |
 |---|---|---|
-| Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 27 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
+| Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 32 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |
 | Offer lifecycle | Resolves highlighted widgets | Multiple verified slots, individual collection, recovery, cancellation and bounded replacements. Unrelated offers are excluded. |
 | Travel and bank | Auto-walk, inventory preparation and withdrawals | Start near GE. No auto-walk, bulk deposit or liquidation of prior stock. Live bank balance and optional capped coin funding are supported. |
@@ -353,6 +365,12 @@ java -ea -cp "$out:$cp" net.runelite.client.plugins.microbot.kspstandaloneflippe
 ```
 
 ## Changelog and Discord release notes
+
+**KSP Standalone GE Flipper 2.3.7 • dev**
+
+- Inspect purchased reviews independently from Managed slots or Transactions.
+- Check retained journal evidence and fresh bank stock before manual confirmation.
+- Show the released exposure and remaining committed GP without estimating settlement.
 
 **KSP Standalone GE Flipper 2.3.6 • dev**
 

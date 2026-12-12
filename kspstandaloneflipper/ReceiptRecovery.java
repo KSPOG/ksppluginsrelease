@@ -21,6 +21,10 @@ final class ReceiptRecovery {
         }
     }
 
+    Long baseline(String id) {
+        return balances.get(id);
+    }
+
     void clear() {
         samples.clear();
     }
