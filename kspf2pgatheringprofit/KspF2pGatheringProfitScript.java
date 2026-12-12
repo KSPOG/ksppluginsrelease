@@ -194,6 +194,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
             }
             combatController.flushConfirmedDeposits();
             refreshQueuedSales();
+            processingController.pollHistory(config.marketScreen());
             // GE owns the scheduler while placing/monitoring/collecting an
             // offer, preventing competing bank and production clicks.
             if (geController.tick(config, isProcessingMode() ? processingController.method() : null)) return;
@@ -1431,6 +1432,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     private volatile long sampledCoins;
     private long coinsSampleAt;
     long observedCoins() { return sampledCoins; }
+    MarketHistory.Summary currentMarket() { return processingController.currentMarket(); }
     int observedRate() { return processingController.observedRate(); }
     int batchAttempts() { return processingController.batchAttempts(); }
     int plannedBatch() { return processingController.plannedBatch(); }

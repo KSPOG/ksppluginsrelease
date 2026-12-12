@@ -215,6 +215,12 @@ public class KspF2pGatheringProfitOverlay extends OverlayPanel
         else if (script.isProcessingMode() && config.showProduction())
         {
             line("Items produced", String.format("%,d", script.getGathered()));
+            MarketHistory.Summary market = script.currentMarket();
+            if (market != null)
+            {
+                line("Market volume/h", String.format("%,d", market.hourlyVolume));
+                line("Price trend", String.format("%+.1f%%", market.trend * 100));
+            }
             if (script.observedRate() > 0)
                 line("Observed attempts/h", String.format("%,d", script.observedRate()));
             if (script.plannedBatch() > 0)

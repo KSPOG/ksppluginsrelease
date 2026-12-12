@@ -46,6 +46,19 @@ final class KspF2pProcessingController
     private volatile ProcessingProfitMethod method;
     private volatile String status = "Waiting for processing recipe";
     private volatile long grossOutputValue, inputCost;
+    private final MarketHistory marketHistory = new MarketHistory();
+    private boolean screen;
+    private volatile MarketHistory.Summary currentMarket;
+
+    void pollHistory(boolean enabled)
+    {
+        screen = enabled;
+        marketHistory.poll(enabled);
+        currentMarket = enabled && method != null ? marketHistory.lookup(method.outputId) : null;
+    }
+
+    MarketHistory.Summary currentMarket() { return currentMarket; }
+
     private ProductionPolicy policy = new ProductionPolicy();
     private final Map<ProcessingProfitMethod, ProductionPace> pace = new java.util.EnumMap<>(ProcessingProfitMethod.class);
     private long departedAt;
@@ -62,6 +75,9 @@ final class KspF2pProcessingController
     void start(KspF2pProfitGe ge)
     {
         this.ge = ge;
+        screen = false;
+        marketHistory.clear();
+        currentMarket = null;
         policy = new ProductionPolicy();
         pace.clear();
         unsoldProduced = 0;
@@ -89,6 +105,8 @@ final class KspF2pProcessingController
     {
         method = null;
         ge = null;
+        marketHistory.clear();
+        currentMarket = null;
         status = "Stopped";
     }
 
@@ -107,7 +125,14 @@ final class KspF2pProcessingController
 
     private java.util.OptionalInt projectedMargin(ProcessingProfitMethod recipe)
     {
-        return recipe.recipe.estimatedProfitPerHour(this::inputPrice, unitPrice(recipe.outputId));
+        int output = unitPrice(recipe.outputId);
+        if (screen)
+        {
+            MarketHistory.Summary history = marketHistory.lookup(recipe.outputId);
+            if (history == null || history.hourlyVolume <= 0) return java.util.OptionalInt.empty();
+            output = history.conservativePrice(output);
+        }
+        return recipe.recipe.estimatedProfitPerHour(this::inputPrice, output);
     }
 
     private int unitPrice(int id) { return ge == null ? 0 : ge.quote(id, false); }
@@ -160,8 +185,12 @@ final class KspF2pProcessingController
     private double paceFactor(KspF2pGatheringProfitConfig config, ProcessingProfitMethod candidate)
     {
         ProductionPace measured = pace.get(candidate);
-        return !config.adaptivePace() || measured == null ? 1
+        double factor = !config.adaptivePace() || measured == null ? 1
                 : measured.factor(candidate.unitsHour, System.currentTimeMillis());
+        if (!screen) return factor;
+        MarketHistory.Summary history = marketHistory.lookup(candidate.outputId);
+        return history == null ? 0 : Math.min(factor, history.capacity(
+                candidate.unitsHour * candidate.recipe.successProbability() * candidate.outputQuantity));
     }
 
     double selectionScore(KspF2pGatheringProfitConfig config, ProcessingProfitMethod candidate,
@@ -289,6 +318,7 @@ final class KspF2pProcessingController
                     return;
                 }
                 choose(next);
+                if (screen && next == null) status = "No eligible recipe with fresh market history";
             }
             return;
         }
