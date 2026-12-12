@@ -51,6 +51,11 @@ public final class CostBasisTest
             b.buy(440, 1, 100, 0);
             b.sale(13, 440, 1, 2000, 1, 100);
             check(b.matched() == 40 && b.unknownSales() == 3);
+        b.buy(440, 2, 200, 0);
+        check(b.unrealized(id -> 0).isEmpty());
+        check(b.unrealized(id -> 100).orElseThrow() == 74);
+        b.batch(IRON_BAR, 2, 0, 0, 2, 0, 0, 0);
+        check(b.writeOffs() == 200 && b.matched() == 40);
             System.out.println("Tracked inventory, batch cost, partial sales, uncertain stock and replay passed.");
         }
         finally

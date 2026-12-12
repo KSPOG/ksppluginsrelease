@@ -25,6 +25,33 @@ final class GeCollectionJournal
     final PerformanceHistory performance = new PerformanceHistory();
     final CostBasis basis = new CostBasis();
     private final long openingMargin;
+    private final long openedAt = System.currentTimeMillis();
+    private volatile java.util.OptionalLong unrealized = java.util.OptionalLong.empty();
+    private long revalueAt;
+
+    java.util.OptionalLong unrealized() { return unrealized; }
+
+    void revalue(MarketQuoteCache market, long now)
+    {
+        if (now < revalueAt) return;
+        revalueAt = now + 5000;
+        try
+        {
+            unrealized = basis.unrealized(market::cachedSell);
+        }
+        catch (ArithmeticException overflow)
+        {
+            unrealized = java.util.OptionalLong.empty();
+        }
+    }
+
+    java.util.OptionalLong hourlyMargin(long now)
+    {
+        long elapsed = now - openedAt;
+        return elapsed < 60000 ? java.util.OptionalLong.empty()
+                : java.util.OptionalLong.of(Math.round(sessionMargin() * 3600000.0 / elapsed));
+    }
+
     long sessionMargin() { return basis.matched() - openingMargin; }
     private volatile long purchases;
     private volatile long receipts;

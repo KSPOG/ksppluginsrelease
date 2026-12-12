@@ -1488,6 +1488,8 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     private volatile long sampledCoins;
     private long coinsSampleAt;
     long observedCoins() { return sampledCoins; }
+    long buySeconds() { return processingController.buySeconds(); }
+    long saleSeconds() { return processingController.saleSeconds(); }
     MarketHistory.Summary currentMarket() { return processingController.currentMarket(); }
     ProcessingProfitMethod currentProduction() { return processingController.method(); }
     int observedRate() { return processingController.observedRate(); }

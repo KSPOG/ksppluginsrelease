@@ -76,7 +76,41 @@ final class KspF2pProcessingController
     {
         return recipe.recipe.estimatedXpPerHour(success(recipe));
     }
+
     private volatile MarketHistory.Summary currentMarket;
+    private volatile long buySeconds = -1, saleSeconds = -1;
+    private long marketSampleAt;
+
+    long buySeconds() { return buySeconds; }
+    long saleSeconds() { return saleSeconds; }
+
+    private void sampleMarket(ProcessingProfitMethod active)
+    {
+        long now = System.currentTimeMillis();
+        if (now < marketSampleAt) return;
+        marketSampleAt = now + 5000;
+        int units = plannedBatch > 0 ? plannedBatch : ProductionBatchCalculator.units(
+                active.recipe, id -> 100, id -> 0, 28, 28, active.extraSlotsPerAttempt);
+        if (units <= 0) return;
+        saleSeconds = currentMarket.marketSeconds(
+                (long) Math.ceil(units * active.outputQuantity * success(active)), false);
+        long total = 0;
+        for (var input : active.recipe.requirementsFor(units).entrySet())
+        {
+            int id = input.getKey();
+            long missing = input.getValue() - available(id);
+            if (missing <= 0) continue;
+            MarketHistory.Summary data = BakedFood.stockOnly(id) ? null : marketHistory.lookup(id);
+            long seconds = data == null ? -1 : data.marketSeconds(missing, true);
+            if (seconds < 0)
+            {
+                total = -1;
+                break;
+            }
+            total += seconds;
+        }
+        buySeconds = total;
+    }
 
     void pollHistory(KspF2pGatheringProfitConfig config)
     {
@@ -85,7 +119,10 @@ final class KspF2pProcessingController
         cookingLevel = Rs2Player.getRealSkillLevel(Skill.COOKING);
         screen = enabled;
         marketHistory.poll(enabled);
-        currentMarket = enabled && method != null ? marketHistory.lookup(method.outputId) : null;
+        ProcessingProfitMethod active = method;
+        currentMarket = enabled && active != null ? marketHistory.lookup(active.outputId) : null;
+        if (currentMarket != null) sampleMarket(active);
+        else buySeconds = saleSeconds = -1;
     }
 
     MarketHistory.Summary currentMarket() { return currentMarket; }
@@ -121,6 +158,8 @@ final class KspF2pProcessingController
         pendingOutputDepositName = null;
         method = null;
         plannedBatch = batchAttempts = observedRate = 0;
+        buySeconds = saleSeconds = -1;
+        marketSampleAt = 0L;
         inventoryApproved = false;
         departedAt = 0L;
         lastConsumableCounts.clear();
@@ -299,6 +338,8 @@ final class KspF2pProcessingController
             LOG.info("KSP processing method change | previous={} unbankedOutputs={}", method, unsoldProduced);
         method = next;
         plannedBatch = batchAttempts = observedRate = 0;
+        buySeconds = saleSeconds = -1;
+        marketSampleAt = 0L;
         inventoryApproved = false;
         departedAt = 0L;
         lastConsumableCounts.clear();

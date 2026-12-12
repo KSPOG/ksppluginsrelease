@@ -186,7 +186,11 @@ public class KspF2pGatheringProfitOverlay extends OverlayPanel
                 {
                     CostBasis costs = journal.basis;
                     line("Tracked stock cost", gp(costs.inventoryCost()));
+                    var unrealized = journal.unrealized();
+                    line("Est. unrealized", unrealized.isPresent() ? gp(unrealized.getAsLong()) : "Missing quote");
+                    if (costs.writeOffs() > 0) line("Failed batch costs", gp(costs.writeOffs()));
                     line("Matched session", gp(journal.sessionMargin()));
+                    journal.hourlyMargin(System.currentTimeMillis()).ifPresent(value -> line("Matched GP/h", gp(value)));
                     line("Matched today UTC", gp(costs.day(System.currentTimeMillis())));
                     line("Matched lifetime", gp(costs.matched()));
                     if (costs.soldCost() > 0)
@@ -234,6 +238,8 @@ public class KspF2pGatheringProfitOverlay extends OverlayPanel
             if (market != null)
             {
                 line("Market volume/h", String.format("%,d", market.hourlyVolume));
+                if (script.buySeconds() > 0) line("Input volume time", elapsed(script.buySeconds() * 1000));
+                if (script.saleSeconds() > 0) line("Sale volume time", elapsed(script.saleSeconds() * 1000));
                 line("Price trend", String.format("%+.1f%%", market.trend * 100));
             }
             ProcessingProfitMethod recipe = script.currentProduction();
