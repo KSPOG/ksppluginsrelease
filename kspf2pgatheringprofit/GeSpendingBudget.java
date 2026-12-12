@@ -33,6 +33,17 @@ final class GeSpendingBudget
         return Objects.hash(reserve, spendable);
     }
 
+    static GeSpendingBudget configured(long balance, KspF2pGatheringProfitConfig config)
+    {
+        long fixed = Math.max(config.geCoinReserve(), config.protectCoinGoal() ? config.coinGoal() : 0);
+        GeSpendingBudget available = calculate(balance, fixed, config.geCoinReservePercent(), 0);
+        int percent = Math.max(0, Math.min(100, config.reinvestPercent()));
+        long coins = available.spendable;
+        long permitted = coins / 100 * percent + coins % 100 * percent / 100;
+        long cap = config.geMaxSpendGp();
+        return new GeSpendingBudget(available.reserve, cap > 0 ? Math.min(permitted, cap) : permitted);
+    }
+
     static GeSpendingBudget calculate(long balance, long fixedReserve, int percentage, long cap)
     {
         long coins = Math.max(0, balance);

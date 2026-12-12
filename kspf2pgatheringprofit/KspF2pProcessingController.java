@@ -39,6 +39,7 @@ final class KspF2pProcessingController
     private int bankActionItemId, bankActionQuantityBefore, bankActionFailures;
     private int pendingOutputBeforeDeposit, pendingOutputDepositId;
     private String pendingOutputDepositName;
+    private boolean sellPendingDeposit;
     private long nextActionAt, lastProgressAt, lastPickAt;
     private long bankAttemptAt, nextBankDiagnosticAt;
     private int lastBurnt;
@@ -234,15 +235,17 @@ final class KspF2pProcessingController
         needsFunding = false;
         ProcessingProfitMethod best = null;
         double bestScore = Double.NEGATIVE_INFINITY;
+        boolean priority = false;
         for (ProcessingProfitMethod candidate : ProcessingProfitMethod.values())
         {
             if (filter != null && candidate.skill != filter) continue;
+            if (!SkillGoals.allows(config, candidate.skill)) continue;
             if (config.processingTarget() != KspF2pGatheringProfitConfig.ProcessingTarget.AUTO
                     && !candidate.name().equals(config.processingTarget().name())) continue;
             int level = Rs2Player.getRealSkillLevel(candidate.skill);
             if (level < candidate.minimumSelectionLevel || SkillGoals.reached(config, candidate.skill, level)) continue;
             boolean manual = config.processingTarget() != KspF2pGatheringProfitConfig.ProcessingTarget.AUTO;
-            if (BakedFood.stockOnly(candidate.firstId) && !hasStock(candidate)) continue;
+            if ((config.stockOnly() || BakedFood.stockOnly(candidate.firstId)) && !hasStock(candidate)) continue;
             boolean needsInputs = !manual && !hasStock(candidate);
             if (needsInputs && config.marketScreen() && ge != null && ge.waitingForLimit(candidate)) continue;
             boolean unfunded = needsInputs && (ge == null || !ge.canFund(candidate, config));
@@ -261,8 +264,10 @@ final class KspF2pProcessingController
             }
             if (manual) return candidate;
             double score = selectionScore(config, candidate, value, xp);
-            if (score > bestScore)
+            boolean preferred = SkillGoals.preferred(config, candidate.skill);
+            if (SkillGoals.better(preferred, score, priority, bestScore))
             {
+                priority = preferred;
                 best = candidate;
                 bestScore = score;
             }
@@ -341,7 +346,8 @@ final class KspF2pProcessingController
                     return;
                 }
                 choose(next);
-                if (screen && next == null) status = "No eligible recipe with fresh market history";
+                if (next == null && config.stockOnly()) status = "No eligible recipe with owned inputs";
+                else if (screen && next == null) status = "No eligible recipe with fresh market history";
             }
             return;
         }
@@ -493,6 +499,7 @@ final class KspF2pProcessingController
                     pendingOutputDepositId = recipe.outputId;
                     pendingOutputBeforeDeposit = produced;
                     pendingOutputDepositName = recipe.outputName;
+                    sellPendingDeposit = config.geAutoTrade() && config.geAutoSell();
                 }
                 trackBankAction(unwantedId);
                 Rs2Bank.depositAllExcept(keep.toArray(new Integer[0]));
@@ -833,17 +840,28 @@ final class KspF2pProcessingController
             carried.merge(recipe.outputId, Math.max(0, unsoldProduced), Math::max);
     }
 
+    boolean awaitingDeposit()
+    {
+        return unsoldProduced > 0 || pendingOutputDepositId > 0 || bankActionAt > 0;
+    }
+
+    static int depositedProducts(int made, int before, int left)
+    {
+        return Math.max(0, Math.min(made, before - Math.max(0, left)));
+    }
+
     private void confirmDepositedOutputs()
     {
         if (pendingOutputDepositId <= 0 || ge == null) return;
         int left = Rs2Inventory.itemQuantity(pendingOutputDepositId);
         if (left >= pendingOutputBeforeDeposit) return;
-        int deposited = pendingOutputBeforeDeposit - left;
-        int toSell = Math.min(unsoldProduced, deposited);
+        int toSell = depositedProducts(unsoldProduced, pendingOutputBeforeDeposit, left);
         if (toSell > 0)
         {
-            // The GE bank reconciliation owns the absolute output quantity.
-            // Do not add a second delta for the same deposit.
+            // A later bank reconciliation replaces absolute quantities. Stock-only
+            // recipes and baked foods can complete without such a scan.
+            if (sellPendingDeposit)
+                ge.recordSale(pendingOutputDepositId, pendingOutputDepositName, toSell);
             unsoldProduced -= toSell;
         }
         pendingOutputDepositId = pendingOutputBeforeDeposit = 0;

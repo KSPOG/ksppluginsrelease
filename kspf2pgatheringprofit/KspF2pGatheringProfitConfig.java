@@ -50,6 +50,7 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
         @Override
         public String toString() { return label; }
     }
+    enum AutoScope { CONFIGURED, GATHERING_ONLY, PROCESSING_ONLY, SKILL_GOALS_ONLY }
     enum SkillMode { AUTO, MINING, WOODCUTTING, FISHING, COMBAT, COOKING, CRAFTING, SMITHING }
     enum MiningTarget { AUTO, COPPER, TIN, IRON, COAL, MITHRIL, ADAMANTITE, RUNITE }
     enum WoodcuttingTarget { AUTO, TREE, OAK, WILLOW, YEW }
@@ -365,4 +366,30 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
             description = "Requires Save GE history. Excludes unmatched stock and unverified receipts.",
             section = overlaySection, position = 5)
     default boolean showBasis() { return false; }
+
+    @ConfigItem(keyName = "autoScope", name = "AUTO activity scope",
+            description = "Configured uses existing toggles. Other choices restrict AUTO to the named activities.",
+            section = trainingSection, position = 7)
+    default AutoScope autoScope() { return AutoScope.CONFIGURED; }
+
+    @ConfigItem(keyName = "preferGoals", name = "Prioritize unfinished goals",
+            description = "Rank eligible skills with unfinished goals ahead of other activities in AUTO.",
+            section = trainingSection, position = 8)
+    default boolean preferGoals() { return false; }
+
+    @ConfigItem(keyName = "stockOnly", name = "Owned processing inputs only",
+            description = "Use existing inputs. Skip processing purchases and automatic capital recovery.",
+            section = processingSection, position = 19)
+    default boolean stockOnly() { return false; }
+
+    @ConfigItem(keyName = "reinvestPercent", name = "Reinvest per restock (%)",
+            description = "Use at most this percentage of coins left after reserves, before the spending cap.",
+            section = capitalSection, position = 15)
+    @Range(min = 0, max = 100)
+    default int reinvestPercent() { return 100; }
+
+    @ConfigItem(keyName = "protectCoinGoal", name = "Protect coin goal",
+            description = "Keep the coin goal as an additional minimum balance during purchases.",
+            section = capitalSection, position = 16)
+    default boolean protectCoinGoal() { return false; }
 }

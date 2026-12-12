@@ -226,7 +226,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
                     }
                 }
                 if (!auditProcessingBank()) return;
-                if (Rs2Bank.isOpen() && config.autoIncludeProcessing()
+                if (Rs2Bank.isOpen() && SkillGoals.includeProcessing(config)
                         && processingController.method() == null
                         && processingController.selectBest(config, null) == null
                         && processingController.needsFunding()
@@ -236,7 +236,8 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
                 if (effectiveMode == null || now - lastAutoDecisionAt >= decisionInterval
                         || isProcessingSkill(effectiveMode) && processingController.method() == null)
                 {
-                    if (!Rs2Player.isInCombat() && !Rs2Player.isInteracting()
+                    if ((!isProcessingSkill(effectiveMode) || !processingController.awaitingDeposit())
+                            && !Rs2Player.isInCombat() && !Rs2Player.isInteracting()
                             && !Rs2Player.isAnimating() && !Rs2Player.isMoving()
                             && Rs2Walker.getCurrentTarget() == null)
                         evaluateAutoProfit();
@@ -244,7 +245,8 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
                 selected = effectiveMode;
                 if (selected == null)
                 {
-                    status = "No unlocked, stocked profitable method; retrying";
+                    status = config.autoScope() == KspF2pGatheringProfitConfig.AutoScope.SKILL_GOALS_ONLY
+                            ? "No eligible unfinished skill goal" : "No unlocked, stocked profitable method; retrying";
                     return;
                 }
             }
@@ -345,7 +347,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
 
     private boolean auditProcessingBank()
     {
-        boolean processingEnabled = config.autoIncludeProcessing()
+        boolean processingEnabled = SkillGoals.includeProcessing(config)
                 || isProcessingSkill(config.skillMode());
         if (!processingEnabled || initialBankAuditComplete) return true;
         // A selected processing recipe can start directly with inventory
@@ -400,18 +402,19 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     {
         evaluate();
         KspF2pGatheringProfitConfig.SkillMode winner = method == null ? null : toMode(method.skill);
-        double best = method == null ? -1 : score(gpHour, xpHour);
+        double best = method == null ? Double.NEGATIVE_INFINITY : score(gpHour, xpHour);
         String chosen = method == null ? "none" : method.name();
         int comparableGp = method == null ? 0 : gpHour;
 
-        if (config.autoIncludeCombat())
+        boolean priority = method != null && SkillGoals.preferred(config, method.skill);
+        if (config.autoScope() == KspF2pGatheringProfitConfig.AutoScope.CONFIGURED && config.autoIncludeCombat())
         {
             CombatProfitMethod combat = combatController.previewAutoCandidate();
             if (combat != null)
             {
                 int combatGp = combatController.projectedProfitPerHour(combat);
                 double rating = score(combatGp, combatController.estimatedXpPerHour(combat));
-                if (rating > best)
+                if (!priority && rating > best)
                 {
                     best = rating;
                     comparableGp = combatGp;
@@ -421,14 +424,14 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
             }
         }
 
-        ProcessingProfitMethod processing = config.autoIncludeProcessing()
+        ProcessingProfitMethod processing = SkillGoals.includeProcessing(config)
                 ? processingController.selectBest(config, null) : null;
         if (processing != null)
         {
             int processingGp = processingController.projectedProfitPerHour(processing);
             int estimatedXp = processing.recipe.estimatedXpPerHour();
             double rating = processingController.selectionScore(config, processing, processingGp, estimatedXp);
-            if (rating > best)
+            if (SkillGoals.better(SkillGoals.preferred(config, processing.skill), rating, priority, best))
             {
                 best = rating;
                 comparableGp = processingGp;
@@ -471,7 +474,8 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
     private void evaluate()
     {
         GatheringMethod best = null;
-        double bestScore = -1.0;
+        double bestScore = Double.NEGATIVE_INFINITY;
+        boolean priority = false;
         WorldPoint from = Rs2Player.getWorldLocation();
 
         for (GatheringMethod candidate : GatheringMethod.values())
@@ -479,7 +483,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
             int current = Rs2Player.getRealSkillLevel(candidate.skill);
             int level = config.progressive() ? current : startingLevel(candidate.skill);
 
-            if (!allowed(candidate)
+            if (!SkillGoals.allows(config, candidate.skill) || !allowed(candidate)
                     || SkillGoals.reached(config, candidate.skill, current)
                     || (candidate.wilderness() && config.avoidWilderness())
                     || level < candidate.level)
@@ -490,8 +494,10 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
             double factor = gatheringFactor(candidate, chooseLocation(candidate, from));
             int gp = (int) Math.round(estimate(candidate) * factor);
             double candidateScore = score(gp, (int) Math.round(candidate.xpHour * factor));
-            if (candidateScore > bestScore)
+            boolean preferred = SkillGoals.preferred(config, candidate.skill);
+            if (SkillGoals.better(preferred, candidateScore, priority, bestScore))
             {
+                priority = preferred;
                 best = candidate;
                 bestScore = candidateScore;
             }
@@ -530,17 +536,26 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
                 PerformanceHistory.site(candidate, point), candidate.unitsHour, System.currentTimeMillis()) : 1;
     }
 
-    private int startingLevel(Skill skill)
+    int startingXp(Skill skill)
     {
-        int xp;
         switch (skill)
         {
-            case MINING: xp = miningStartXp; break;
-            case WOODCUTTING: xp = woodcuttingStartXp; break;
-            case FISHING: xp = fishingStartXp; break;
-            default: return Rs2Player.getRealSkillLevel(skill);
+            case MINING: return miningStartXp;
+            case WOODCUTTING: return woodcuttingStartXp;
+            case FISHING: return fishingStartXp;
+            case COOKING: return cookingStartXp;
+            case CRAFTING: return craftingStartXp;
+            case SMITHING: return smithingStartXp;
+            default: return -1;
         }
-        return net.runelite.api.Experience.getLevelForXp(Math.max(0, xp));
+    }
+
+    long sessionMillis() { return Math.max(0L, System.currentTimeMillis() - start); }
+
+    private int startingLevel(Skill skill)
+    {
+        int xp = startingXp(skill);
+        return xp < 0 ? Rs2Player.getRealSkillLevel(skill) : Experience.getLevelForXp(xp);
     }
 
     private boolean allowed(GatheringMethod candidate)
