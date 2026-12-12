@@ -1895,13 +1895,12 @@ public final class StandaloneFlipperScript extends Script {
                 return "Confirmed " + request.originalGP + " GP but inventory has " + v.coins;
             if (request.originalGP < (long) t.requested * t.buy)
                 return "Confirmed GP below buy commitment";
-            if (!v.offers.isEmpty() || !v.occupied.isEmpty())
-                return "All GE slots must be empty for legacy recovery";
+            if (AutomaticReview.matching(t, v)) return "Matching GE offer still present";
         } else {
             if (request.originalGP != 0) return "Cannot override existing transaction evidence";
             if (execute) return "Disable Execute offers to archive a manually settled trade";
             if (v.bank < 0) return "Open the bank and wait for live stock before archiving";
-            if (v.occupied.contains(t.item)) return "Matching GE offer still present";
+            if (AutomaticReview.matching(t, v)) return "Matching GE offer still present";
         }
         if (v.inventory.containsKey(t.item)) return "Inventory contains " + t.name;
         if (v.bankItems.getOrDefault(t.item, 0L) != 0) return "Bank contains " + t.name;
@@ -2268,6 +2267,8 @@ public final class StandaloneFlipperScript extends Script {
             nextAction = System.currentTimeMillis() + 3000;
             return;
         }
+        // A reused slot is missing our order. Never observe or act on its new occupant.
+        if (offer != null && offer.item != t.item) offer = null;
         if (offer == null && now - t.updated < 10000) {
             report("Waiting for offer confirmation");
             return;

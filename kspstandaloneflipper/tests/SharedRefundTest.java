@@ -90,7 +90,7 @@ public final class SharedRefundTest {
             var v = view(conflict == 0 ? 0 : gp + 21384);
             if (conflict == 1) v.bankItems.put(first.item, 5L);
             if (conflict == 2) v.inventory.put(first.item, 5);
-            if (conflict == 3) v.occupied.add(999);
+            if (conflict == 3) v.occupied.add(first.item);
             var proof = inspect(book, evidence, v);
             if (conflict == 4) v.coins++;
             assert proof.observe(first, v, NOW + 10000, false, true, true) == MANUAL;

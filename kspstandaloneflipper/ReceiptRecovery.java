@@ -104,8 +104,7 @@ final class ReceiptRecovery {
 
     private Trade verify(Trade t, StandaloneFlipperScript.View view, long now, int retries, long base) {
         if (view.world != t.receiptWorld || t.slot >= view.capacity || now < t.receiptStarted
-                || view.offers.containsKey(t.slot) || view.occupied.contains(t.item)
-                || view.offers.values().stream().anyMatch(o -> o.item == t.item)
+                || AutomaticReview.matching(t, view)
                 || base < 0 || base > Integer.MAX_VALUE || view.coins > Integer.MAX_VALUE)
             return null;
         Trade candidate = Trade.read(t.snapshot());

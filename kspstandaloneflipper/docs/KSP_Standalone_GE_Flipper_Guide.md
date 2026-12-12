@@ -347,3 +347,12 @@ Include the plugin version, the overlay status, relevant Managed slots and Decis
 ---
 
 [Return to the plugin README](../README.md)
+
+### Item-specific review in 3.0.1
+
+Leave unrelated offers in place, even if they reuse the old slot. The plugin checks
+every slot for the reviewed item and checks its inventory and bank stock separately.
+A matching offer anywhere prevents an absence-based release. An unchanged managed
+bid can stay open during a verified refund. A changing debit, competing receipt,
+ambiguous sum or GP mismatch keeps the reservation pending. Check Managed slots
+before intervening. Avoid moving GP during verification.

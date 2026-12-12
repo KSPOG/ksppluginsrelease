@@ -121,7 +121,7 @@ public final class OrphanRecoveryTest {
         conflict(v -> v.name = "Other");
         conflict(v -> v.world++);
         conflict(v -> v.occupied.add(1119));
-        conflict(v -> v.offers.put(2, new Trade.Offer(99, 2, 1, 0, 100, 0, "BUYING")));
+        conflict(v -> v.offers.put(2, new Trade.Offer(1119, 2, 1, 0, 100, 0, "BUYING")));
         Trade t = missing();
         StandaloneFlipperScript.View v = view();
         OrphanRecovery r = verifyExchange(t, v);

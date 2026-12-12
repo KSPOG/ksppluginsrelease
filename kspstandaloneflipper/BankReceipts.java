@@ -67,7 +67,7 @@ final class BankReceipts {
     private static Trade verify(Trade t, StandaloneFlipperScript.View v, Long base, long now, int retries) {
         if (t.phase != Trade.Phase.REVIEW || t.bankStockBefore == null || t.bankStockBefore < 0
                 || t.receiptWorld <= 0 || v.world != t.receiptWorld || t.slot >= v.capacity
-                || now < t.receiptStarted || (!t.bankedStock && v.offers.containsKey(t.slot))
+                || now < t.receiptStarted
                 || AutomaticReview.matching(t, v)) return null;
         long change = v.bankItems.getOrDefault(t.item, 0L) - t.bankStockBefore;
         int held = v.inventory.getOrDefault(t.item, 0);

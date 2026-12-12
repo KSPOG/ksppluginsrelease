@@ -84,7 +84,8 @@ final class OfferRecovery {
         for (Trade.Offer other : v.offers.values())
             if (other.item == t.item && other.slot != t.slot) return null;
         for (Trade other : book.open)
-            if (!other.id.equals(t.id) && other.slot == t.slot && other.phase != Trade.Phase.HELD)
+            if (!other.id.equals(t.id) && other.slot == t.slot && other.phase != Trade.Phase.HELD
+                    && other.phase != Trade.Phase.REVIEW)
                 return null;
         Trade restored = Trade.read(t.snapshot());
         restored.phase = restored.reviewSide;
