@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 2.3.3
+# KSP Standalone GE Flipper 2.3.4
 
 Start near a GE clerk with inventory coins and two empty inventory spaces. Scan mode is the default.
 Enable **Execute offers** to use available GE slots (three F2P or eight members). Avoid changing offers, coins or stock while
@@ -7,9 +7,32 @@ it runs. Disable other trading plugins. Never run multiple instances on the same
 The scanner downloads OSRS Wiki mapping, latest prices, 5m and 1h data. It estimates
 net margin after a conservative 2% fee capped at 5 million GP per item.
 Exemptions can make this estimate pessimistic. The optional deviation limit compares latest prices with
-5m averages and 5m with hourly averages. Missing averages fail the manual deviation filter when enabled.
+5m averages and 5m with hourly averages. In hourly mode, missing averages fail the manual deviation filter when enabled.
 100 basis points means 1% ROI. GP reserve is excluded before applying the budget and item cap.
 Bank funding is optional.
+
+## Delayed market data
+
+If the hourly response lags, the worker requests the exact last completed UTC hour.
+**Ready - delayed 1h** permits the preceding aligned bucket for ten minutes after
+the expected publication boundary, up to 7,800 seconds from its start. Refreshing
+latest prices never extends that deadline. The 180-second snapshot limit still applies.
+
+**Degraded - verified 5m only** requires the last completed five-minute interval,
+positive two-sided counts, positive after-tax average spread and both latest prices
+at most 120 seconds old. Data expires at the next interval boundary. The Flow floor
+column uses the smaller observed five-minute count without extrapolation. Hourly
+margin remains unknown. Deviation and drop checks use the five-minute averages.
+Smart logout stays off while relying on this fallback.
+
+For new entries, require at least 1,000 observed units on each side and twice the
+normal volume threshold. Require at least 2 GP per unit and the higher of 2% ROI
+or the normal threshold plus 0.5 percentage points. Limit deviation and drops
+to 5% or stricter configured values. Use conservative pricing, half the usual
+allocation and at most 0.5% of the slower side’s count. These restrictions also
+apply to manual settings. A valid hourly report restores normal operation on refresh.
+Without usable evidence the scanner stops proposing purchases. Repeated failures
+are logged at most once per endpoint every five minutes.
 
 ## Automatic configuration
 
@@ -281,9 +304,9 @@ done
 ```
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 22 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 23 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 2.3.3 is a development build
+profile return and hot unload require in-client validation. Version 2.3.4 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -291,7 +314,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 2.3.3 |
+| Area | Existing flipper | Standalone 2.3.4 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 27 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |
@@ -314,6 +337,11 @@ java -ea -cp "$out:$cp" net.runelite.client.plugins.microbot.kspstandaloneflippe
 ```
 
 ## Changelog and Discord release notes
+
+**KSP Standalone GE Flipper 2.3.4 • dev**
+
+- Retry delayed hourly publications and bound the grace interval.
+- Add a verified five-minute fallback with stricter entry checks and automatic recovery.
 
 **KSP Standalone GE Flipper 2.3.3 • dev**
 

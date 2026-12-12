@@ -201,7 +201,7 @@ final class History {
             public Class<?> getColumnClass(int c) {
                 // Sorters can cache column types before any rows arrive or after a null.
                 switch (getColumnName(c)) {
-                    case "ID": case "Buy": case "Sell": case "Qty": case "Flow/h":
+                    case "ID": case "Buy": case "Sell": case "Qty": case "Flow floor":
                     case "Limit left": case "Requested": case "Bought": case "Sold":
                     case "Buy GP": case "Sell GP": case "Rebids": case "Resales":
                         return Integer.class;
@@ -533,7 +533,7 @@ final class History {
                         "Qty",
                         "Est. net GP",
                         "Est. GP/h",
-                        "Flow/h",
+                        "Flow floor",
                         "Limit left",
                         "Trend");
         JTable candidates = new JTable(opportunities);

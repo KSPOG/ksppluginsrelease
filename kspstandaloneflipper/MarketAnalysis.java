@@ -10,6 +10,25 @@ final class MarketAnalysis {
     }
 
     final Trend trend;
+    final boolean fiveMinuteOnly;
+
+    // Actual five-minute counts are a conservative lower bound, never a projected hourly total.
+    static MarketAnalysis fiveMinuteOnly(int low, int high, int fastLow, int fastHigh,
+            int lowCount, int highCount) {
+        return new MarketAnalysis(low, high, fastLow, fastHigh, lowCount, highCount);
+    }
+
+    private MarketAnalysis(int low, int high, int fastLow, int fastHigh,
+            int lowCount, int highCount) {
+        fiveMinuteOnly = true;
+        lowFlow = lowCount;
+        highFlow = highCount;
+        liquidity = Math.min(lowCount, highCount);
+        trend = Trend.UNKNOWN;
+        hourlyDeviation = Integer.MAX_VALUE;
+        drawdownBps = Math.max(decline(low, fastLow), decline(high, fastHigh));
+    }
+
     final int drawdownBps, liquidity, hourlyDeviation;
     private final int lowFlow, highFlow;
 
@@ -24,6 +43,7 @@ final class MarketAnalysis {
             int highVolume,
             int fastLowVolume,
             int fastHighVolume) {
+        fiveMinuteOnly = false;
         lowFlow = flow(lowVolume, fastLowVolume);
         highFlow = flow(highVolume, fastHighVolume);
         liquidity = Math.min(lowFlow, highFlow);

@@ -117,6 +117,22 @@ final class AdaptivePolicy {
     }
 
     Rules rules(StandaloneFlipperMarket.Quote q) {
+        Rules normal = baseRules(q);
+        if (!q.analysis.fiveMinuteOnly) return normal;
+        // Tighten even manual settings, without relaxing a stricter user threshold.
+        return new Rules(
+                Math.max(2, normal.margin),
+                (int) Math.min(Integer.MAX_VALUE, Math.max(1000L, 2L * normal.volume)),
+                Math.min(StandaloneFlipperMarket.FALLBACK_PRICE_AGE, normal.age),
+                normal.deviation > 0 ? Math.min(5, normal.deviation) : 5,
+                Math.min(5, normal.crash),
+                (int) Math.min(Integer.MAX_VALUE, Math.max(200L, normal.roi + 50L)),
+                Math.min(normal.quantity, Math.max(1, q.analysis.liquidity / 200)),
+                normal.allocation / 2,
+                Pricing.CONSERVATIVE);
+    }
+
+    private Rules baseRules(StandaloneFlipperMarket.Quote q) {
         int flow = q.analysis.liquidity;
         int performance = ranking.performance(q.id);
         int exposure = cap > 0 || capitalAuto ? Math.min(cap, cash) : cash;
@@ -225,7 +241,7 @@ final class AdaptivePolicy {
                         market
                                 + " / "
                                 + q.analysis.trend
-                                + " / flow "
+                                + (q.analysis.fiveMinuteOnly ? " / verified 5m count " : " / flow ")
                                 + q.analysis.liquidity
                                 + (q.deviation == Integer.MAX_VALUE
                                         ? " / missing 5m or hourly comparison"
@@ -246,7 +262,7 @@ final class AdaptivePolicy {
                     new Object[] {
                         "Net per unit / ROI",
                         r.margin + " GP / " + r.roi + " bps",
-                        market + " / minimum hourly volume " + r.volume
+                        market + (q.analysis.fiveMinuteOnly ? " / minimum 5m count " : " / minimum hourly volume ") + r.volume
                     });
             rows.add(
                     new Object[] {

@@ -759,7 +759,7 @@ public final class StandaloneFlipperScript extends Script {
 
     private long offerWait(Trade t, long now) {
         StandaloneFlipperMarket.Quote q = market.quote(t.item);
-        if (q == null) return 0;
+        if (q == null || q.analysis.fiveMinuteOnly) return 0;
         AdaptivePolicy p = policy(book);
         AdaptivePolicy.Rules r = p.rules(q);
         if (p.marketAuto && p.observedDeviation(q) > r.deviation) return 0;
@@ -1275,7 +1275,8 @@ public final class StandaloneFlipperScript extends Script {
         if (q == null || !market.current(q)) return false;
         AdaptivePolicy p = policy(book);
         AdaptivePolicy.Rules r = p.rules(q);
-        return q.analysis.liquidity >= Math.max(1, r.volume)
+        return (!q.analysis.fiveMinuteOnly || !q.analysis.blocked(r.crash))
+                && q.analysis.liquidity >= Math.max(1, r.volume)
                 && (r.deviation <= 0 || p.observedDeviation(q) <= r.deviation)
                 && StandaloneFlipperStrategy.fresh(q.lowTime, now, r.age)
                 && StandaloneFlipperStrategy.fresh(q.highTime, now, r.age);
