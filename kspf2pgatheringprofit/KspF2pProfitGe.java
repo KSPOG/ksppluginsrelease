@@ -1,5 +1,7 @@
 package net.runelite.client.plugins.microbot.kspf2pgatheringprofit;
 
+import java.io.IOException;
+import net.runelite.client.RuneLite;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashMap;
@@ -101,8 +103,21 @@ final class KspF2pProfitGe
     private final GeInputLimits inputLimits = new GeInputLimits();
     final GeHistory history = new GeHistory();
 
-    void start()
+    private final GeOfferGuard guard = new GeOfferGuard();
+    private boolean recoveringBank;
+    private boolean running;
+
+    private void closeGuard()
     {
+        recoveringBank = false;
+        try { guard.close(); }
+        catch (IOException error) { LOG.warn("Could not close GE recovery file", error); }
+    }
+
+    synchronized void start()
+    {
+        closeGuard();
+        running = true;
         sales.clear();
         market.clear();
         inputLimits.clear();
@@ -140,8 +155,10 @@ final class KspF2pProfitGe
         status = "GE idle";
     }
 
-    void reset()
+    synchronized void reset()
     {
+        closeGuard();
+        running = false;
         history.reset();
         purchaseAccounting.clearUnconfirmed();
         sales.clear();
@@ -452,13 +469,47 @@ final class KspF2pProfitGe
         if (journal != null && config.showBasis() && config.showFinance())
             journal.revalue(market, System.currentTimeMillis());
         if (!config.geAutoTrade()) return false;
-        Set<Integer> protectedIds = protectedInputIds(protectedRecipe(config, activeRecipe));
-        if (hold)
+        if (hold) return true;
+        try
         {
-            status = "GE action paused: manual review required";
+            long account = Microbot.getClientThread().runOnClientThreadOptional(
+                    () -> Microbot.getClient().getAccountHash()).orElse(0L);
+            synchronized (this)
+            {
+                if (!running) return true;
+                guard.open(RuneLite.RUNELITE_DIR.toPath().resolve("ksp-f2p-history"), account);
+            }
+            int interrupted = guard.interruptedSlot();
+            if (interrupted >= 0)
+            {
+                if (!recoveringBank)
+                {
+                    boolean empty = Rs2GrandExchange.isOpen() && isSlotEmpty(GrandExchangeSlots.values()[interrupted]);
+                    recoveringBank = guard.confirmedEmpty(empty, System.currentTimeMillis());
+                    status = empty ? "Verifying interrupted GE slot" :
+                            "Resolve GE slot " + (interrupted + 1);
+                    return true;
+                }
+                if (!ensureFundingSnapshot()) return true;
+                guard.clear();
+                recoveringBank = false;
+                status = "GE stock refreshed; interrupted fill excluded";
+                return true;
+            }
+            return tradeTick(config, activeRecipe);
+        }
+        catch (IOException error)
+        {
+            LOG.warn("GE recovery check failed", error);
+            status = "GE paused: " + error.getMessage();
+            hold = true;
             return true;
         }
+    }
 
+    private boolean tradeTick(KspF2pGatheringProfitConfig config, ProcessingProfitMethod activeRecipe) throws IOException
+    {
+        Set<Integer> protectedIds = protectedInputIds(protectedRecipe(config, activeRecipe));
         if (collectionPendingAt > 0L)
         {
             long since = System.currentTimeMillis() - collectionPendingAt;
@@ -530,6 +581,7 @@ final class KspF2pProfitGe
                             (long) collectionQuantity, Long::sum);
                 }
             }
+            if (!recipeTrip) guard.clear();
             collectionPendingAt = 0L;
             collectionPendingItemId = 0;
             collectionSlot = null;
@@ -588,6 +640,7 @@ final class KspF2pProfitGe
             }
             purchaseAccounting.confirmRecipeStock();
             history.verifyRestock();
+            guard.clear();
             LOG.info("KSP F2P GE recipe restock verified | recipe={} units={}", restockRecipe, restockUnits);
             recipeTrip = false;
             recipeExpectedStock.clear();
@@ -901,7 +954,7 @@ final class KspF2pProfitGe
         return true;
     }
 
-    private boolean prepare(KspF2pGatheringProfitConfig config)
+    private boolean prepare(KspF2pGatheringProfitConfig config) throws IOException
     {
         if (preparing == null) return false;
         long now = System.currentTimeMillis();
@@ -1024,12 +1077,13 @@ final class KspF2pProfitGe
         trade.bankBefore = bankCount(trade.itemId) + (trade.action == GrandExchangeAction.SELL
                 ? Rs2Inventory.itemQuantity(trade.name, true) : Rs2Inventory.itemQuantity(trade.itemId));
         status = "GE placing " + trade.action + " " + trade.quantity + " x " + trade.name;
-        boolean placed = Rs2GrandExchange.processOffer(request);
+        guard.arm(slot.ordinal());
         // Even when processOffer reports failure, the offer may have been
         // accepted by the server before the UI acknowledgement was lost.
         // Never issue a duplicate offer under uncertain state.
         pending = trade;
         preparing = null;
+        boolean placed = Rs2GrandExchange.processOffer(request);
         if (!placed)
             LOG.warn("KSP F2P GE placement unconfirmed | action={} item={} slot={}",
                     trade.action, trade.itemId, slot);
@@ -1108,7 +1162,8 @@ final class KspF2pProfitGe
             {
                 if (i == owned.ordinal()) continue;
                 GrandExchangeOffer offer = offers[i];
-                if (offer == null || offer.getState() == GrandExchangeOfferState.EMPTY) continue;
+                if (offer == null || offer.getState() == null) return false;
+                if (offer.getState() == GrandExchangeOfferState.EMPTY) continue;
                 GrandExchangeOfferState state = offer.getState();
                 if (state == GrandExchangeOfferState.BOUGHT
                         || state == GrandExchangeOfferState.SOLD
@@ -1128,7 +1183,8 @@ final class KspF2pProfitGe
     private boolean cancelOwnedOffer(Trade trade)
     {
         OfferSnapshot offer = readOffer(trade.slot);
-        if (offer == null || offer.itemId != trade.itemId
+        if (offer == null || !matchesSide(trade.action, offer.state)
+                || offer.quantitySold < 0 || offer.quantitySold > trade.quantity || offer.itemId != trade.itemId
                 || offer.price != trade.price
                 || offer.totalQuantity != trade.quantity
                 || offer.state != (trade.action == GrandExchangeAction.BUY
@@ -1223,7 +1279,7 @@ final class KspF2pProfitGe
             for (int i = 0; i < max; i++)
             {
                 GrandExchangeOffer offer = offers[i];
-                if (offer == null || offer.getState() == GrandExchangeOfferState.EMPTY)
+                if (offer != null && offer.getState() == GrandExchangeOfferState.EMPTY)
                     return GrandExchangeSlots.values()[i];
             }
             return null;
@@ -1237,8 +1293,17 @@ final class KspF2pProfitGe
             GrandExchangeOffer[] offers = Microbot.getClient().getGrandExchangeOffers();
             if (offers == null || slot.ordinal() >= offers.length) return false;
             GrandExchangeOffer offer = offers[slot.ordinal()];
-            return offer == null || offer.getState() == GrandExchangeOfferState.EMPTY;
+            return offer != null && offer.getState() == GrandExchangeOfferState.EMPTY;
         }).orElse(false);
+    }
+
+    static boolean matchesSide(GrandExchangeAction action, GrandExchangeOfferState state)
+    {
+        if (action == GrandExchangeAction.BUY)
+            return state == GrandExchangeOfferState.BUYING || state == GrandExchangeOfferState.BOUGHT
+                    || state == GrandExchangeOfferState.CANCELLED_BUY;
+        return action == GrandExchangeAction.SELL && (state == GrandExchangeOfferState.SELLING
+                || state == GrandExchangeOfferState.SOLD || state == GrandExchangeOfferState.CANCELLED_SELL);
     }
 
     private boolean monitorPending(KspF2pGatheringProfitConfig config)
@@ -1248,7 +1313,8 @@ final class KspF2pProfitGe
         long now = System.currentTimeMillis();
         OfferSnapshot offer = readOffer(trade.slot);
 
-        if (offer == null || offer.itemId != trade.itemId
+        if (offer == null || !matchesSide(trade.action, offer.state)
+                || offer.quantitySold < 0 || offer.quantitySold > trade.quantity || offer.itemId != trade.itemId
                 || offer.price != trade.price || offer.totalQuantity != trade.quantity)
         {
             if (now - trade.startedAt > 8_000L)

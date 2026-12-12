@@ -652,3 +652,9 @@ With market history enabled, volume time is the time the whole market would need
 - Existing saved settings retained. Local history, early cooking and adaptive ranking stay off by default.
 
 Live validation is still required for station widgets, bank transfers, partial GE collections and restart recovery with an active offer.
+
+## Interrupted GE offers
+
+GE automation uses an exclusive account file under `ksp-f2p-history/<unsigned account hash>.offer` even with optional history off. It stores just the outstanding slot and a check byte. Use the same RuneLite directory when restarting. This cannot detect offers placed by older builds or on another computer.
+
+After an interruption, open the GE, inspect the indicated slot and resolve the offer yourself. Leave the GE open with that slot empty for five seconds. The plugin then checks live bank balances before trading again. It never adopts the old order or books an inferred receipt. Interrupted transactions can leave gaps in costs and buy limits. If the file is corrupt, stop the plugin, verify all offers and balances, and move the damaged file aside. Close duplicate clients before restarting.
