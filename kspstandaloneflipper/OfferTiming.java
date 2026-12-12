@@ -50,12 +50,17 @@ final class OfferTiming {
 
         Comparison(long time, Trade t, StandaloneFlipperMarket.Quote original,
                 MarketScan.Entry alternative, Ranking ranking) {
+            this(time, t, original, alternative, ranking, ResearchSignal.NONE);
+        }
+
+        Comparison(long time, Trade t, StandaloneFlipperMarket.Quote original,
+                MarketScan.Entry alternative, Ranking ranking, ResearchSignal signal) {
             this.time = time;
             this.updated = t.updated;
             this.original = original;
             this.alternative = alternative;
             long margin = StandaloneFlipperStrategy.margin(t.buy, Math.min(t.sell, original.high));
-            currentRate = ranking.hourly(original, margin, t.requested);
+            currentRate = signal.rate(ranking.hourly(original, margin, t.requested));
         }
 
         boolean better() {

@@ -250,6 +250,10 @@ final class AdaptivePolicy {
         if (e != null) {
             StandaloneFlipperMarket.Quote q = e.quote;
             Rules r = rules(q);
+            rows.add(new Object[] {"Historical research", q.name, e.signal.explain()});
+            rows.add(new Object[] {"Estimated fills", "Buy " + e.fillSeconds(true) + " s / sell "
+                    + e.fillSeconds(false) + " s", "Flow estimate for " + e.quantity
+                    + " units per side. Cycle also includes overhead and settled timing."});
             rows.add(
                     new Object[] {
                         "Last top candidate",
@@ -287,7 +291,7 @@ final class AdaptivePolicy {
             rows.add(
                     new Object[] {
                         "Allocation / unit limit",
-                        r.allocation + " GP / " + r.quantity,
+                        e.signal.allocation(r.allocation) + " GP / " + r.quantity,
                         capital
                                 + " / score " + ranking.itemScore(q.id) + "/100"
                                 + (reduceForMarket(q)

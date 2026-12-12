@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 3.9.0
+# KSP Standalone GE Flipper 4.0.0
 
 [Illustrated user guide](docs/KSP_Standalone_GE_Flipper_Guide.md) · Setup, settings, overlay and dashboard screenshots
 
@@ -506,10 +506,44 @@ Invalid active capital, quantity, pricing, loss and exclusion settings pause new
 funding. Correct the setting shown in the status. Pending transfers and owned offers
 continue to reconcile. The scanner rechecks eligibility after saving an intent.
 
-## Automatic research in 3.8.0 and 3.9.0
+## Adaptive trading and continuous research in 4.0.0
+
+**Decisions → Historical research** explains the top candidate's adjustments. Open
+**Estimated fills** in the same table for buy and sell estimates at the planned quantity.
+The scanner applies research only to live candidates. Orders still require execution
+permission, fresh prices, available capital and every existing ownership and risk check.
+Members-first sorting and F2P fallback stay in effect.
+
+- A matching public item profile needs at least 12 observations over at least 11 minutes,
+  with mean spacing at most 30 minutes. The last sample must be under 15 minutes old.
+  Both live sides must be at most five minutes old and at least as recent as the sampled
+  sides. Mismatched names, markets, future timestamps or five-minute-only feeds
+  leave the existing calculation in effect.
+- Quality combines positive after-tax spread frequency (30%), historical spread support
+  relative to the current spread (25%), midpoint stability (25%) and historical flow
+  relative to current flow (20%). Support and flow saturate at 100%. Stability decreases
+  to zero at 3% volatility. Evidence weight increases up to 48 observations and decays
+  linearly to zero at 15 minutes. Weak or falling live evidence suppresses positive scores.
+- Automatic market settings adjust the ranking score by up to ±20% and scale existing
+  inward bid and ask offsets by up to ±25%. A zero offset stays zero. Existing margin,
+  ROI, rebid, eligibility and loss restrictions remain in force. Bank sale pricing is unchanged.
+- Automatic timing blends the current-to-historical flow ratio into the duration estimate
+  within 0.85–1.30. Estimated GP/hour uses the same adjustment. The cycle also includes
+  overhead and the separate settled-order correction. Fill estimates never trigger logout.
+- Automatic capital can reduce the existing item ceiling by up to 35%. Research cannot
+  increase the account budget, concentration limits or buy limits. Multi-slot allocation
+  keeps the same research inputs after resizing quantities. Manual market, timing and
+  capital overrides each disable their respective adjustment.
+- Both virtual experiments run on healthy public feed updates. The account experiment
+  uses the last verified membership eligibility during logout. Start, stop and resume
+  persist immediately. Running portfolios resume after the same account loads. An
+  account switch detaches the old portfolio and requires a plugin restart. No simulated
+  balance, order, fill or profit enters the live journal or the live score.
+
+## Automatic public research
 
 Start the plugin and open **Research → Automatic research** to see progress.
-[Read the illustrated walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-390).
+[Read the illustrated walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-400).
 
 - **Discovery** runs on the existing public market worker in scan and execution modes,
   even with the dashboard closed. A successful hourly-backed feed refresh supplies up
@@ -526,7 +560,7 @@ Start the plugin and open **Research → Automatic research** to see progress.
 - Each item receives an independent 100 million virtual GP Balanced wallet. The existing
   simulator applies tax, volume participation, buy limits and delayed fills. Its net
   excludes unsold stock. Account settlements and fill evidence come from the journal
-  and remain separate. Research results have no path to live dispatch or allocation.
+  and remain separate. Only observed market statistics inform the bounded adjustments above.
 - Profiles and the rotation cursor persist under
   `~/.runelite/ksp/standalone-flipper/market-v1/auto-v1`, shared locally between clients.
   A file lock serializes updates. There are at most 2,048 profiles. Each pass removes
@@ -561,7 +595,7 @@ Closed history remains available for reporting and export.
   uses the combined realized balance after each timestamp. Missing quotes leave cash idle.
 - Virtual wallets, pending bids, fees, open units, buy limits and both quote timestamps
   survive restarts. On resume both price timestamps must advance. Clock time includes
-  offline gaps, with no synthetic fills during the gap. Paper trading starts paused after reload.
+  offline gaps, with no synthetic fills during the gap. The saved running or stopped state survives reload.
 - The account's .paper, .capital and .caps files use independent atomic replacements,
   checksums and account checks. They never enter journal replay. Invalid caps pause new
   bids and funding until replaced. Invalid capital history is preserved and new observations
@@ -577,9 +611,9 @@ Closed history remains available for reporting and export.
 - The report worker caches chart ranges and up to 1,538 extrema-preserving indices per
   line. Tab repaints reuse those indices. Settlement totals retain full precision.
 
-## Research and portfolio controls (M6–M10, v3.9.0)
+## Research and portfolio controls (M6–M10, v4.0.0)
 
-See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-390).
+See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-400).
 The 32 existing config keys are unchanged. The optional profile field in a trade is absent
 in older journals. Analysis runs on demand outside the game thread.
 
@@ -649,9 +683,9 @@ to build on relevant pushes to dev. Manual dispatch also requires the dev ref.
 Pull requests never receive dependency URLs through this workflow.
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 58 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 61 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 3.9.0 is a development build
+profile return and hot unload require in-client validation. Version 4.0.0 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -659,7 +693,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 3.9.0 |
+| Area | Existing flipper | Standalone 4.0.0 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 32 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |

@@ -13,6 +13,7 @@ final class MarketScan {
         final int quantity, remaining;
         final long profit;
         final double hourly, cycleFactor;
+        final ResearchSignal signal;
 
         Entry(
                 StandaloneFlipperMarket.Quote quote,
@@ -26,13 +27,24 @@ final class MarketScan {
 
         Entry(StandaloneFlipperMarket.Quote quote, MarketAnalysis.Prices prices,
                 int quantity, int remaining, long profit, double hourly, double cycleFactor) {
-            this.cycleFactor = cycleFactor;
+            this(quote, prices, quantity, remaining, profit, hourly, cycleFactor, ResearchSignal.NONE);
+        }
+
+        Entry(StandaloneFlipperMarket.Quote quote, MarketAnalysis.Prices prices,
+                int quantity, int remaining, long profit, double hourly, double cycleFactor,
+                ResearchSignal signal) {
+            this.signal = signal;
+            this.cycleFactor = cycleFactor * signal.duration;
             this.quote = quote;
             this.prices = prices;
             this.quantity = quantity;
             this.remaining = remaining;
             this.profit = profit;
-            this.hourly = hourly;
+            this.hourly = signal.rate(hourly);
+        }
+
+        long fillSeconds(boolean buy) {
+            return (long) Math.ceil(quote.analysis.fillMillis(buy, quantity) * signal.duration / 1000.0);
         }
 
         long minutes() {

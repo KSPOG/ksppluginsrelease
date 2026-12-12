@@ -363,7 +363,9 @@ public final class StandaloneFlipperScript extends Script {
             AdaptivePolicy hypothetical = new AdaptivePolicy(config, new SlotBook(others),
                     availableCoins + released, ranking);
             MarketScan.Entry alternative = choose(now, book, hypothetical, (int) released);
-            comparisons.put(t.id, new OfferTiming.Comparison(now, t, q, alternative, ranking));
+            ResearchSignal signal = ResearchSignal.evaluate(
+                    market.automated.snapshot.profiles.get(q.id), q, now, hypothetical);
+            comparisons.put(t.id, new OfferTiming.Comparison(now, t, q, alternative, ranking, signal));
             return;
         }
     }
@@ -1362,18 +1364,12 @@ public final class StandaloneFlipperScript extends Script {
                     history.clearOpportunities(research.capStatus());
                     break;
                 case RESUME:
-                    if (config.execute()) panel.status("Disable Execute offers to resume");
-                    else {
-                        research.resumePaper();
-                        panel.status(research.paperStatus());
-                    }
+                    research.resumePaper();
+                    panel.status(research.paperStatus());
                     break;
                 case START:
-                    if (config.execute()) panel.status("Disable Execute offers to start paper trading");
-                    else {
-                        research.startPaper(request.items, request.cash);
-                        panel.status(research.paperStatus());
-                    }
+                    research.startPaper(request.items, request.cash);
+                    panel.status(research.paperStatus());
                     break;
                 case STOP:
                     research.stopPaper();
@@ -1393,7 +1389,6 @@ public final class StandaloneFlipperScript extends Script {
                     break;
             }
         }
-        research.tickPaper(market, config.execute(), v.capacity == 8 && config.allowMembers(), now);
     }
 
     private void safeTick() {
@@ -1401,7 +1396,6 @@ public final class StandaloneFlipperScript extends Script {
         try {
             marketState = market.status();
             if (!Microbot.isLoggedIn()) {
-                research.stopPaper();
                 history.takeStock();
                 withdrawing = null;
                 closedBankEpoch = -1;
@@ -1467,6 +1461,7 @@ public final class StandaloneFlipperScript extends Script {
                 return;
             }
             if (account != null && !account.equals(v.name)) {
+                market.bindPaper(null, false);
                 history.close();
                 blocked = true;
                 book = SlotBook.EMPTY;
@@ -1488,6 +1483,8 @@ public final class StandaloneFlipperScript extends Script {
                         config.smartWaiting(), book.open.size(), status);
             nearIdle = v.nearIdle;
             if (journal == null && !blocked) load(v);
+            if (account != null && account.equals(v.name))
+                market.bindPaper(research, v.capacity == 8 && config.allowMembers());
             if (v.freshBank) v.freshBank = v.bankEpoch == Rs2Bank.getBankLiveEpoch()
                     && Rs2Bank.isOpen() && Rs2Bank.verifyBankMirrorAfterOpen(false, closedBankEpoch);
             if (Rs2Bank.isOpen()) access.arrived(ExchangeAccess.Target.BANK);
@@ -1546,6 +1543,8 @@ public final class StandaloneFlipperScript extends Script {
             if (showing && !history.dismissed() && invalid == null && now >= nextDecisions) {
                 AdaptivePolicy p = policy(book);
                 java.util.List<Object[]> rows = p.decisions(scan, book.reserved);
+                rows.add(new Object[] {"Manual experiment", research.paperStatus(),
+                        "Virtual only • sampled on fresh market updates independently of execution"});
                 rows.add(new Object[] {"Concentration", research.capStatus(), "Percentage of managed trading budget • new bids only"});
                 rows.add(new Object[] {"Portfolio protection", research.limitStatus(), "Research tab • active across restarts"});
                 rows.add(new Object[] {"Journal integrity", journalStatus,
@@ -1980,7 +1979,11 @@ public final class StandaloneFlipperScript extends Script {
 
     private int resaleTarget(Trade t, StandaloneFlipperMarket.Quote q) {
         if (!freshSale(q) || !OfferTiming.saleEvidence(t, q)) return 0;
-        return q.analysis.prices(q.low, q.high, policy(book).rules(q).pricing).sell;
+        AdaptivePolicy p = policy(book);
+        var prices = q.analysis.prices(q.low, q.high, p.rules(q).pricing);
+        if (t.bankUnits > 0) return prices.sell;
+        return ResearchSignal.evaluate(market.automated.snapshot.profiles.get(q.id), q,
+                System.currentTimeMillis(), p).prices(q, prices).sell;
     }
 
     private boolean freshSale(StandaloneFlipperMarket.Quote q) {
@@ -2522,6 +2525,7 @@ public final class StandaloneFlipperScript extends Script {
                 stale = 0,
                 marginRejected = 0,
                 unaffordable = 0;
+        AutoResearch.Snapshot observations = market.automated.snapshot;
         for (StandaloneFlipperMarket.Quote q : market.quotes()) {
             scanned++;
             AdaptivePolicy.Rules r = p.rules(q);
@@ -2559,43 +2563,52 @@ public final class StandaloneFlipperScript extends Script {
                 underperforming++;
                 continue;
             }
-            MarketAnalysis.Prices prices = q.analysis.prices(q.low, q.high, r.pricing);
+            MarketAnalysis.Prices base = q.analysis.prices(q.low, q.high, r.pricing);
+            ResearchSignal signal = ResearchSignal.evaluate(observations.profiles.get(q.id), q, now, p);
+            MarketAnalysis.Prices prices = signal.prices(q, base);
             Trade refunded = refunds.get(q.id);
             boolean rebid = refunded != null;
             if (rebid
                     ? refunded.buyReprices >= retryLimit()
+                            || !refunded.matchesRebid(q, base.buy, now)
                             || !refunded.matchesRebid(q, prices.buy, now)
                     : cooldown.containsKey(q.id)) {
                 filtered++;
                 continue;
             }
             long margin = StandaloneFlipperStrategy.margin(prices.buy, prices.sell);
-            if (margin < Math.max(1, r.margin)) {
+            long baseline = StandaloneFlipperStrategy.margin(base.buy, base.sell);
+            if (Math.min(baseline, margin) < Math.max(1, r.margin)) {
                 marginRejected++;
                 continue;
             }
             int qty =
                     StandaloneFlipperStrategy.quantity(
-                            Math.min(cash, r.allocation),
+                            Math.min(cash, signal.allocation(r.allocation)),
                             Math.max(0, p.budget),
                             prices.buy,
                             remaining,
                             Math.max(1, r.quantity),
                             q.analysis.liquidity);
             if (rebid) qty = Math.min(qty, refunded.requested);
-            int ceiling = caps.cash(q.name) / prices.buy;
+            int categoryCash = caps.cash(q.name);
+            int ceiling = categoryCash / prices.buy;
             if (qty > ceiling) {
                 concentration++;
                 qty = ceiling;
             }
             long profit = margin * qty;
-            if (qty <= 0 || profit < p.minTotal || margin * 10000L < (long) r.roi * prices.buy) {
+            if (qty <= 0 || profit < p.minTotal || margin * 10000L < (long) r.roi * prices.buy
+                    || baseline * 10000L < (long) r.roi * base.buy
+                    || baseline * Math.min(qty, Math.min(categoryCash, Math.min(cash, r.allocation))
+                            / base.buy) < p.minTotal) {
                 unaffordable++;
                 continue;
             }
             eligible++;
             double rank = ranking.hourly(q, margin, qty);
-            top.add(new MarketScan.Entry(q, prices, qty, remaining, profit, rank, ranking.cycleFactor(q.id)));
+            top.add(new MarketScan.Entry(q, prices, qty, remaining, profit, rank,
+                    ranking.cycleFactor(q.id), signal));
         }
         if (simulate) return top.snapshot(now, scanned, eligible, "").best();
         String filters =
@@ -2635,7 +2648,8 @@ public final class StandaloneFlipperScript extends Script {
             history.opportunities(
                     result,
                     strategy,
-                    result.best() == null ? "No candidates" : ranking.explain(result.best().quote));
+                    result.best() == null ? "No candidates" : result.best().signal.explain()
+                            + " | " + ranking.explain(result.best().quote));
             nextTable = now + 5000;
         }
         MarketScan.Entry best = result.best();

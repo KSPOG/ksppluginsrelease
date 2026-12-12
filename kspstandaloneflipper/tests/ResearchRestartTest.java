@@ -26,12 +26,13 @@ public final class ResearchRestartTest {
                     + now + ",lowTime:" + now + "}}}");
             return parser.parse("{timestamp:" + now + ",data:{558:{highPriceVolume:1000,lowPriceVolume:500,avgHighPrice:150,avgLowPrice:100}}}");
         }, () -> time[0], new MarketTape(dir))) {
+            feed.bindPaper(r, false);
             for (int i=0; i<2; i++) {
                 feed.refresh();
-                r.tickPaper(feed, false, false, time[0]);
                 time[0] += MarketTape.HOUR;
             }
             assert r.paper().contains("held 10") && r.paper().contains("held 0") : r.paper();
+            r.stopPaper();
             String saved = journal.extra(Extra.PAPER);
             Research resumed = new Research();
             resumed.restore(journal);
@@ -40,16 +41,18 @@ public final class ResearchRestartTest {
             var snapshot = new Research.Input(resumed, time[0], List.of(), SlotBook.EMPTY,
                     new StandaloneFlipperScript.View(), feed, journal, "");
             assert snapshot.balances.size() == 1 && snapshot.balances.get(0)[1] == 1000;
+            feed.bindPaper(resumed, false);
             feed.refresh();
-            resumed.tickPaper(feed, false, false, time[0]);
             assert saved.equals(journal.extra(Extra.PAPER));
             resumed.resumePaper();
-            resumed.tickPaper(feed, false, false, time[0]);
+            feed.refresh();
             assert resumed.paper().contains("1 closed / 1 wins") : resumed.paper();
             String settled = journal.extra(Extra.PAPER);
-            resumed.tickPaper(feed, false, false, time[0]+1000);
+            time[0] += 1000;
+            resumed.tickPaper(java.util.Map.of(558, feed.quote(558)), false, time[0]);
             assert settled.equals(journal.extra(Extra.PAPER));
-            resumed.tickPaper(feed, true, false, time[0]);
+            assert resumed.paper().contains("Running");
+            resumed.stopPaper();
             assert resumed.paper().contains("Stopped");
         }
         for (Extra kind : Extra.values()) assert other.extra(kind) == null;

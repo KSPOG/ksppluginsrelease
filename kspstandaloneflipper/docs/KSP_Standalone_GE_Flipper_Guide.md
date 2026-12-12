@@ -369,7 +369,23 @@ before intervening. Avoid moving GP during verification.
    If a balance or quantity differs, check GE history and bank stock before any manual
    action. The plugin keeps uncertain exposure reserved. Never archive solely to clear a slot.
 
-## Use Research in 3.9.0
+## Use Research in 4.0.0
+
+### Check how research affects offers
+
+1. Open **Decisions** after a market scan. Find **Historical research** under the top
+   candidate. **Research neutral** means that the scanner used its normal calculation.
+   The plugin needs at least 12 observations, a recent item profile and fresh live prices.
+2. Read **score** as the adjustment to ranking, **time** as a multiplier on estimated
+   duration, **capital** as the fraction of the existing item ceiling and **offsets** as
+   the scale applied to pricing steps. For example, capital ×0.80 lowers a 50,000 GP
+   ceiling to 40,000 GP. Other limits can lower it further.
+3. Check **Estimated fills** for buy and sell times at the proposed quantity. The
+   full cycle includes overhead and historical execution timing. These are estimates.
+4. Use the existing manual market, timing or capital override to keep that part of
+   your setup fixed. Turning automatic configuration off disables all three adjustments.
+   Public sampling continues. Virtual profits never count as live profit or justify a bid.
+
 
 ### Discover items automatically
 
@@ -408,9 +424,10 @@ experiment only. The second row changes **real trading safeguards** for the logg
 
 ![Research charts with simulated observations](images/research-v35.png)
 
-### Compare strategies without placing orders
+### Run a manual experiment alongside trading
 
-1. Switch **Execute offers** off. Existing GE orders can still fill while the plugin is in scan mode.
+1. Leave **Execute offers** on to trade normally during the experiment. Switch it off
+   for research alone. Existing GE orders can still fill in scan mode.
 2. Enter one to eight distinct **Item IDs** from Opportunities, separated by commas.
    For example, enter `558,554,562` and **Virtual GP** of `120000`. Each risk profile
    starts with 40,000 GP per item. Unused GP stays with that item.
@@ -423,10 +440,13 @@ experiment only. The second row changes **real trading safeguards** for the logg
 5. For a forward test, click **Start paper** once. Refresh the report later to see the
    running wallets at the top. They need new prices on both sides. Changing the fields
    alone does not reset them. Starting again replaces the previous experiment.
-6. Click **Stop paper** to freeze results. Logging out or enabling execution also stops it.
-7. After restarting, click **Refresh report** to inspect the saved portfolio. With execution
-   off, click **Resume paper** to continue the saved experiment with its original IDs,
-   allocations and open orders. Both price timestamps must advance before another step.
+6. Close the dashboard if you like. Both simulations keep sampling through Smart Logout,
+   full GE slots and REVIEW states while the plugin and market feed are running.
+   Check **Decisions → Manual experiment** after returning. Members items use your last
+   verified eligibility during logout.
+7. **Stop paper** freezes the manual experiment. **Resume paper** continues it.
+   After restarting, running experiments resume when the same account loads. Stopped
+   experiments stay stopped. Both price timestamps must advance before another step.
    Use **Export report** before replacing the experiment if you want to keep a copy.
 
 Simulated fills depend on subsequent observed prices and a limited fraction of observed volume.
