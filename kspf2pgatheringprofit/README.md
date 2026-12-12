@@ -668,3 +668,5 @@ Overall XP/h uses the change in client-wide experience divided by sampled time. 
 Buy, sale and partial counts cover recorded collections across sessions. Gross less received sums differences between reported sale value and observed receipts within the supported 0–2% range for v2 rows. It cannot isolate tax from simultaneous coin changes.
 
 When market screening is enabled, projected ingredient costs use the higher of the current quote and the historical high-price average plus one standard deviation. Missing input history or zero buy volume blocks that projection. This does not change order prices. A history lookup times out after 30 seconds.
+
+Before collection, the controller checks completed quantities and buy consideration against the limit. Sale confirmation waits for at least 98% of reported consideration, rounded up. An increase above consideration pauses the controller. Check balances and the outstanding slot before restarting.

@@ -559,6 +559,12 @@ final class KspF2pProfitGe
                     return true;
                 }
                 long receipts = Math.max(0L, availableCoins() - collectionCoinsBefore - collectionBankCoinsBefore);
+                if (!GePurchaseAccounting.plausibleReceipt(collectionConsideration, receipts))
+                {
+                    status = "GE receipt mismatch; check balances";
+                    hold = true;
+                    return true;
+                }
                 received += receipts;
                 history.collect(GeCollectionJournal.Side.SALE_RECEIPT, collectionPendingItemId,
                         collectionQuantity, collectionRemaining, receipts, collectionBankBefore, collectionConsideration, false);
@@ -1393,6 +1399,14 @@ final class KspF2pProfitGe
             return true;
         }
 
+        if (!GePurchaseAccounting.validFill(trade.quantity, offer.quantitySold, trade.price, offer.spent,
+                trade.action == GrandExchangeAction.BUY, completed))
+        {
+            status = "GE fill amount inconsistent; manual review";
+            hold = true;
+            return true;
+        }
+
         if (!ensureExchange()) return true;
         if (Rs2GrandExchange.isOfferScreenOpen())
         {
@@ -1429,7 +1443,7 @@ final class KspF2pProfitGe
             // GE reports executed consideration rather than the limit price.
             // Confirm observable net coin growth; do not assume gross proceeds.
             collectionConsideration = offer.spent;
-            collectionExpectedCoins = filled > 0 ? 1L : 0L;
+            collectionExpectedCoins = offer.spent - offer.spent / 50L;
         }
         if (trade.action == GrandExchangeAction.BUY && filled > 0)
             purchaseAccounting.stage(Math.max(0L, offer.spent));
