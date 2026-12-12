@@ -88,11 +88,5 @@ public interface FlipperConfig extends Config
         description = "Minimum time without a change to pending offers", position = 8)
     default int waitOfferAgeMinutes() { return 5; }
 
-    @ConfigItem(keyName = "waitMinMinutes", name = "Minimum wait (minutes)",
-        description = "Minimum offline waiting time", position = 9)
-    default int waitMinMinutes() { return 5; }
 
-    @ConfigItem(keyName = "waitMaxMinutes", name = "Maximum wait (minutes)",
-        description = "Maximum offline waiting time", position = 10)
-    default int waitMaxMinutes() { return 15; }
 }
