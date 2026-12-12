@@ -567,3 +567,9 @@ Enable **Save GE history** under Grand Exchange Automation to record new collect
 Rows contain a UUID, confirmation time in Unix milliseconds, BUY or SALE_RECEIPT, item ID, filled quantity, unfilled quantity, GP and a CRC32 checksum. Recipe buys wait for a verified restock. Sale receipts use observed coin increases and may include other simultaneous coin changes. No tax, cost basis or realized profit is inferred. The recorded totals cover verified events saved while enabled. In-flight events are not reconstructed after a crash.
 
 If history pauses, stop the plugin, check the account and file permissions, and close other writers. Back up the file before moving a damaged journal aside and restarting. The plugin refuses to load corrupt or duplicate records and does not repair or overwrite them automatically.
+
+## Production controls
+
+- **Maximum processing restock** limits complete units per GE trip. Zero keeps the previous budget-based limit. A maximum below the minimum disables restocking.
+- **Allow projected losses** defaults off. Negative projections require an XP-focused objective, XP-producing recipe, owned inputs, and positive hourly and session limits. The plugin checks the projected loss before starting the inventory and rounds the reservation up to whole GP. Interrupted inventories keep their reservation. The limits govern estimates, so changing prices and random failures can produce different actual results. Manual recipes also require a quote and obey loss restrictions.
+- **Use observed production speed** defaults off. A cycle runs from one bank departure to the next for the same recipe. The rolling average gives each new sample 25% weight and ignores durations outside 5 seconds to 15 minutes. After three samples it can lower the projected score, reaching full weight at ten. An hour without samples restores baseline scoring. Measurements reset with the session.

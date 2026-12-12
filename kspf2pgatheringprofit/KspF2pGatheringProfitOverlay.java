@@ -215,6 +215,8 @@ public class KspF2pGatheringProfitOverlay extends OverlayPanel
         else if (script.isProcessingMode() && config.showProduction())
         {
             line("Items produced", String.format("%,d", script.getGathered()));
+            if (script.observedRate() > 0)
+                line("Observed attempts/h", String.format("%,d", script.observedRate()));
             if (script.plannedBatch() > 0)
                 line("Batch attempts", script.batchAttempts() + " / " + script.plannedBatch());
         }

@@ -323,4 +323,30 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
             description = "Store verified buys and observed sale receipts locally by account. No profit inference.",
             section = geSection, position = 14)
     default boolean saveGeHistory() { return false; }
+
+    @ConfigItem(keyName = "allowTrainingLoss", name = "Allow projected losses",
+            description = "XP-focused training with owned inputs only. Both projected loss limits must be set.",
+            section = trainingSection, position = 4)
+    default boolean allowTrainingLoss() { return false; }
+
+    @ConfigItem(keyName = "maxLossHour", name = "Projected loss per hour (GP)",
+            description = "Maximum modeled hourly loss at baseline speed.", section = trainingSection, position = 5)
+    @Range(min = 0, max = 10000000)
+    default int maxLossHour() { return 0; }
+
+    @ConfigItem(keyName = "maxLossSession", name = "Projected session loss (GP)",
+            description = "Reserve estimated loss for each inventory before processing.", section = trainingSection, position = 6)
+    @Range(min = 0, max = 10000000)
+    default int maxLossSession() { return 0; }
+
+    @ConfigItem(keyName = "maxRestockUnits", name = "Maximum processing restock",
+            description = "Limit planned recipe units per GE trip. Zero uses the available budget.",
+            section = processingSection, position = 15)
+    @Range(min = 0, max = 10000)
+    default int maxRestockUnits() { return 0; }
+
+    @ConfigItem(keyName = "adaptivePace", name = "Use observed production speed",
+            description = "Reduce projections after three measured bank cycles. Never raises baseline rates.",
+            section = processingSection, position = 16)
+    default boolean adaptivePace() { return false; }
 }
