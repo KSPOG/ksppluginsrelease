@@ -18,8 +18,8 @@ public interface StandaloneFlipperConfig extends Config {
 
     @ConfigItem(
             keyName = "budget",
-            name = "Maximum GP per flip",
-            description = "Capital cap for one buy offer",
+            name = "Total trading budget GP",
+            description = "Combined capital cap for all managed offers and stock",
             position = 1,
             section = capitalSection)
     default int budget() {
@@ -252,7 +252,7 @@ public interface StandaloneFlipperConfig extends Config {
             name = "Reprice stale offers",
             description =
                     "Rebid fully refunded zero-fill buys or resell verified stock after automatic"
-                        + " cancellation.",
+                            + " cancellation.",
             position = 23,
             section = sessionSection)
     default boolean repriceStale() {

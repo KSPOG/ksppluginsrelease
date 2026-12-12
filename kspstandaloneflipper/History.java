@@ -180,7 +180,25 @@ final class History {
         };
     }
 
-    private DefaultTableModel items;
+    private DefaultTableModel items, managed;
+    private JLabel committed;
+
+    static Object[] position(Trade t) {
+        return new Object[] {
+            t.phase == Trade.Phase.HELD ? "-" : Integer.toString(t.slot + 1),
+            t.name,
+            t.phase.name(),
+            t.requested,
+            t.purchased,
+            t.sold,
+            t.buy,
+            t.sell,
+            SlotBook.exposure(t),
+            t.buyReprices,
+            t.reprices,
+            t.reason
+        };
+    }
 
     static final class Stats {
         long net, cost, proceeds, wins, losses, count;
@@ -271,6 +289,8 @@ final class History {
                         .filter(OrphanRecovery::legacy)
                         .map(t -> t.id)
                         .collect(java.util.stream.Collectors.toSet());
+        SlotBook book = new SlotBook(trades);
+        Object[][] positions = book.open.stream().map(History::position).toArray(Object[][]::new);
         Object[][] performance = ranking.itemRows();
         Object[][] rows = trades.stream().map(History::row).toArray(Object[][]::new);
         post(
@@ -280,6 +300,11 @@ final class History {
                     legacyIds = legacy;
                     refreshRows(model, rows);
                     refreshRows(items, performance);
+                    refreshRows(managed, positions);
+                    committed.setText(
+                            positions.length
+                                    + " open transactions     Committed GP "
+                                    + book.reserved);
                 });
     }
 
@@ -453,6 +478,32 @@ final class History {
         market.add(scanLabel, BorderLayout.NORTH);
         market.add(new JScrollPane(candidates));
         JTabbedPane tabs = new JTabbedPane();
+        managed =
+                readOnly(
+                        "Slot",
+                        "Item",
+                        "State",
+                        "Requested",
+                        "Bought",
+                        "Sold",
+                        "Buy GP",
+                        "Sell GP",
+                        "Committed GP",
+                        "Rebids",
+                        "Resales",
+                        "Review");
+        JTable slots = new JTable(managed);
+        slots.setAutoCreateRowSorter(true);
+        slots.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
+        for (int i = 0; i < managed.getColumnCount(); i++)
+            slots.getColumnModel()
+                    .getColumn(i)
+                    .setPreferredWidth(i == 11 ? 350 : i == 1 ? 190 : i == 2 || i == 8 ? 140 : 85);
+        JPanel live = new JPanel(new BorderLayout());
+        committed = new JLabel();
+        live.add(committed, BorderLayout.NORTH);
+        live.add(new JScrollPane(slots));
+        tabs.addTab("Managed slots", live);
         tabs.addTab("Performance", new JScrollPane(dashboard));
         tabs.addTab("Opportunities", market);
         tabs.addTab("Transactions", transactions);
@@ -471,7 +522,8 @@ final class History {
                 () -> {
                     if (frame != null) frame.dispose();
                     frame = null;
-                    model = items = opportunities = periods = null;
+                    model = items = opportunities = periods = managed = null;
+                    committed = null;
                     summary = scanLabel = null;
                 });
     }

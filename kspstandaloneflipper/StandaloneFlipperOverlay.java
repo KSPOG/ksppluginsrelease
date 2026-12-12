@@ -50,7 +50,7 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
                 Color.WHITE);
         wrapped(script.status(), Color.WHITE);
         line("Occupied / free", script.occupiedSlots() + " / " + script.freeSlots(), Color.WHITE);
-        line("Owned offers", script.ownedSlots() + " / 1", Color.WHITE);
+        line("Owned offers", script.ownedSlots() + " / " + script.capacity, Color.WHITE);
         line(
                 "Inventory coins",
                 script.availableCoins() < 0 ? "Waiting for inventory" : gp(script.availableCoins()),
@@ -65,7 +65,24 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
                 "Bank coins",
                 script.bankCoins < 0 ? "Unavailable" : gp(script.bankCoins),
                 Color.WHITE);
-        Trade trade = script.display;
+        SlotBook positions = script.book;
+        line("Committed GP", gp(positions.reserved), Color.WHITE);
+        Trade trade = positions.open.size() == 1 ? positions.open.get(0) : null;
+        if (positions.open.size() > 1) {
+            title("MANAGED TRANSACTIONS", Color.LIGHT_GRAY);
+            for (Trade t : positions.open) {
+                String name = t.name.length() > 15 ? t.name.substring(0, 14) + "…" : t.name;
+                String slot = t.phase == Trade.Phase.HELD ? "–" : Integer.toString(t.slot + 1);
+                line(
+                        slot + " " + name,
+                        t.phase.name(),
+                        t.phase == Trade.Phase.REVIEW ? Color.ORANGE : ACCENT);
+                line(
+                        "Qty / bought / sold",
+                        t.requested + " / " + t.purchased + " / " + t.sold,
+                        Color.WHITE);
+            }
+        }
         if (trade != null) {
             wrapped(
                     trade.name + " " + trade.phase,
@@ -131,7 +148,7 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
         boolean current = script.current(best);
         if (snapshot.time > 0 && (best == null || current))
             line("Scanned / eligible", snapshot.scanned + " / " + snapshot.eligible, Color.WHITE);
-        if (trade == null && current) {
+        if (positions.open.isEmpty() && current) {
             title("TOP OPPORTUNITY", ACCENT);
             wrapped(best.quote.name + " • " + best.quote.analysis.trend, Color.WHITE);
             line(
@@ -146,7 +163,7 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
                     "Est. net / GP per hour",
                     number(best.profit) + " / " + number(Math.round(best.hourly)),
                     ACCENT);
-        } else if (trade == null)
+        } else if (positions.open.isEmpty())
             wrapped(best == null ? snapshot.filters : "Refreshing opportunities", Color.LIGHT_GRAY);
         return super.render(graphics);
     }

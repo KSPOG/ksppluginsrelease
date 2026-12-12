@@ -23,6 +23,7 @@ public final class CompatibilityTest {
                     StandaloneFlipperOverlay.class,
                     StandaloneFlipperConfig.class,
                     Trade.class,
+                    SlotBook.class,
                     History.class,
                     Ranking.class,
                     BuyLimits.class,
