@@ -96,11 +96,15 @@ final class KSPGELooterPriorityPlugins
         {
             for (Field field : current.getDeclaredFields())
             {
-                if (!java.lang.reflect.Modifier.isStatic(field.getModifiers())
-                        && Script.class.isAssignableFrom(field.getType()))
+                if (java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;
+                try
                 {
-                    try { field.setAccessible(true); fields.add(field); }
-                    catch (RuntimeException ex) { log.debug("Priority cannot access script field", ex); }
+                    field.setAccessible(true);
+                    fields.add(field);
+                }
+                catch (RuntimeException ex)
+                {
+                    log.debug("Priority cannot access plugin field {}", field.getName(), ex);
                 }
             }
         }
@@ -109,7 +113,11 @@ final class KSPGELooterPriorityPlugins
 
     private static Script readScript(Field field, Plugin plugin)
     {
-        try { return (Script) field.get(plugin); }
+        try
+        {
+            Object value = field.get(plugin);
+            return value instanceof Script ? (Script) value : null;
+        }
         catch (IllegalAccessException | RuntimeException ex) { return null; }
     }
 
