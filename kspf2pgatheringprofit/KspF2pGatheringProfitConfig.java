@@ -351,7 +351,7 @@ public interface KspF2pGatheringProfitConfig extends Config, KspBreakConfig {
     default boolean adaptivePace() { return false; }
 
     @ConfigItem(keyName = "marketScreen", name = "Require market history",
-            description = "Require recent hourly output prices and volume. May delay selection until history loads.",
+            description = "Require recent hourly output prices, volume and verified GE input limits for restocks.",
             section = processingSection, position = 17)
     default boolean marketScreen() { return false; }
 }
