@@ -125,6 +125,8 @@ final class KSPGELooterPriorityPlugins
         }
         catch (NoSuchMethodException unavailable)
         {
+            // Shared Microbot pauseAllScripts still handles ordinary Script.run()
+            // callers. No universal per-script pause API is assumed.
             return false;
         }
         catch (ReflectiveOperationException ex)
