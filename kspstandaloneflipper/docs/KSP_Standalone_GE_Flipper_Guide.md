@@ -369,10 +369,42 @@ before intervening. Avoid moving GP during verification.
    If a balance or quantity differs, check GE history and bank stock before any manual
    action. The plugin keeps uncertain exposure reserved. Never archive solely to clear a slot.
 
-## Use Research in 3.7.0
+## Use Research in 3.9.0
 
-Open **Dashboard → Research**. The first row controls the virtual experiment.
-The second row changes **real trading safeguards** for the logged-in account.
+### Discover items automatically
+
+1. Start the plugin. Leave **Execute offers** off if you only want to gather data.
+   Automatic research starts with the public feed, even if you close the dashboard.
+   You can also keep it running alongside normal trading.
+2. Open **Dashboard → Research → Automatic research**. You can leave the Item IDs
+   and Virtual GP fields alone. The progress line shows feed health, discovered quotes,
+   profiles retained, items sampled this pass, total observations, compressed storage,
+   session minutes and the latest dataset timestamp.
+3. Click **Virtual GP** to sort by simulated net. Check **Closed**, **Held** and
+   **Samples** before comparing items. Each item starts with its own 100 million
+   virtual GP Balanced wallet. **Live flips** and **Live GP** come from completed
+   trades on your account. A blank Live GP means there are no recorded completions.
+4. Select a row, click **Use selected ID**, then **Refresh report**. Read the item's
+   summary, historical prices and reconciled fill evidence. **Export report** saves
+   the current report. Selecting a row never places an offer.
+
+![Automatic research table with synthetic examples](images/automatic-research-v39.png)
+
+**Spread GP** averages the high price minus the low price and applicable GE tax.
+**Positive %** measures how often that spread was profitable before execution delays.
+**Flow/h** estimates volume on the slower side. **Volatility %** measures variation
+between sampled midpoint returns and needs at least three observations. Sampling
+intervals vary. A high virtual profit alone gives no guarantee of a live fill.
+
+**If the count stops rising**, check the feed status and **Last UTC**. The worker
+waits for healthy hourly volume and two newer, fresh price timestamps. A five-minute-only
+feed, unchanged quotes or another client already sampling this minute can produce zero
+new observations. After a restart, allow a healthy refresh to reload saved profiles.
+If both copies are unreadable, stop the plugin and back up the `market-v1/auto-v1`
+folder before moving that folder aside to start fresh. Leave account journal files alone.
+
+The first row controls the separate manual experiment. **Stop paper** pauses that
+experiment only. The second row changes **real trading safeguards** for the logged-in account.
 
 ![Research charts with simulated observations](images/research-v35.png)
 

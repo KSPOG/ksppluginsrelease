@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 3.7.0
+# KSP Standalone GE Flipper 3.9.0
 
 [Illustrated user guide](docs/KSP_Standalone_GE_Flipper_Guide.md) · Setup, settings, overlay and dashboard screenshots
 
@@ -506,6 +506,38 @@ Invalid active capital, quantity, pricing, loss and exclusion settings pause new
 funding. Correct the setting shown in the status. Pending transfers and owned offers
 continue to reconcile. The scanner rechecks eligibility after saving an intent.
 
+## Automatic research in 3.8.0 and 3.9.0
+
+Start the plugin and open **Research → Automatic research** to see progress.
+[Read the illustrated walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-390).
+
+- **Discovery** runs on the existing public market worker in scan and execution modes,
+  even with the dashboard closed. A successful hourly-backed feed refresh supplies up
+  to 128 distinct samples every 60 seconds. No extra HTTP calls or real orders are made.
+  Both price timestamps must advance and be at most five minutes old. The sample requires
+  a positive buy limit, liquidity and a high price above the low.
+- Up to 64 places favor positive after-tax spreads multiplied by the smaller of limit
+  and flow, weighted by 1 + market confidence / 100. Remaining places rotate by ID.
+  Public coverage includes F2P and members items regardless of account eligibility.
+  Live risk, membership priority and trading rules are unchanged.
+- **Profiles** track average after-tax spread, frequency of positive spreads, mean
+  slower-side flow and sample standard deviation of log midpoint returns. Intervals
+  vary between observations. These statistics describe the retained sample.
+- Each item receives an independent 100 million virtual GP Balanced wallet. The existing
+  simulator applies tax, volume participation, buy limits and delayed fills. Its net
+  excludes unsold stock. Account settlements and fill evidence come from the journal
+  and remain separate. Research results have no path to live dispatch or allocation.
+- Profiles and the rotation cursor persist under
+  `~/.runelite/ksp/standalone-flipper/market-v1/auto-v1`, shared locally between clients.
+  A file lock serializes updates. There are at most 2,048 profiles. Each pass removes
+  profiles idle for 30 days and then the least recently sampled overflow. Active
+  aggregates can span more than 30 days. The cumulative observation count includes
+  evicted samples. The hourly price archive retains its independent 30-day window.
+- On the next healthy refresh the worker validates the gzip checksum, schema, timestamps
+  and wallet accounting. It falls back to the previous snapshot on failure. If both
+  copies fail, sampling pauses and preserves the files. A temporary file is discarded
+  on the next locked update. Each snapshot is limited to 4 MiB uncompressed.
+
 ## Receipt recovery in 3.7.0
 
 A failed inspection defers only the checked transaction and revision on its current world
@@ -545,9 +577,9 @@ Closed history remains available for reporting and export.
 - The report worker caches chart ranges and up to 1,538 extrema-preserving indices per
   line. Tab repaints reuse those indices. Settlement totals retain full precision.
 
-## Research and portfolio controls (M6–M10, v3.7.0)
+## Research and portfolio controls (M6–M10, v3.9.0)
 
-See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-370).
+See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-390).
 The 32 existing config keys are unchanged. The optional profile field in a trade is absent
 in older journals. Analysis runs on demand outside the game thread.
 
@@ -617,9 +649,9 @@ to build on relevant pushes to dev. Manual dispatch also requires the dev ref.
 Pull requests never receive dependency URLs through this workflow.
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 54 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 58 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 3.7.0 is a development build
+profile return and hot unload require in-client validation. Version 3.9.0 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -627,7 +659,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 3.7.0 |
+| Area | Existing flipper | Standalone 3.9.0 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 32 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |

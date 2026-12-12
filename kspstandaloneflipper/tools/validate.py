@@ -65,7 +65,7 @@ def validate(args, work):
         print("PASS", stem, flush=True)
 
     suites = sorted((ROOT / "tests").glob("*Test.java"))
-    if len(suites) < 54:
+    if len(suites) < 58:
         raise ValueError("Incomplete regression checkout")
     for suite in suites:
         test(suite.stem)

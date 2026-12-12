@@ -25,6 +25,7 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                     });
     private volatile Map<Integer, Quote> quotes = Collections.emptyMap();
     final MarketTape tape;
+    final AutoResearch automated;
     private static MarketTape localTape() {
         return new MarketTape(java.nio.file.Path.of(System.getProperty("user.home"),
                 ".runelite", "ksp", "standalone-flipper", "market-v1"));
@@ -180,6 +181,7 @@ final class StandaloneFlipperMarket implements AutoCloseable {
 
     StandaloneFlipperMarket() {
         tape = localTape();
+        automated = tape.automated();
         archive = true;
         this.source = path -> {
             requests++;
@@ -195,11 +197,14 @@ final class StandaloneFlipperMarket implements AutoCloseable {
 
     StandaloneFlipperMarket(Source source, java.util.function.LongSupplier clock) {
         this(source, clock, localTape());
+        archive = false;
     }
 
     StandaloneFlipperMarket(Source source, java.util.function.LongSupplier clock, MarketTape tape) {
         this.tape = tape;
+        automated = tape.automated();
         this.source = source;
+        archive = true;
         this.clock = clock;
     }
 
@@ -536,7 +541,10 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                     degraded ? 0 : hourly.size(),
                     next.size(),
                     updated - now);
-            if (archive && !degraded && !executor.isShutdown()) tape.record(next.values(), updated);
+            if (archive && !degraded && !executor.isShutdown()) {
+                tape.record(next.values(), updated);
+                if (!executor.isShutdown()) automated.accept(next.values(), updated);
+            }
         } catch (Exception ex) {
             failures++;
             // Never pin an unusable bucket for the rest of the hour.

@@ -292,6 +292,7 @@ final class Research {
         final String portfolio;
         final StandaloneFlipperJournal journal;
         final MarketTape tape;
+        final AutoResearch.Snapshot automatic;
 
         Input(Research r, long now, Collection<Trade> trades, SlotBook book,
                 StandaloneFlipperScript.View v, StandaloneFlipperMarket feed,
@@ -302,6 +303,7 @@ final class Research {
             this.diagnostics = diagnostics + "\n" + feed.metrics() + "\n" + r.limitStatus() + "\n" + r.capStatus() + "\n" + r.capitalStatus + "\n" + r.paper();
             this.journal = journal;
             tape = feed.tape;
+            automatic = feed.automated.snapshot;
             ids = book.items;
             StringBuilder rows = new StringBuilder();
             Map<String, Long> categories = new TreeMap<>();
@@ -345,6 +347,8 @@ final class Research {
             Report result = new Report();
             result.line("Snapshot " + Instant.ofEpochMilli(now) + "   " + diagnostics);
             result.line(journal.inspectCopies(now));
+            result.line("PUBLIC RESEARCH • " + automatic.status);
+            for (int item : items) result.line(automatic.describe(item));
             result.line("\nPORTFOLIO   " + portfolio);
             Set<Integer> wanted = new TreeSet<>(ids);
             for (int item : items) wanted.add(item);
