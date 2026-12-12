@@ -18,7 +18,7 @@ import net.runelite.client.ui.overlay.OverlayManager;
         enabledByDefault = false,
         isExternal = true)
 public final class StandaloneFlipperPlugin extends Plugin {
-    public static final String VERSION = "2.3.1";
+    public static final String VERSION = "2.3.2";
     @Inject private StandaloneFlipperScript script;
     @Inject private StandaloneFlipperOverlay overlay;
     @Inject private OverlayManager overlays;

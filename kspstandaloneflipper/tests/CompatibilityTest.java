@@ -29,6 +29,7 @@ public final class CompatibilityTest {
                     RebidLedger.class,
                     ReceiptRecovery.class,
                     History.class,
+                    ProfitDashboard.class,
                     Ranking.class,
                     BuyLimits.class,
                     MarketAnalysis.class,

@@ -373,7 +373,8 @@ public final class StandaloneFlipperScript extends Script {
         showing = config.showHistory();
         if (showing && running) {
             history.update(trades.values(), ranking, () -> running);
-            history.dashboard(trades.values(), sessionStart, System.currentTimeMillis());
+            history.dashboard(
+                    trades.values(), sessionStart, System.currentTimeMillis(), runtimeSeconds());
             nextDashboard = System.currentTimeMillis() + 30000;
             nextTable = 0;
         } else history.close();
@@ -995,7 +996,7 @@ public final class StandaloneFlipperScript extends Script {
             }
             long now = System.currentTimeMillis();
             if (showing && now >= nextDashboard) {
-                history.dashboard(trades.values(), sessionStart, now);
+                history.dashboard(trades.values(), sessionStart, now, runtimeSeconds());
                 nextDashboard = now + 30000;
             }
             History.ArchiveRequest request = history.takeRequest();
