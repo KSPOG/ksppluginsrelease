@@ -28,6 +28,7 @@ public final class CompatibilityTest {
                     BuyLimits.class,
                     MarketAnalysis.class,
                     MarketScan.class,
+                    OrphanRecovery.class,
                     SessionPolicy.class
                 }) {
             type.getDeclaredMethods();

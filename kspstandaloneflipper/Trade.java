@@ -45,6 +45,8 @@ final class Trade {
     long coinsBefore, tax = -1, boughtAt, openingCapital;
     int item, requested, buy, sell, slot, purchased, sold;
     boolean partial;
+    long submissionCoins;
+    boolean orphanRecovered;
     long sessionStarted, elapsedSeconds;
 
     boolean resumable(long now) {
@@ -111,6 +113,13 @@ final class Trade {
         this.buy = buy;
         this.sell = sell;
         this.slot = slot;
+    }
+
+    long cooldownUntil(int minutes) {
+        return (phase == Phase.CANCELLED || (phase == Phase.ARCHIVED && orphanRecovered))
+                        && purchased == 0
+                ? updated + SessionPolicy.minutes(minutes)
+                : 0;
     }
 
     boolean finished() {

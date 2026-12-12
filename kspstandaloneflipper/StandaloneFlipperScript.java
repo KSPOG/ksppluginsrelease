@@ -169,6 +169,7 @@ public final class StandaloneFlipperScript extends Script {
         rest.clear();
         nextAction = onlineSince = bankDeadline = 0;
         transfer = null;
+        orphan = null;
         funded = closingBank = showing = false;
         openingEpoch = -1;
         sessionAction = "Monitoring";
@@ -260,7 +261,8 @@ public final class StandaloneFlipperScript extends Script {
         return config.showLifetime();
     }
 
-    private static final class View {
+    static final class View {
+        int world;
         String name;
         int capacity, spaces, tradeable;
         long coins, bank = -1;
@@ -277,6 +279,7 @@ public final class StandaloneFlipperScript extends Script {
                             View v = new View();
                             if (client.getLocalPlayer() == null) return null;
                             v.name = client.getLocalPlayer().getName();
+                            v.world = client.getWorld();
                             ItemContainer inv = client.getItemContainer(InventoryID.INV);
                             GrandExchangeOffer[] offers = client.getGrandExchangeOffers();
                             v.capacity = client.getWorldType().contains(WorldType.MEMBERS) ? 8 : 3;
@@ -343,12 +346,10 @@ public final class StandaloneFlipperScript extends Script {
                                 + active.purchased
                                 + " sold="
                                 + active.sold;
+        int staleMinutes = config.staleMinutes();
         for (Trade t : trades.values()) {
-            if (t.phase == Trade.Phase.CANCELLED && t.purchased == 0)
-                cooldown.merge(
-                        t.item,
-                        t.updated + SessionPolicy.minutes(config.staleMinutes()),
-                        Math::max);
+            long until = t.cooldownUntil(staleMinutes);
+            if (until > 0) cooldown.merge(t.item, until, Math::max);
         }
         ranking = new Ranking(trades.values());
         growth = ranking.growthLabel();
@@ -396,7 +397,11 @@ public final class StandaloneFlipperScript extends Script {
         recoveryStatus =
                 blocked
                         ? "Legacy record requires review"
-                        : active == null ? "Ledger ready" : "Reconciling " + active.phase;
+                        : active == null
+                                ? "Ledger ready"
+                                : active.phase == Trade.Phase.REVIEW
+                                        ? active.reason
+                                        : "Reconciling " + active.phase;
         LOG.info(
                 "Standalone Flipper | ledger loaded trades={} recovery={}",
                 trades.size(),
@@ -435,6 +440,7 @@ public final class StandaloneFlipperScript extends Script {
                     active.tax < 0 ? "unknown" : Long.toString(active.tax),
                     active.outstanding());
             active = null;
+            orphan = null;
         }
         publish();
     }
@@ -851,6 +857,7 @@ public final class StandaloneFlipperScript extends Script {
         try {
             marketState = market.status();
             if (!Microbot.isLoggedIn()) {
+                orphan = null;
                 scan = MarketScan.EMPTY;
                 if (active != null && active.uncertainIntent())
                     review("Logout before confirmation");
@@ -883,6 +890,7 @@ public final class StandaloneFlipperScript extends Script {
             View v = snapshot();
             if (!running) return;
             if (v == null) {
+                orphan = null;
                 report("Waiting for client data");
                 return;
             }
@@ -914,6 +922,7 @@ public final class StandaloneFlipperScript extends Script {
             for (int slot : v.offers.keySet()) if (slot < v.capacity) freeSlots--;
             ownedSlots = 0;
             if (Microbot.pauseAllScripts.get()) {
+                orphan = null;
                 if (showing && scan.time != 0) history.clearOpportunities("Paused");
                 scan = MarketScan.EMPTY;
                 nextTable = 0;
@@ -958,6 +967,7 @@ public final class StandaloneFlipperScript extends Script {
                 }
             }
             if (!config.execute()) {
+                orphan = null;
                 sessionAction = "Scan only";
                 onlineSince = tickTime;
                 choose(now);
@@ -975,6 +985,10 @@ public final class StandaloneFlipperScript extends Script {
                 choose(now);
             if (now < nextAction || !super.run() || !running) return;
             if (active != null) {
+                if (active.phase == Trade.Phase.REVIEW) {
+                    recoverReview(v, now);
+                    return;
+                }
                 if (Rs2Bank.isOpen()) {
                     report("Close bank for offer reconciliation");
                     return;
@@ -1050,6 +1064,7 @@ public final class StandaloneFlipperScript extends Script {
                         pick.prices.sell,
                         slot.ordinal());
         active.openingCapital = capital();
+        active.submissionCoins = v.coins;
         persist();
         // Re-run the same eligibility rules after the durable write, including live config changes.
         if (SessionPolicy.invalid(config) != null
@@ -1097,13 +1112,84 @@ public final class StandaloneFlipperScript extends Script {
                 && StandaloneFlipperStrategy.fresh(q.highTime, now, config.maxAge());
     }
 
-    private void reconcile(View v, long now) throws java.io.IOException {
+    private OrphanRecovery orphan;
+    private int orphanEpoch;
+
+    private void recoverReview(View v, long now) throws java.io.IOException {
         Trade t = active;
-        if (t.phase == Trade.Phase.REVIEW) {
-            sessionAction = "Review";
+        sessionAction = "Review";
+        if (!OrphanRecovery.eligible(t)) {
+            recoveryStatus = t.reason;
             report("Review - " + t.reason);
             return;
         }
+        if (!sessionAllowed() || !Microbot.isLoggedIn() || unsafeInterface()) {
+            recoveryStatus = "Waiting for safe verification";
+            report(recoveryStatus);
+            return;
+        }
+        if (orphan == null) {
+            orphan =
+                    new OrphanRecovery(t, account, v.world, now, config.reserve(), config.budget());
+            orphanEpoch = -1;
+        }
+        boolean ge = Rs2GrandExchange.isOpen(), bank = Rs2Bank.isOpen();
+        boolean live =
+                bank
+                        && v.bank >= 0
+                        && Rs2Bank.verifyBankMirrorAfterOpen(orphanEpoch < 0, orphanEpoch);
+        OrphanRecovery.Action action = orphan.observe(t, v, now, ge, bank, live);
+        recoveryStatus = orphan.status;
+        report(
+                action == OrphanRecovery.Action.MANUAL
+                        ? "Inspect in dashboard - Transactions"
+                        : "Checking " + t.name);
+        if (!sessionAllowed()) return;
+        switch (action) {
+            case OPEN_GE:
+                Rs2GrandExchange.openExchange();
+                nextAction = now + 2000;
+                break;
+            case CLOSE_GE:
+                Rs2GrandExchange.closeExchange();
+                nextAction = now + 2000;
+                break;
+            case OPEN_BANK:
+                orphanEpoch = Rs2Bank.getBankLiveEpoch();
+                Rs2Bank.openBank();
+                nextAction = now + 2500;
+                break;
+            case ARCHIVE:
+                View check = snapshot();
+                if (check == null
+                        || !sessionAllowed()
+                        || !Microbot.isLoggedIn()
+                        || unsafeInterface()
+                        || !Rs2Bank.isOpen()
+                        || Rs2GrandExchange.isOpen()
+                        || !Rs2Bank.verifyBankMirrorAfterOpen(orphanEpoch < 0, orphanEpoch)
+                        || orphan.observe(t, check, System.currentTimeMillis(), false, true, true)
+                                != OrphanRecovery.Action.ARCHIVE) return;
+                Trade resolved = Trade.read(t.snapshot());
+                orphan.archive(resolved);
+                active = resolved;
+                persist();
+                recoveryStatus = "Archived zero-fill " + t.name + " - cooldown active";
+                sessionAction = "Resuming scan";
+                report(recoveryStatus);
+                if (sessionAllowed() && Rs2Bank.isOpen()) Rs2Bank.closeBank();
+                nextAction = System.currentTimeMillis() + 2000;
+                break;
+            case MANUAL:
+                sessionAction = "Manual review";
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void reconcile(View v, long now) throws java.io.IOException {
+        Trade t = active;
         if (t.slot >= v.capacity) {
             report("Owned slot inaccessible on this world");
             return;
@@ -1208,7 +1294,7 @@ public final class StandaloneFlipperScript extends Script {
             return;
         }
         if (offer == null || held != 0) {
-            review("Missing offer or unexpected stock");
+            review(OrphanRecovery.MISSING);
             return;
         }
         if (!t.terminal.isEmpty() && !t.terminal.equals(offer.state)) {
