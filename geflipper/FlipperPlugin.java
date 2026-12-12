@@ -23,7 +23,7 @@ import net.runelite.client.plugins.microbot.PluginConstants;
 )
 public final class FlipperPlugin extends Plugin
 {
-    public static final String VERSION = "1.2.86";
+    public static final String VERSION = "1.2.87";
 
     @Inject
     private FlipperScript script;
