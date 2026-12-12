@@ -10,7 +10,14 @@ final class SlotBook {
     final Set<Integer> items;
     final long reserved;
 
+    final Map<String, String> isolated;
+
     SlotBook(Collection<Trade> latest) {
+        this(latest, Map.of());
+    }
+
+    SlotBook(Collection<Trade> latest, Map<String, String> reviews) {
+        Map<String, String> checked = new HashMap<>();
         List<Trade> positions = new ArrayList<>();
         Set<Integer> ids = new HashSet<>(), slots = new HashSet<>();
         long gp = 0;
@@ -26,9 +33,12 @@ final class SlotBook {
                 throw new IllegalStateException("Conflicting open GE transactions");
             if (t.collecting() && ++collecting > 1)
                 throw new IllegalStateException("Ambiguous collection receipts");
+            if (AutomaticReview.eligible(t) && reviews.containsKey(t.id))
+                checked.put(t.id, reviews.get(t.id));
             positions.add(t);
             gp = Math.addExact(gp, exposure(t));
         }
+        isolated = Map.copyOf(checked);
         open = List.copyOf(positions);
         items = Set.copyOf(ids);
         reserved = gp;
@@ -101,11 +111,16 @@ final class SlotBook {
     int entrySlots(int free, int capacity) {
         long held =
                 open.stream().filter(t -> t.phase == Trade.Phase.HELD || t.stockReview()).count();
-        return Math.max(0, Math.min(capacity - open.size(), free - (int) held));
+        return Math.max(0, Math.min(Math.min(8, capacity + isolated.size()) - open.size(),
+                free - (int) held));
     }
 
     boolean safeForEntry(StandaloneFlipperScript.View v) {
         for (Trade t : open) {
+            if (isolated.containsKey(t.id)) {
+                if (v.inventory.containsKey(t.item) || AutomaticReview.matching(t, v)) return false;
+                continue;
+            }
             if (t.phase == Trade.Phase.HELD || t.stockReview()) {
                 if (t.outstanding() <= 0
                         || v.inventory.getOrDefault(t.item, 0) != t.outstanding()
@@ -169,6 +184,8 @@ final class SlotBook {
         for (int i = 0; i < open.size(); i++) {
             Trade t = open.get(Math.floorMod(cursor + i, open.size()));
             if (t.collecting()) return t;
+            if (isolated.containsKey(t.id) && !v.inventory.containsKey(t.item)
+                    && !AutomaticReview.matching(t, v)) continue;
             if (t.slot >= v.capacity && t.phase != Trade.Phase.HELD) continue;
             int p =
                     priority(

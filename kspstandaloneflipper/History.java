@@ -65,26 +65,44 @@ final class History {
                 });
     }
 
-    private final java.util.concurrent.atomic.AtomicReference<ArchiveRequest> request =
-            new java.util.concurrent.atomic.AtomicReference<>();
+    private final java.util.Deque<ArchiveRequest> requests = new java.util.ArrayDeque<>();
 
-    ArchiveRequest takeRequest() {
-        return request.getAndSet(null);
+    private volatile boolean confirming;
+
+    synchronized void enqueue(ArchiveRequest next) {
+        // Keep distinct selections. A confirmation supersedes a repeat inspection of that ID.
+        if (next.confirmed != null) {
+            requests.removeIf(r -> r.id.equals(next.id));
+            requests.addFirst(next);
+        } else if (requests.stream().noneMatch(r -> r.id.equals(next.id))) requests.addLast(next);
+    }
+
+    synchronized ArchiveRequest takeRequest() {
+        return confirming ? null : requests.pollFirst();
     }
 
     void confirmReview(ReviewEvidence evidence) {
         long ticket = generation.get();
+        confirming = true;
         post(ticket, () -> {
-            if (frame == null) return;
-            String[] options = {"Keep in REVIEW", "I resolved this trade — archive"};
-            int choice = JOptionPane.showOptionDialog(frame, evidence.summary,
-                    "Verify manual resolution", JOptionPane.DEFAULT_OPTION,
-                    JOptionPane.WARNING_MESSAGE, null, options, options[0]);
-            if (ticket != generation.get() || frame == null) return;
-            if (choice == 1) {
-                request.compareAndSet(null, new ArchiveRequest(evidence.id, 0, evidence));
-            } else archiveStatus.setText("Kept in REVIEW");
+            try {
+                promptReview(evidence, ticket);
+            } finally {
+                confirming = false;
+            }
         });
+    }
+
+    private void promptReview(ReviewEvidence evidence, long ticket) {
+        if (frame == null) return;
+        String[] options = {"Keep in REVIEW", "I resolved this trade — archive"};
+        int choice = JOptionPane.showOptionDialog(frame, evidence.summary,
+                "Verify manual resolution", JOptionPane.DEFAULT_OPTION,
+                JOptionPane.WARNING_MESSAGE, null, options, options[0]);
+        if (ticket != generation.get() || frame == null) return;
+        if (choice == 1) {
+            enqueue(new ArchiveRequest(evidence.id, 0, evidence));
+        } else archiveStatus.setText("Kept in REVIEW");
     }
 
     private volatile boolean dismissed;
@@ -345,7 +363,7 @@ final class History {
     }
 
     void update(
-            Collection<Trade> trades, Ranking ranking, java.util.function.BooleanSupplier enabled) {
+            Collection<Trade> trades, Ranking ranking, SlotBook book, java.util.function.BooleanSupplier enabled) {
         if (dismissed || GraphicsEnvironment.isHeadless()) return;
         long epoch = generation.get();
         java.util.Set<String> legacy =
@@ -353,8 +371,11 @@ final class History {
                         .filter(OrphanRecovery::legacy)
                         .map(t -> t.id)
                         .collect(java.util.stream.Collectors.toSet());
-        SlotBook book = new SlotBook(trades);
-        Object[][] positions = book.open.stream().map(History::position).toArray(Object[][]::new);
+        Object[][] positions = book.open.stream().map(t -> {
+            Object[] row = position(t);
+            if (book.isolated.containsKey(t.id)) row[12] = book.isolated.get(t.id);
+            return row;
+        }).toArray(Object[][]::new);
         Object[][] performance = ranking.itemRows();
         Object[][] rows = trades.stream().map(History::row).toArray(Object[][]::new);
         post(epoch,
@@ -373,6 +394,7 @@ final class History {
                                     + book.open.stream()
                                             .filter(t -> t.phase == Trade.Phase.REVIEW)
                                             .count()
+                                    + "     Isolated " + book.isolated.size()
                                     + "     Pending collections "
                                     + book.open.stream()
                                             .filter(t -> t.collecting() || t.awaitingReceipt())
@@ -450,7 +472,7 @@ final class History {
                     long gp = 0;
                     if (((Number) model.getValueAt(index, 6)).intValue() > 0) {
                         archiveStatus.setText("Inspecting journal and live bank stock");
-                        request.compareAndSet(null, new ArchiveRequest(id, 0));
+                        enqueue(new ArchiveRequest(id, 0));
                         return;
                     }
                     if (legacyIds.contains(id)) {
@@ -490,7 +512,7 @@ final class History {
                             != JOptionPane.YES_OPTION) return;
                     if (ticket == generation.get()) {
                         archiveStatus.setText("Waiting for script verification");
-                        request.compareAndSet(null, new ArchiveRequest(id, gp));
+                        enqueue(new ArchiveRequest(id, gp));
                     }
                 });
         bar.add(archive);
@@ -618,7 +640,7 @@ final class History {
             String id = managed.getValueAt(row, 14).toString();
             tabs.setSelectedComponent(transactions);
             archiveStatus.setText("Inspecting journal and live bank stock");
-            request.compareAndSet(null, new ArchiveRequest(id, 0));
+            enqueue(new ArchiveRequest(id, 0));
         });
         live.add(inspect, BorderLayout.SOUTH);
         tabs.addTab("Managed slots", live);
@@ -664,7 +686,7 @@ final class History {
     private void invalidateWindow() {
         generation.incrementAndGet();
         cached = null;
-        request.set(null);
+        synchronized (this) { requests.clear(); confirming = false; }
         if (SwingUtilities.isEventDispatchThread()) disposeWindow();
         else SwingUtilities.invokeLater(this::disposeWindow);
     }

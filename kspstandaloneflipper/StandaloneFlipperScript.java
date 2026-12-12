@@ -47,6 +47,7 @@ public final class StandaloneFlipperScript extends Script {
     private final Map<String, Long> retryAfter = new HashMap<>();
     private int cursor;
     volatile SlotBook book = SlotBook.EMPTY;
+    private final AutomaticReview automaticReview = new AutomaticReview();
     volatile int capacity;
 
     private final Map<Integer, Long> cooldown = new HashMap<>();
@@ -189,6 +190,7 @@ public final class StandaloneFlipperScript extends Script {
         orphan = null;
         funded = closingBank = showing = false;
         openingEpoch = closedBankEpoch = -1;
+        automaticReview.reset();
         sessionAction = "Monitoring";
         book = SlotBook.EMPTY;
         session = lifetime = new History.Stats(Collections.emptyList(), 0);
@@ -292,7 +294,8 @@ public final class StandaloneFlipperScript extends Script {
 
     static final class View {
         int bankEpoch;
-        boolean freshBank;
+        boolean freshBank, historyOpen;
+        final Set<Integer> historyItems = new HashSet<>();
         int world;
         boolean nearIdle;
         String name;
@@ -312,6 +315,16 @@ public final class StandaloneFlipperScript extends Script {
                             if (client.getLocalPlayer() == null) return null;
                             v.name = client.getLocalPlayer().getName();
                             v.world = client.getWorld();
+                            // History widgets have no managed transaction ID. Use only as context.
+                            Widget list = client.getWidget(InterfaceID.GeHistory.LIST);
+                            if (list != null && !list.isHidden()) {
+                                v.historyOpen = true;
+                                Widget[] children = list.getDynamicChildren();
+                                if (children != null)
+                                    for (Widget child : children)
+                                        if (child != null && child.getItemId() > 0)
+                                            v.historyItems.add(child.getItemId());
+                            }
                             v.nearIdle = SessionPolicy.nearIdle(client.getMouseIdleTicks(),
                                     client.getKeyboardIdleTicks(), client.getIdleTimeout());
                             ItemContainer inv = client.getItemContainer(InventoryID.INV);
@@ -369,7 +382,7 @@ public final class StandaloneFlipperScript extends Script {
     }
 
     private void publish() {
-        book = new SlotBook(trades.values());
+        book = new SlotBook(trades.values(), automaticReview.isolated);
         transactionState =
                 book.open.isEmpty()
                         ? "Idle"
@@ -385,7 +398,7 @@ public final class StandaloneFlipperScript extends Script {
         session = new History.Stats(trades.values(), sessionStart);
         showing = config.showHistory();
         if (showing && running) {
-            history.update(trades.values(), ranking, () -> running);
+            history.update(trades.values(), ranking, book, () -> running);
             history.dashboard(
                     trades.values(), session, lifetime, System.currentTimeMillis(), runtimeSeconds());
             nextDashboard = System.currentTimeMillis() + 30000;
@@ -414,7 +427,7 @@ public final class StandaloneFlipperScript extends Script {
         last = restored.last;
         trades = restored.trades;
         lateReceipt = restored.receipts;
-        book = new SlotBook(trades.values());
+        book = new SlotBook(trades.values(), automaticReview.isolated);
         boolean restoredGP = refunds.restore(last, book, view.world, view.coins);
         long now = System.currentTimeMillis();
         Trade recent =
@@ -996,6 +1009,7 @@ public final class StandaloneFlipperScript extends Script {
             marketState = market.status();
             if (!Microbot.isLoggedIn()) {
                 closedBankEpoch = -1;
+                automaticReview.reset();
                 lateReceipt.clear();
                 refunds.clear();
                 orphan = null;
@@ -1067,7 +1081,9 @@ public final class StandaloneFlipperScript extends Script {
                         config.smartWaiting(), book.open.size(), status);
             nearIdle = v.nearIdle;
             if (journal == null && !blocked) load(v);
-            if (showing != config.showHistory() && !blocked) publish();
+            if (!blocked && (automaticReview.refresh(book, v)
+                    || !book.isolated.equals(automaticReview.isolated)
+                    || showing != config.showHistory())) publish();
             availableCoins = (int) Math.min(Integer.MAX_VALUE, v.coins);
             bankCoins = v.bank;
             freeInventory = v.spaces;
@@ -1083,6 +1099,7 @@ public final class StandaloneFlipperScript extends Script {
             ownedSlots = book.owned(v);
             if (showing) history.rate(session, runtimeSeconds());
             if (Microbot.pauseAllScripts.get()) {
+                automaticReview.cancel();
                 lateReceipt.clear();
                 refunds.clear();
                 orphan = null;
@@ -1136,6 +1153,7 @@ public final class StandaloneFlipperScript extends Script {
                 }
             }
             if (!config.execute()) {
+                automaticReview.cancel();
                 lateReceipt.clear();
                 refunds.clear();
                 orphan = null;
@@ -1173,6 +1191,14 @@ public final class StandaloneFlipperScript extends Script {
 
     private void drive(View v, long now, boolean valid) throws java.io.IOException {
         SlotBook positions = book;
+        if (v.historyOpen) {
+            report("GE history visible - waiting for exchange view");
+            return;
+        }
+        if (automaticReview.opening || automaticReview.sampling()) {
+            inspectPurchases(v, now);
+            return;
+        }
         Trade recovered = lateReceipt.observe(positions, v, now, retryLimit());
         if (recovered != null) {
             commitReceipt(recovered, v.coins);
@@ -1188,7 +1214,8 @@ public final class StandaloneFlipperScript extends Script {
         if (next != null) {
             cursor = positions.open.indexOf(next) + 1;
             if (active.phase == Trade.Phase.REVIEW) {
-                if (positions.open.size() == 1) recoverReview(v, now);
+                if (automaticReview.needed(positions, v, now)) inspectPurchases(v, now);
+                else if (positions.open.size() == 1) recoverReview(v, now);
                 else {
                     recoveryStatus = active.name + " - " + active.reason;
                     report("Review pending - new buys paused | Check Managed slots");
@@ -1241,7 +1268,8 @@ public final class StandaloneFlipperScript extends Script {
             return;
         }
         if (!positions.stable(v) || !retryAfter.isEmpty()) {
-            report("Waiting for blocked slot retry");
+            report(positions.isolated.isEmpty() ? "Waiting for blocked slot retry"
+                    : positions.isolated.size() + " reviews isolated - exposure reserved");
             return;
         }
         Trade latest =
@@ -1454,6 +1482,53 @@ public final class StandaloneFlipperScript extends Script {
 
     private OrphanRecovery orphan;
     private int orphanEpoch;
+
+    private void inspectPurchases(View v, long now) throws java.io.IOException {
+        sessionAction = "Checking purchase evidence";
+        if (!sessionAllowed() || !Microbot.isLoggedIn() || unsafeInterface()) {
+            report("Waiting for safe purchase verification");
+            return;
+        }
+        boolean bank = Rs2Bank.isOpen();
+        boolean expired = automaticReview.expired(now);
+        if (!expired) {
+            if (!bank && !automaticReview.opening) {
+                if (Rs2GrandExchange.isOpen()) {
+                    Rs2GrandExchange.closeExchange();
+                } else {
+                    automaticReview.opening = true;
+                    Rs2Bank.openBank();
+                }
+                nextAction = now + 2000;
+                report("Checking bank for missing purchases");
+                return;
+            }
+            if (!bank || !v.freshBank || !Rs2Bank.verifyBankMirrorAfterOpen(false, closedBankEpoch)) {
+                report("Waiting for fresh bank stock");
+                return;
+            }
+            Trade recovered = automaticReview.inspect(book, v, now, journal, last, lateReceipt);
+            if (automaticReview.sampling()) {
+                report("Confirming bank, inventory and GP evidence");
+                return;
+            }
+            if (recovered != null) {
+                active = recovered;
+                persist();
+                recoveryStatus = "Verified purchase - " + recovered.name;
+            } else {
+                publish();
+                recoveryStatus = book.isolated.size() + " isolated, " + book.reserved
+                        + " GP committed - see Managed slots";
+            }
+        } else recoveryStatus = "Bank check timed out - reopen bank for verification";
+        boolean close = automaticReview.opening && bank;
+        automaticReview.finish(now);
+        history.feedback(recoveryStatus);
+        report(recoveryStatus);
+        if (close && sessionAllowed()) Rs2Bank.closeBank();
+        nextAction = now + 1500;
+    }
 
     private void recoverReview(View v, long now) throws java.io.IOException {
         Trade t = active;

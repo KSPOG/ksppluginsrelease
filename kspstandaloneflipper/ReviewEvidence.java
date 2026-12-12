@@ -6,11 +6,13 @@ import java.util.Properties;
 final class ReviewEvidence {
     final String id, summary;
     private final String account, trade;
-    private final int world, epoch;
+    final boolean verifiedPurchase, buySide;
+    private final int world, epoch, inventory;
+    private final long banked;
     private final long coins, bank, inspected;
 
     ReviewEvidence(Trade t, StandaloneFlipperScript.View v, long now, int records,
-            long submission, long debit, Long receiptBase, String terminal) {
+            long submission, long debit, boolean terminalDebit, boolean buySide, Long receiptBase, String terminal) {
         id = t.id;
         trade = t.snapshot().getProperty("trade");
         account = v.name;
@@ -19,6 +21,10 @@ final class ReviewEvidence {
         coins = v.coins;
         bank = v.bank;
         inspected = now;
+        inventory = v.inventory.getOrDefault(t.item, 0);
+        banked = v.bankItems.getOrDefault(t.item, 0L);
+        this.buySide = buySide;
+        verifiedPurchase = buySide && terminalDebit && debit == t.cost && submission - debit == coins;
         String balance = receiptBase == null ? "No verified collection baseline"
                 : "Collection baseline after verified movements " + receiptBase
                         + " GP, observed difference " + (coins - receiptBase) + " GP";
@@ -30,7 +36,7 @@ final class ReviewEvidence {
                 + "\nPre-bid GP " + (submission > 0 ? Long.toString(submission) : "unknown")
                 + ", verified bid debit " + (debit > 0 ? debit + " GP" : "unavailable")
                 + "\nCurrent inventory GP " + coins + "\n" + balance
-                + "\nNo matching GE offer, inventory stock or bank stock."
+                + "\nNo matching GE offer. Inventory " + inventory + ", bank " + banked + "."
                 + "\nThe journal does not prove final settlement."
                 + "\nArchive only if you independently resolved this transaction."
                 + "\nThis releases " + SlotBook.exposure(t)
@@ -50,6 +56,14 @@ final class ReviewEvidence {
             return t.name + " in inventory " + inventory + ", in bank " + banked
                     + ". Check the stock before resolving this trade.";
         return null;
+    }
+
+    boolean matches(Trade t, StandaloneFlipperScript.View v) {
+        return v != null && v.freshBank && account.equals(v.name) && world == v.world
+                && epoch == v.bankEpoch && bank == v.bank && coins == v.coins
+                && inventory == v.inventory.getOrDefault(t.item, 0)
+                && banked == v.bankItems.getOrDefault(t.item, 0L)
+                && trade.equals(t.snapshot().getProperty("trade"));
     }
 
     Trade resolve(Trade t, StandaloneFlipperScript.View v, boolean execute, long now) {

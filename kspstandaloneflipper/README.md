@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 2.3.7
+# KSP Standalone GE Flipper 2.3.8
 
 Start near a GE clerk with inventory coins and two empty inventory spaces. Scan mode is the default.
 Enable **Execute offers** to use available GE slots (three F2P or eight members). Avoid changing offers, coins or stock while
@@ -64,7 +64,7 @@ A failed pre-dispatch sale check restores the held position and its retry count.
 Once dispatch is uncertain the plugin requires review.
 A REVIEW for verified returned sale stock or a blocked sale price reserves capital and
 resale space. Other items can trade while its exact outstanding quantity remains in
-inventory and no matching GE offer exists. Other REVIEW states pause new purchases
+inventory and no matching GE offer exists. Isolated purchases also permit unrelated trading. Other REVIEW states pause new purchases
 while healthy positions can still settle. Verify missing
 zero-fill refunds only after other positions have settled.
 
@@ -284,6 +284,25 @@ Recovery never collects, cancels or resubmits an offer, moves funds or books pro
 
 ### Purchased items missing after a disconnect
 
+With **Execute offers** enabled, the worker checks eligible fully filled purchases
+together. It can close the GE, open the bank for a read-only check and close a bank
+it opened. This does not enable bank funding. It requires two consistent readings
+from a fresh bank snapshot. If you already opened the bank, close it after inspection.
+
+A missing buy can return to held stock when the journal has a matching terminal
+purchase, a verified full debit on this world, the exact remaining inventory GP,
+the complete purchased quantity in inventory, no matching bank stock or offers
+and a cleared slot. A pending collection still uses the receipt checks above.
+The GE history list can show matching items but cannot identify a managed order.
+A visible history item never authorizes settlement.
+
+When no purchased stock is in inventory, eligible full-price buys can stay in REVIEW
+with their exposure reserved and item excluded. **Managed slots** shows isolated
+reviews and the bank quantity observed. Unrelated trades may use the remaining budget
+and free slots, up to eight total tracked positions. A matching offer, returning stock,
+world change or logout invalidates isolation. No missing purchase is marked sold.
+Use the manual process below only for independently resolved transactions.
+
 Disable **Execute offers** and keep the plugin running. Check the GE and your actual
 trade history. Leave the bank closed for two seconds, then open it yourself. In
 **Managed slots**, select one purchased REVIEW and click **Review selected purchase**.
@@ -332,9 +351,9 @@ done
 ```
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 26 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 27 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 2.3.7 is a development build
+profile return and hot unload require in-client validation. Version 2.3.8 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -342,7 +361,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 2.3.7 |
+| Area | Existing flipper | Standalone 2.3.8 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 32 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |
@@ -365,6 +384,12 @@ java -ea -cp "$out:$cp" net.runelite.client.plugins.microbot.kspstandaloneflippe
 ```
 
 ## Changelog and Discord release notes
+
+**KSP Standalone GE Flipper 2.3.8 • dev**
+
+- Automatically check eligible missing purchases against journal, bank, inventory and GP evidence.
+- Keep uncertain exposure reserved while unrelated offers continue.
+- Queue separate dashboard requests and recheck each confirmed archive.
 
 **KSP Standalone GE Flipper 2.3.7 • dev**
 
