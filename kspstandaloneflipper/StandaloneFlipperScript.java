@@ -42,6 +42,7 @@ public final class StandaloneFlipperScript extends Script {
     private final Client client;
     private final StandaloneFlipperConfig config;
     private volatile StandaloneFlipperMarket market;
+    private OfferRecovery returningOffer = new OfferRecovery();
     private ReceiptRecovery lateReceipt = new ReceiptRecovery();
     private RebidLedger refunds = new RebidLedger();
     private final Map<String, Long> retryAfter = new HashMap<>();
@@ -185,6 +186,7 @@ public final class StandaloneFlipperScript extends Script {
         refunds.clear();
         cursor = 0;
         retryAfter.clear();
+        returningOffer.clear();
         lateReceipt = new ReceiptRecovery();
         trades = new LinkedHashMap<>();
         cooldown.clear();
@@ -201,6 +203,9 @@ public final class StandaloneFlipperScript extends Script {
         reviewedBook = null;
         inspectedStock.clear();
         funded = closingBank = showing = false;
+        funding.reset();
+        bankReceipts.clear();
+        confirmedFunding = 0;
         openingEpoch = closedBankEpoch = -1;
         automaticReview.reset();
         sessionAction = "Monitoring";
@@ -438,6 +443,8 @@ public final class StandaloneFlipperScript extends Script {
         StandaloneFlipperJournal.Snapshot restored =
                 journal.restore(limits, System.currentTimeMillis());
         last = restored.last;
+        confirmedFunding = restored.confirmedFunding;
+        returningOffer = restored.offers;
         trades = restored.trades;
         lateReceipt = restored.receipts;
         book = new SlotBook(trades.values(), automaticReview.isolated);
@@ -527,6 +534,7 @@ public final class StandaloneFlipperScript extends Script {
             if (previous != null && previous.phase == Trade.Phase.REVIEW && book.open.size() == 1
                     && transfer == null && active.phase == Trade.Phase.ARCHIVED) {
                 funded = false;
+                funding.reset();
                 bankDeadline = 0;
                 openingEpoch = -1;
             }
@@ -558,6 +566,9 @@ public final class StandaloneFlipperScript extends Script {
     private final SessionPolicy.Rest rest = new SessionPolicy.Rest();
     private SessionPolicy.Withdrawal transfer;
     private boolean funded, closingBank, nearIdle;
+    private final FundingWindow funding = new FundingWindow();
+    private final BankReceipts bankReceipts = new BankReceipts();
+    private long confirmedFunding;
     private String offlineReason;
     private long onlineSince, bankDeadline;
     private volatile long nextLogoutCheck;
@@ -608,7 +619,12 @@ public final class StandaloneFlipperScript extends Script {
         if (!sessionAllowed()) return false;
         if (bankDeadline == 0) bankDeadline = now + 45000;
         if (now >= bankDeadline && !Rs2Bank.isOpen()) {
-            report("Open bank manually to continue");
+            if (transfer == null) {
+                funded = true;
+                funding.completed(now);
+                bankDeadline = 0;
+                report("Funding check timed out - using inventory");
+            } else report("Open bank manually to verify pending withdrawal");
             return false;
         }
         if (Rs2GrandExchange.isOpen()) {
@@ -617,14 +633,20 @@ public final class StandaloneFlipperScript extends Script {
             return false;
         }
         if (!Rs2Bank.isOpen()) {
+            if (!funding.canOpen(now)) {
+                report("Waiting for bank - open manually if needed");
+                return false;
+            }
             report("Opening bank for GP");
             openingEpoch = Rs2Bank.getBankLiveEpoch();
             Rs2Bank.openBank();
             nextAction = System.currentTimeMillis() + 3000;
             return false;
         }
-        if (v.bank < 0 || !Rs2Bank.verifyBankMirrorAfterOpen(openingEpoch < 0, openingEpoch)) {
-            report("Waiting for bank balance");
+        if (!v.freshBank || v.bank < 0 || v.bankEpoch != Rs2Bank.getBankLiveEpoch()
+                || !Rs2Bank.verifyBankMirrorAfterOpen(openingEpoch < 0, openingEpoch)) {
+            report(now < bankDeadline ? "Waiting for bank balance"
+                    : "Bank balance stale - close and reopen the bank");
             return false;
         }
         return true;
@@ -652,6 +674,8 @@ public final class StandaloneFlipperScript extends Script {
                 return true;
             }
             saveTransfer(unchanged ? "BANK_UNCHANGED" : "BANK_CONFIRMED");
+            if (!unchanged) confirmedFunding = Math.addExact(confirmedFunding, transfer.amount);
+            funding.completed(now);
             transfer = null;
             recoveryStatus = unchanged ? "No GP moved - funding skipped" : "Withdrawal confirmed";
             funded = true;
@@ -672,6 +696,12 @@ public final class StandaloneFlipperScript extends Script {
             Rs2Bank.closeBank();
             nextAction = now + 3000;
             return true;
+        }
+        if (funded && funding.due(now, v.coins, config.budget(), fundingCap(),
+                config.reserve(), config.fundFromBank())) {
+            funded = false;
+            bankDeadline = 0;
+            openingEpoch = -1;
         }
         if (funded || !config.fundFromBank()) {
             if (Rs2Bank.isOpen()) {
@@ -703,6 +733,7 @@ public final class StandaloneFlipperScript extends Script {
         if (!bankReady(v, now)) return true;
         int amount = (int) Math.min(needed, v.bank);
         if (amount == 0) {
+            funding.completed(now);
             funded = true;
             closingBank = true;
             report("No bank GP available");
@@ -712,7 +743,8 @@ public final class StandaloneFlipperScript extends Script {
         if (check == null
                 || !account.equals(check.name)
                 || v.coins != check.coins
-                || v.bank != check.bank
+                || v.bank != check.bank || !check.freshBank || v.world != check.world
+                || v.bankEpoch != check.bankEpoch || check.bankEpoch != Rs2Bank.getBankLiveEpoch()
                 || !sessionAllowed()
                 || !config.fundFromBank()
                 || !Rs2Bank.isOpen()) return true;
@@ -723,7 +755,8 @@ public final class StandaloneFlipperScript extends Script {
         if (check == null
                 || !account.equals(check.name)
                 || v.coins != check.coins
-                || v.bank != check.bank
+                || v.bank != check.bank || !check.freshBank || v.world != check.world
+                || v.bankEpoch != check.bankEpoch || check.bankEpoch != Rs2Bank.getBankLiveEpoch()
                 || !sessionAllowed()
                 || !config.fundFromBank()
                 || !Rs2Bank.isOpen()) return true;
@@ -1048,6 +1081,8 @@ public final class StandaloneFlipperScript extends Script {
             if (!Microbot.isLoggedIn()) {
                 closedBankEpoch = -1;
                 automaticReview.reset();
+                returningOffer.clear();
+                bankReceipts.clear();
                 lateReceipt.clear();
                 refunds.clear();
                 orphan = null;
@@ -1098,6 +1133,8 @@ public final class StandaloneFlipperScript extends Script {
             if (!running) return;
             if (v == null) {
                 if (exchangeReturn.pending()) sessionAction = "Returning to GE";
+                returningOffer.clear();
+                bankReceipts.clear();
                 lateReceipt.clear();
                 refunds.clear();
                 orphan = null;
@@ -1124,6 +1161,9 @@ public final class StandaloneFlipperScript extends Script {
                         config.smartWaiting(), book.open.size(), status);
             nearIdle = v.nearIdle;
             if (journal == null && !blocked) load(v);
+            if (v.freshBank) v.freshBank = v.bankEpoch == Rs2Bank.getBankLiveEpoch()
+                    && Rs2Bank.isOpen() && Rs2Bank.verifyBankMirrorAfterOpen(false, closedBankEpoch);
+            bankReceipts.remember(v, tickTime);
             if (!blocked && (automaticReview.refresh(book, v)
                     || !book.isolated.equals(automaticReview.isolated)
                     || showing != config.showHistory())) publish();
@@ -1143,6 +1183,8 @@ public final class StandaloneFlipperScript extends Script {
             if (showing) history.rate(session, runtimeSeconds(), book, availableCoins, capital());
             if (Microbot.pauseAllScripts.get()) {
                 automaticReview.cancel();
+                returningOffer.clear();
+                bankReceipts.clear();
                 lateReceipt.clear();
                 refunds.clear();
                 orphan = null;
@@ -1171,6 +1213,11 @@ public final class StandaloneFlipperScript extends Script {
             if (showing && !history.dismissed() && invalid == null && now >= nextDecisions) {
                 AdaptivePolicy p = policy(book);
                 java.util.List<Object[]> rows = p.decisions(scan, book.reserved);
+                rows.add(new Object[] {"Verified bank funding", confirmedFunding + " GP",
+                        "Lifetime confirmed withdrawals, excluded from realized profit"});
+                rows.add(new Object[] {"Reserved outside managed GP",
+                        (book.reserved - book.managedExposure) + " GP",
+                        "Pending submissions, missing zero-fill bids and isolated reviews"});
                 for (Trade t : book.open)
                     rows.add(
                             new Object[] {
@@ -1198,6 +1245,8 @@ public final class StandaloneFlipperScript extends Script {
             }
             if (!config.execute()) {
                 automaticReview.cancel();
+                returningOffer.clear();
+                bankReceipts.clear();
                 lateReceipt.clear();
                 refunds.clear();
                 orphan = null;
@@ -1286,6 +1335,26 @@ public final class StandaloneFlipperScript extends Script {
             report("GE history visible - waiting for exchange view");
             return;
         }
+        Trade bankResult = bankReceipts.observe(positions, v, lateReceipt, now, retryLimit());
+        if (bankReceipts.sampling()) {
+            report("Verifying bank receipt against recorded balances");
+            return;
+        }
+        if (bankResult != null) {
+            if (!sessionAllowed() || !Rs2Bank.isOpen() || Rs2Bank.getBankLiveEpoch() != v.bankEpoch
+                    || !Rs2Bank.verifyBankMirrorAfterOpen(false, closedBankEpoch)) return;
+            boolean close = automaticReview.opening || (orphan != null && orphanEpoch >= 0);
+            automaticReview.finish(now);
+            orphan = null;
+            commitReceipt(bankResult, v.coins);
+            recoveryStatus = bankResult.bankedStock ? bankResult.diagnostic()
+                    : "Verified bank receipt for " + bankResult.name;
+            history.feedback(recoveryStatus);
+            report(recoveryStatus);
+            if (close && sessionAllowed()) Rs2Bank.closeBank();
+            nextAction = now + 1500;
+            return;
+        }
         if (automaticReview.opening || automaticReview.sampling()) {
             inspectPurchases(v, now);
             return;
@@ -1301,6 +1370,22 @@ public final class StandaloneFlipperScript extends Script {
         }
         Trade next =
                 positions.next(v, now, this::staleMinutes, config.abortStale(), cursor, retryAfter);
+        if (next != null && next.phase == Trade.Phase.REVIEW && !Rs2Bank.isOpen()) {
+            // Pin a potential match across scheduler rotations, without preempting collections.
+            Trade restored = returningOffer.observe(next, positions, v, now);
+            if (restored != null) {
+                orphan = null;
+                active = restored;
+                persist();
+                report("Restored " + restored.name + " " + restored.phase + " from GE");
+                return;
+            }
+            if (returningOffer.sampling()) {
+                report("Confirming restored offer for " + next.name);
+                return;
+            }
+        }
+        returningOffer.clear();
         // Returned stock does not block unrelated trading. Inspect once when the scheduler
         // is otherwise idle, without turning a price-limit review into a refund.
         if (next == null) {
@@ -1326,6 +1411,10 @@ public final class StandaloneFlipperScript extends Script {
         if (next != null) {
             cursor = positions.open.indexOf(next) + 1;
             if (active.phase == Trade.Phase.REVIEW) {
+                if (active.bankedStock) {
+                    report(active.diagnostic());
+                    return;
+                }
                 if (orphan != null && (!orphan.current(positions) || orphan.target(positions) == null))
                     orphan = null;
                 if (orphan != null) {
@@ -1334,7 +1423,13 @@ public final class StandaloneFlipperScript extends Script {
                     recoverReview(v, now);
                 } else if (automaticReview.needed(positions, v, now)) {
                     inspectPurchases(v, now);
-                } else if (now < reviewRetry && reviewedBook == positions && reviewWorld == v.world
+                } else if (AutomaticReview.eligible(active) && !AutomaticReview.matching(active, v)) {
+                    // The purchase inspector owns this retry window. Do not start a second
+                    // zero-fill bank sweep immediately after a failed purchase inspection.
+                    report("Waiting for purchase evidence - " + active.name);
+                } else if (now < reviewRetry && reviewedBook != null
+                        && reviewedBook.open.stream().anyMatch(t -> t.id.equals(active.id)
+                                && t.updated == active.updated) && reviewWorld == v.world
                         && !active.stockReview()) {
                     report("Review pending - " + reviewProblem);
                 } else recoverReview(v, now);
@@ -1910,6 +2005,8 @@ public final class StandaloneFlipperScript extends Script {
         }
         boolean firstDebit = t.phase == Trade.Phase.BUY_INTENT;
         t.observe(offer);
+        if (t.phase == Trade.Phase.BUYING || t.phase == Trade.Phase.SELLING)
+            t.offerWorld = v.world;
         RebidLedger staged = refunds;
         if (firstDebit) {
             staged = refunds.copy();
@@ -1939,6 +2036,7 @@ public final class StandaloneFlipperScript extends Script {
         t.receiptStarted = now;
         t.receiptWorld = v.world;
         t.beginCollection(v.coins);
+        bankReceipts.capture(t, v, now);
         persist();
         View latest = snapshot();
         Trade.Offer check = latest == null ? null : latest.offers.get(t.slot);

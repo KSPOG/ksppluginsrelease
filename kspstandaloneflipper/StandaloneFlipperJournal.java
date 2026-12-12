@@ -82,8 +82,13 @@ final class StandaloneFlipperJournal {
         final Map<String, Trade> trades;
 
         final ReceiptRecovery receipts;
+        final long confirmedFunding;
+        final OfferRecovery offers;
 
-        Snapshot(Properties last, Map<String, Trade> trades, ReceiptRecovery receipts) {
+        Snapshot(Properties last, Map<String, Trade> trades, ReceiptRecovery receipts,
+                long confirmedFunding, OfferRecovery offers) {
+            this.confirmedFunding = confirmedFunding;
+            this.offers = offers;
             this.receipts = receipts;
             this.last = last;
             this.trades = trades;
@@ -94,14 +99,19 @@ final class StandaloneFlipperJournal {
         Properties data = ledger();
         Map<String, Trade> trades = new LinkedHashMap<>();
         ReceiptRecovery receipts = new ReceiptRecovery();
+        long funding = 0;
+        OfferRecovery offers = new OfferRecovery();
         for (Properties row : rows(data)) {
+            if ("BANK_CONFIRMED".equals(row.getProperty("state")) && row.containsKey("amount"))
+                funding = Math.addExact(funding, Integer.parseInt(row.getProperty("amount")));
             if (!row.containsKey("trade")) continue;
             Trade t = Trade.read(row);
             Trade previous = trades.put(t.id, t);
             receipts.replay(previous, t, row);
+            offers.replay(t, row);
             limits.record(previous, t, now);
         }
-        return new Snapshot(latest(data), trades, receipts);
+        return new Snapshot(latest(data), trades, receipts, funding, offers);
     }
 
     synchronized Properties refundEvidence(SlotBook book, int world, Properties expected)

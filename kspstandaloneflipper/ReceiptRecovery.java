@@ -48,6 +48,7 @@ final class ReceiptRecovery {
     private void advance(Trade previous, Trade next, Properties row) {
         long before = balances.getOrDefault(next.id, next.coinsBefore);
         balances.remove(next.id);
+        if (next.bankReceipt) return; // A bank credit cannot move an inventory GP baseline.
         if (next.awaitingReceipt()) {
             balances.put(next.id, before);
             return;
@@ -60,7 +61,7 @@ final class ReceiptRecovery {
             delta = -(long) next.requested * next.buy;
         } else if ((previous.collecting() || previous.awaitingReceipt())
                 && (next.phase == Trade.Phase.HELD || next.phase == Trade.Phase.COMPLETE
-                        || next.phase == Trade.Phase.CANCELLED || next.stockReview())) {
+                        || next.phase == Trade.Phase.CANCELLED || next.stockReview() || next.bankedStock)) {
             Trade.Phase side = previous.collecting() ? previous.phase : previous.receiptPhase;
             delta = side == Trade.Phase.COLLECT_BUY
                     ? (long) next.requested * next.buy - next.cost

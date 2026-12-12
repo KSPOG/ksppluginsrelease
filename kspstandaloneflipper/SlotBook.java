@@ -40,8 +40,10 @@ final class SlotBook {
             gp = Math.addExact(gp, amount);
             if (t.phase == Trade.Phase.REVIEW) review = Math.addExact(review, amount);
             // Pending bids may still be in inventory. Isolated stock is unverified.
-            if (t.phase != Trade.Phase.BUY_INTENT && !checked.containsKey(t.id))
-                managed = Math.addExact(managed, amount);
+            if (t.phase != Trade.Phase.BUY_INTENT && !checked.containsKey(t.id)
+                    && !(t.phase == Trade.Phase.REVIEW && t.purchased == 0))
+                managed = Math.addExact(managed, t.phase == Trade.Phase.REVIEW
+                        ? Math.min(amount, t.cost) : amount);
         }
         isolated = Map.copyOf(checked);
         open = List.copyOf(positions);
@@ -53,7 +55,8 @@ final class SlotBook {
 
     static long exposure(Trade t) {
         if (t.finished()) return 0;
-        if (t.receiptPhase == Trade.Phase.COLLECT_BUY && t.phase == Trade.Phase.REVIEW)
+        if ((t.receiptPhase == Trade.Phase.COLLECT_BUY || t.reviewSide == Trade.Phase.BUYING)
+                && t.phase == Trade.Phase.REVIEW && !t.bankedStock)
             return (long) t.requested * t.buy;
         if (t.buying()
                 || t.phase == Trade.Phase.COLLECT_BUY
@@ -124,7 +127,7 @@ final class SlotBook {
 
     boolean safeForEntry(StandaloneFlipperScript.View v) {
         for (Trade t : open) {
-            if (isolated.containsKey(t.id)) {
+            if (isolated.containsKey(t.id) || t.bankedStock) {
                 if (v.inventory.containsKey(t.item) || AutomaticReview.matching(t, v)) return false;
                 continue;
             }
@@ -191,7 +194,7 @@ final class SlotBook {
         for (int i = 0; i < open.size(); i++) {
             Trade t = open.get(Math.floorMod(cursor + i, open.size()));
             if (t.collecting()) return t;
-            if (isolated.containsKey(t.id) && !v.inventory.containsKey(t.item)
+            if ((isolated.containsKey(t.id) || t.bankedStock) && !v.inventory.containsKey(t.item)
                     && !AutomaticReview.matching(t, v)) continue;
             if (t.slot >= v.capacity && t.phase != Trade.Phase.HELD) continue;
             int p =
@@ -314,6 +317,15 @@ final class SlotBook {
             if (minimum.size() == slots) break;
         }
         if (minimum.size() < 2) return pool;
+        // Cap the allocation weight of an outlier at twice the average of its peers.
+        // Leave the original minimum quantities and redistribute any unused GP below.
+        double ceiling = Double.MAX_VALUE;
+        if (minimum.size() >= 4) {
+            double largest = minimum.keySet().stream().mapToDouble(SlotBook::weight).max().orElse(0);
+            ceiling = 2 * (total - largest) / (minimum.size() - 1);
+            total = 0;
+            for (MarketScan.Entry e : minimum.keySet()) total += Math.min(weight(e), ceiling);
+        }
         // Redistribute unused shares when a quantity, liquidity or item cap binds.
         // Each pass either exhausts a candidate or leaves only rounding remainders.
         while (remaining > 0 && total > 0) {
@@ -324,7 +336,7 @@ final class SlotBook {
                 MarketScan.Entry e = plan.getKey();
                 int room = e.quantity - plan.getValue();
                 if (room <= 0) continue;
-                long share = Math.min(remaining, (long) (start * weight(e) / weights));
+                long share = Math.min(remaining, (long) (start * Math.min(weight(e), ceiling) / weights));
                 int extra = (int) Math.min(room, share / e.prices.buy);
                 plan.setValue(plan.getValue() + extra);
                 remaining -= (long) extra * e.prices.buy;
@@ -333,7 +345,7 @@ final class SlotBook {
             total = 0;
             for (Map.Entry<MarketScan.Entry, Integer> plan : minimum.entrySet()) {
                 MarketScan.Entry e = plan.getKey();
-                if (plan.getValue() < e.quantity && remaining >= e.prices.buy) total += weight(e);
+                if (plan.getValue() < e.quantity && remaining >= e.prices.buy) total += Math.min(weight(e), ceiling);
             }
             if (!capped && start == remaining) break;
         }

@@ -49,7 +49,10 @@ final class Trade {
     int buyReprices;
     String priorBuyId;
     boolean orphanRecovered;
-    Phase receiptPhase;
+    Phase receiptPhase, reviewSide;
+    int offerWorld;
+    Long bankStockBefore, bankCoinsBefore;
+    boolean bankedStock, bankReceipt;
     int receiptWorld;
     long receiptStarted;
 
@@ -88,6 +91,7 @@ final class Trade {
     }
 
     String diagnostic() {
+        if (bankedStock) return "Verified bank stock • withdraw " + outstanding() + " then reopen bank";
         if (stockReview()) return "Stock review - require " + outstanding() + " in inventory";
         if (awaitingReceipt()) return "Receipt from " + coinsBefore + " GP — review selected purchase";
         if (phase == Phase.REVIEW && purchased > 0 && OrphanRecovery.MISSING.equals(reason))
@@ -218,6 +222,10 @@ final class Trade {
         abortAt = 0;
         abortSent = dispatched = false;
         terminal = "";
+        offerWorld = 0;
+        receiptPhase = reviewSide = null;
+        bankStockBefore = bankCoinsBefore = null;
+        bankReceipt = false;
         phase = Phase.SELL_INTENT;
     }
 
@@ -284,6 +292,7 @@ final class Trade {
     }
 
     void review(String why) {
+        if (phase == Phase.BUYING || phase == Phase.SELLING) reviewSide = phase;
         if (collecting()) receiptPhase = phase;
         phase = Phase.REVIEW;
         reason = why;

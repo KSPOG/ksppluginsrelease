@@ -123,7 +123,7 @@ Enable **Open dashboard and history** in Statistics to open the dashboard. Closi
 | Inventory GP | Compare this with the coin stack in your inventory. Bank coins are separate. |
 | Committed GP | Check the amount reserved for open transactions, including reviews. Open bids reserve their full limit. Held and selling positions reserve remaining cost after collected proceeds, floored at zero. |
 | Available trading GP | Use this for your next purchase. It is the smaller of inventory after reserve and budget after commitments, floored at zero. Slot and item limits still apply. |
-| Total managed GP | Add inventory to managed exposure. Pending buy submissions and isolated reviews are excluded from the addition. This is a cost-based figure, not a market valuation. |
+| Total managed GP | Add inventory to managed exposure. Pending buy submissions, zero-fill reviews and isolated reviews are excluded. Missing partial bids contribute at most the verified purchase cost. This is a cost-based figure, not a market valuation. |
 | Unresolved GP | Open **Managed slots** to inspect REVIEW entries. This amount is already included in committed GP. |
 | Archived spend GP | Filter **Transactions** for ARCHIVED to inspect lifetime purchase costs removed from active tracking. Archiving alone establishes neither profit nor loss. |
 
@@ -231,7 +231,7 @@ Filters operate together. Raising one can eliminate candidates even when the oth
 | Setting | How it works |
 | --- | --- |
 | Use manual timing | Apply saved stale, online and offline minutes instead of automatic timings. |
-| Fund from bank | Once per start, can withdraw the missing GP toward the saved budget plus reserve, subject to funding limits. It does not sell bank stock. |
+| Fund from bank | Allows repeat top-ups between positions toward the capped budget plus reserve. A shortfall of 20% of the capped budget or coins at or below reserve triggers a recheck, with five minutes between routine bank attempts. Disable this to use inventory GP only. |
 | Cancel stale offers | Permits cancellation of verified managed offers after the effective stale threshold. |
 | Stale after minutes | Saved manual threshold without fill progress. |
 | Reprice stale offers | Requires cancellation enabled; permits qualifying replacement bids or sales. |
@@ -277,6 +277,12 @@ The journal is stored under `~/.runelite/ksp/standalone-flipper`. Unfinished tra
 A review means the plugin cannot safely confirm the transaction outcome. Some verified isolated reviews allow unrelated trades to continue; others prevent new purchases.
 
 **Let automatic review run first.** Keep **Execute offers** enabled, stay near the GE and banker, and leave the bank closed. The plugin checks GE offers, inventory and live bank stock. Wait for the check to finish before moving coins or items. These checks do not require bank funding.
+
+**If an offer reappears**, leave it in place. The plugin checks the original world, slot, item, side, price and fill history twice before resuming the order. Recreating the order yourself can make ownership ambiguous.
+
+**If Managed slots shows verified bank stock**, withdraw only the indicated quantity, close the bank and reopen it. Wait for the stock check to finish, then close the bank. The plugin checks both the inventory quantity and the remaining bank stock before resuming. If the original bank balance was unknown, the plugin cannot identify a receipt from the current balance alone.
+
+Open **Decisions** to check confirmed bank withdrawals and reservations excluded from managed capital. Moving GP from your bank does not earn profit.
 
 For several missing zero-fill buys, the plugin compares your inventory GP change with the recorded debits. It releases a reservation only when the refund can be identified and the stock checks pass. An empty GE or a bank balance alone cannot prove a refund. Check the recovery message and client log for the affected item, offers, stock and GP. Unresolved checks retry after about a minute.
 
