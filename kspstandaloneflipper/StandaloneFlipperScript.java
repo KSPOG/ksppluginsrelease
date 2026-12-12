@@ -119,8 +119,39 @@ public final class StandaloneFlipperScript extends Script {
         return status;
     }
 
+    private final SessionPolicy.Workers workers = new SessionPolicy.Workers();
+
     public synchronized boolean run() {
-        if (running) return false;
+        long ticket = workers.start();
+        if (ticket == 0) return false;
+        currentTicket = ticket;
+        try {
+            mainScheduledFuture =
+                    scheduledExecutorService.scheduleWithFixedDelay(
+                            () -> tick(ticket), 0, 1000, TimeUnit.MILLISECONDS);
+            return true;
+        } catch (RuntimeException failure) {
+            workers.stop();
+            throw failure;
+        }
+    }
+
+    private void tick(long ticket) {
+        if (!workers.enter(ticket)) return;
+        try {
+            synchronized (this) {
+                if (ticket != currentTicket) return;
+                if (!running) initialize();
+            }
+            safeTick();
+        } finally {
+            workers.leave();
+        }
+    }
+
+    private long currentTicket;
+
+    private void initialize() {
         running = true;
         scan = MarketScan.EMPTY;
         recoveredSeconds = nextDashboard = nextTable = 0;
@@ -174,10 +205,6 @@ public final class StandaloneFlipperScript extends Script {
                 config.restMinutes());
         market = new StandaloneFlipperMarket();
         market.start();
-        mainScheduledFuture =
-                scheduledExecutorService.scheduleWithFixedDelay(
-                        this::safeTick, 0, 1000, TimeUnit.MILLISECONDS);
-        return true;
     }
 
     private BuyLimits limits = new BuyLimits();
@@ -330,15 +357,19 @@ public final class StandaloneFlipperScript extends Script {
         showing = config.showHistory();
         if (showing && running) {
             history.update(trades.values(), ranking, () -> running);
-            nextDashboard = nextTable = 0;
+            history.dashboard(trades.values(), sessionStart, System.currentTimeMillis());
+            nextDashboard = System.currentTimeMillis() + 30000;
+            nextTable = 0;
         } else history.close();
     }
 
     private void load(String name) throws java.io.IOException {
         account = name;
         journal = new StandaloneFlipperJournal(name);
-        last = journal.load();
-        trades = journal.history(limits, System.currentTimeMillis());
+        StandaloneFlipperJournal.Snapshot restored =
+                journal.restore(limits, System.currentTimeMillis());
+        last = restored.last;
+        trades = restored.trades;
         if (last.containsKey("trade")) {
             Trade t = Trade.read(last);
             if (!t.finished()) {
@@ -461,9 +492,10 @@ public final class StandaloneFlipperScript extends Script {
             report("Waiting for safe banking");
             return false;
         }
+        if (!sessionAllowed()) return false;
         if (bankDeadline == 0) bankDeadline = now + 45000;
-        if (now >= bankDeadline) {
-            report("Bank unavailable - restart or disable funding");
+        if (now >= bankDeadline && !Rs2Bank.isOpen()) {
+            report("Open bank manually to continue");
             return false;
         }
         if (Rs2GrandExchange.isOpen()) {
@@ -494,7 +526,7 @@ public final class StandaloneFlipperScript extends Script {
     private boolean fund(View v, long now) throws java.io.IOException {
         if (transfer != null) {
             if (!bankReady(v, now)) return true;
-            SessionPolicy.Receipt receipt = transfer.check(v.coins, v.bank, now);
+            SessionPolicy.Receipt receipt = transfer.reconcile(v.coins, v.bank, now);
             if (receipt == SessionPolicy.Receipt.PENDING) {
                 report("Verifying GP transfer");
                 return true;
@@ -573,6 +605,7 @@ public final class StandaloneFlipperScript extends Script {
                 || !Rs2Bank.isOpen()) return true;
         transfer = new SessionPolicy.Withdrawal(v.coins, v.bank, amount, now);
         saveTransfer("BANK_PENDING");
+        bankDeadline = 0;
         check = snapshot();
         if (check == null
                 || !account.equals(check.name)
@@ -581,6 +614,14 @@ public final class StandaloneFlipperScript extends Script {
                 || !sessionAllowed()
                 || !config.fundFromBank()
                 || !Rs2Bank.isOpen()) return true;
+        if (SessionPolicy.invalid(config) != null
+                || amount
+                        != SessionPolicy.topUp(
+                                check.coins,
+                                check.bank,
+                                config.budget(),
+                                config.itemCap(),
+                                config.reserve())) return true;
         boolean sent = Rs2Bank.withdrawX(ItemID.COINS, amount);
         LOG.info("Standalone Flipper | bank GP requested={} dispatched={}", amount, sent);
         nextAction = System.currentTimeMillis() + 1000;
@@ -840,6 +881,7 @@ public final class StandaloneFlipperScript extends Script {
                 onlineSince = tickTime;
             }
             View v = snapshot();
+            if (!running) return;
             if (v == null) {
                 report("Waiting for client data");
                 return;
@@ -872,6 +914,9 @@ public final class StandaloneFlipperScript extends Script {
             for (int slot : v.offers.keySet()) if (slot < v.capacity) freeSlots--;
             ownedSlots = 0;
             if (Microbot.pauseAllScripts.get()) {
+                if (showing && scan.time != 0) history.clearOpportunities("Paused");
+                scan = MarketScan.EMPTY;
+                nextTable = 0;
                 onlineSince = tickTime;
                 report("Paused");
                 return;
@@ -900,6 +945,18 @@ public final class StandaloneFlipperScript extends Script {
                 }
                 return;
             }
+            String invalid = SessionPolicy.invalid(config);
+            if (invalid != null) {
+                scan = MarketScan.EMPTY;
+                if (showing && now >= nextTable) {
+                    history.clearOpportunities("Invalid configuration - " + invalid);
+                    nextTable = now + 5000;
+                }
+                if (!config.execute() || (active == null && transfer == null)) {
+                    report("Check settings - " + invalid);
+                    return;
+                }
+            }
             if (!config.execute()) {
                 sessionAction = "Scan only";
                 onlineSince = tickTime;
@@ -911,7 +968,10 @@ public final class StandaloneFlipperScript extends Script {
                 report("Manual review required - " + recoveryStatus);
                 return;
             }
-            if (showing && now >= nextTable && (active != null || freeSlots <= 0 || v.spaces < 2))
+            if (invalid == null
+                    && showing
+                    && now >= nextTable
+                    && (active != null || transfer != null || freeSlots <= 0 || v.spaces < 2))
                 choose(now);
             if (now < nextAction || !super.run() || !running) return;
             if (active != null) {
@@ -920,7 +980,7 @@ public final class StandaloneFlipperScript extends Script {
                     return;
                 }
                 reconcile(v, now);
-            } else if (!fund(v, now)) {
+            } else if (!fund(v, now) && invalid == null) {
                 sessionAction = "Scanning";
                 begin(v, now);
             }
@@ -958,6 +1018,14 @@ public final class StandaloneFlipperScript extends Script {
                 && after.inventory.getOrDefault(trade.item, 0) == held;
     }
 
+    private static boolean matches(MarketScan.Entry a, MarketScan.Entry b) {
+        return b != null
+                && a.quote == b.quote
+                && a.quantity == b.quantity
+                && a.prices.buy == b.prices.buy
+                && a.prices.sell == b.prices.sell;
+    }
+
     private void begin(View v, long now) throws java.io.IOException {
         if (freeSlots <= 0 || v.spaces < 2) {
             report("Need a GE slot and two inventory spaces");
@@ -983,18 +1051,11 @@ public final class StandaloneFlipperScript extends Script {
                         slot.ordinal());
         active.openingCapital = capital();
         persist();
-        long dispatchTime = System.currentTimeMillis() / 1000;
-        MarketAnalysis.Prices current = q.analysis.prices(q.low, q.high, config.pricingStrategy());
-        if (!market.current(q)
-                || active.requested > limits.remaining(q.id, q.limit, System.currentTimeMillis())
-                || ranking.excluded(q.id, System.currentTimeMillis())
-                || (long) active.buy * active.requested > ranking.allocation(q.id, investable())
-                || q.analysis.blocked(config.crashPercent())
-                || current.buy != active.buy
-                || current.sell != active.sell
-                || !StandaloneFlipperStrategy.fresh(q.lowTime, dispatchTime, config.maxAge())
-                || !StandaloneFlipperStrategy.fresh(q.highTime, dispatchTime, config.maxAge())
-                || !unchanged(v, active, 0)) {
+        // Re-run the same eligibility rules after the durable write, including live config changes.
+        if (SessionPolicy.invalid(config) != null
+                || !matches(pick, choose(System.currentTimeMillis()))
+                || !unchanged(v, active, 0)
+                || !current(pick)) {
             // This branch precedes processOffer. No order has been submitted.
             active.discardUnsentBuy();
             persist();
@@ -1030,7 +1091,7 @@ public final class StandaloneFlipperScript extends Script {
         long now = System.currentTimeMillis() / 1000;
         return q != null
                 && market.current(q)
-                && q.volume >= Math.max(1, config.minVolume())
+                && q.analysis.liquidity >= Math.max(1, config.minVolume())
                 && (config.volatility() <= 0 || q.deviation <= config.volatility())
                 && StandaloneFlipperStrategy.fresh(q.lowTime, now, config.maxAge())
                 && StandaloneFlipperStrategy.fresh(q.highTime, now, config.maxAge());
@@ -1094,6 +1155,10 @@ public final class StandaloneFlipperScript extends Script {
             StandaloneFlipperMarket.Quote quote = null;
             int price = t.sell;
             if (retry) {
+                if (SessionPolicy.invalid(config) != null) {
+                    report("Check settings before repricing");
+                    return;
+                }
                 if (t.reprices >= retryLimit()) {
                     review("Repricing disabled or exhausted");
                     return;
@@ -1300,8 +1365,9 @@ public final class StandaloneFlipperScript extends Script {
                         + " | capital/ROI "
                         + unaffordable;
         MarketScan result = top.snapshot(now, scanned, eligible, filters);
+        boolean bestWasVisible = scan.best() != null;
         scan = result;
-        if (showing && running && now >= nextTable) {
+        if (showing && running && (now >= nextTable || (bestWasVisible && result.best() == null))) {
             history.opportunities(
                     result,
                     strategy,
@@ -1341,7 +1407,8 @@ public final class StandaloneFlipperScript extends Script {
 
     @Override
     public synchronized void shutdown() {
-        if (!running) return;
+        if (!workers.stop()) return;
+        currentTicket = 0;
         running = false;
         history.close();
         super.shutdown();

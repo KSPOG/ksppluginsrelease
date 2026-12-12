@@ -9,6 +9,8 @@ import java.nio.file.*;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
+import java.util.BitSet;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -16,7 +18,7 @@ import java.util.Properties;
 import java.util.TreeSet;
 import java.util.UUID;
 
-/** Account-scoped append-only observations; no observation alone establishes ownership. */
+/** Account snapshots retain trade outcomes and purchase timing across compaction. */
 final class StandaloneFlipperJournal {
     private final Path file;
 
@@ -72,8 +74,31 @@ final class StandaloneFlipperJournal {
     }
 
     synchronized Map<String, Trade> history(BuyLimits limits, long now) throws IOException {
-        Properties p = ledger();
+        return restore(limits, now).trades;
+    }
+
+    static final class Snapshot {
+        final Properties last;
+        final Map<String, Trade> trades;
+
+        Snapshot(Properties last, Map<String, Trade> trades) {
+            this.last = last;
+            this.trades = trades;
+        }
+    }
+
+    synchronized Snapshot restore(BuyLimits limits, long now) throws IOException {
+        Properties data = ledger();
         Map<String, Trade> trades = new LinkedHashMap<>();
+        for (Properties row : rows(data)) {
+            if (!row.containsKey("trade")) continue;
+            Trade t = Trade.read(row);
+            limits.record(trades.put(t.id, t), t, now);
+        }
+        return new Snapshot(latest(data), trades);
+    }
+
+    private static Properties[] rows(Properties p) throws IOException {
         Map<String, Properties> rows = new LinkedHashMap<>();
         for (String key : p.stringPropertyNames()) {
             if (!key.startsWith("record.")) continue;
@@ -83,15 +108,49 @@ final class StandaloneFlipperJournal {
             rows.computeIfAbsent(index, x -> new Properties())
                     .setProperty(key.substring(split + 1), p.getProperty(key));
         }
-        int size = count(p);
+        int size = Integer.parseInt(p.getProperty("count"));
         if (size != rows.size()) throw new IOException("Record count mismatch");
-        for (int i = 0; i < size; i++) {
-            Properties row = rows.get(Integer.toString(i));
-            if (!row.containsKey("trade")) continue;
-            Trade t = Trade.read(row);
-            limits.record(trades.put(t.id, t), t, now);
+        Properties[] result = new Properties[size];
+        for (int i = 0; i < size; i++) result[i] = rows.get(Integer.toString(i));
+        return result;
+    }
+
+    // Only superseded trade snapshots are disposable. Preserve all non-trade
+    // evidence and every purchase delta until the whole trade ages out.
+    static Properties compact(Properties source, long now) throws IOException {
+        Properties[] data = rows(source);
+        Map<String, Integer> latest = new HashMap<>();
+        Map<String, Trade> prior = new HashMap<>();
+        BitSet keep = new BitSet();
+        for (int i = 0; i < data.length; i++) {
+            if (!data[i].containsKey("trade")) {
+                keep.set(i);
+                continue;
+            }
+            Trade t = Trade.read(data[i]);
+            Trade old = prior.put(t.id, t);
+            if (old != null && (old.item != t.item || old.purchased > t.purchased))
+                throw new IOException("Inconsistent purchase history");
+            latest.put(t.id, i);
+            if (t.purchased > (old == null ? 0 : old.purchased)) keep.set(i);
         }
-        return trades;
+        for (int index : latest.values()) keep.set(index);
+        Properties result = new Properties();
+        result.setProperty("schema", "3");
+        int n = 0;
+        for (int i = keep.nextSetBit(0); i >= 0; i = keep.nextSetBit(i + 1)) {
+            Properties row = data[i];
+            if (row.containsKey("trade")) {
+                String id = row.getProperty("transactionId");
+                if (latest.get(id) != i && prior.get(id).updated <= now - BuyLimits.WINDOW)
+                    continue;
+            }
+            String prefix = "record." + n++ + ".";
+            for (String key : row.stringPropertyNames())
+                result.setProperty(prefix + key, row.getProperty(key));
+        }
+        result.setProperty("count", Integer.toString(n));
+        return result;
     }
 
     private static int count(Properties ledger) throws IOException {
@@ -141,7 +200,7 @@ final class StandaloneFlipperJournal {
     }
 
     private static Properties latest(Properties p) throws IOException {
-        int n = count(p);
+        int n = Integer.parseInt(p.getProperty("count"));
         Properties result = new Properties();
         if (n == 0) return result;
         String prefix = "record." + (n - 1) + ".";
@@ -160,7 +219,8 @@ final class StandaloneFlipperJournal {
     }
 
     private static void append(Properties ledger, Properties observation) throws IOException {
-        int n = count(ledger);
+        int n = Integer.parseInt(ledger.getProperty("count"));
+        if (n >= 1000000) throw new IOException("Journal capacity reached");
         String prefix = "record." + n + ".";
         for (String key : observation.stringPropertyNames())
             ledger.setProperty(prefix + key, observation.getProperty(key));
@@ -194,11 +254,21 @@ final class StandaloneFlipperJournal {
         if (expected != null && !current.equals(expected))
             throw new IOException("Journal changed by another instance");
         if (current.equals(observation)) return;
+        int size = Integer.parseInt(p.getProperty("count"));
+        if (size > 0 && size % 256 == 0) p = compact(p, System.currentTimeMillis());
         append(p, observation);
         p.setProperty("schema", "3");
         p.setProperty("checksum", digest(p));
         Files.createDirectories(file.getParent());
-        if (Files.exists(file)) atomicWrite(backup(), read(file));
+        if (Files.exists(file)) {
+            Path tmp = Files.createTempFile(file.getParent(), "backup-", ".tmp");
+            try {
+                Files.copy(file, tmp, StandardCopyOption.REPLACE_EXISTING);
+                replace(tmp, backup());
+            } finally {
+                Files.deleteIfExists(tmp);
+            }
+        }
         atomicWrite(file, p);
     }
 
@@ -208,16 +278,17 @@ final class StandaloneFlipperJournal {
             try (OutputStream out = Files.newOutputStream(tmp)) {
                 p.store(out, "Standalone Flipper ledger");
             }
-            try (FileChannel channel = FileChannel.open(tmp, StandardOpenOption.WRITE)) {
-                channel.force(true);
-            }
-            Files.move(
-                    tmp,
-                    target,
-                    StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING);
+            replace(tmp, target);
         } finally {
             Files.deleteIfExists(tmp);
         }
+    }
+
+    private static void replace(Path tmp, Path target) throws IOException {
+        try (FileChannel channel = FileChannel.open(tmp, StandardOpenOption.WRITE)) {
+            channel.force(true);
+        }
+        Files.move(
+                tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
     }
 }

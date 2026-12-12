@@ -184,7 +184,11 @@ final class Trade {
                 || o.value < value
                 || (o.filled == previous && o.value != value)
                 || (o.filled > previous && o.value <= value)
-                || (b && o.value > (long) buy * o.filled)
+                || (b && o.value - value > (long) buy * (o.filled - previous))
+                || (!b
+                        && o.value - value
+                                < (sell - StandaloneFlipperStrategy.tax(sell))
+                                        * (o.filled - previous))
                 || (done && o.filled != count)
                 || !(done || cancelled || (b ? "BUYING" : "SELLING").equals(o.state))) {
             review("Offer identity or cumulative fill mismatch");
@@ -232,6 +236,7 @@ final class Trade {
             long maxFee = Math.min(5_000_000L * units, gross / 50);
             if (held != outstanding()
                     || received < gross - maxFee
+                    || received < (sell - StandaloneFlipperStrategy.tax(sell)) * units
                     || received > gross
                     || (units > 0 && received <= 0)) {
                 review("Sale inventory or GP mismatch");
@@ -248,8 +253,13 @@ final class Trade {
                 else review("Cancelled sale with returned stock");
                 return;
             }
-            if (reprices > 0 && sold == requested && "SOLD".equals(terminal)) partial = false;
-            phase = partial ? Phase.CANCELLED : Phase.COMPLETE;
+            // A cancelled buy can leave a smaller, fully verified position.
+            if (purchased <= 0 || cost <= 0 || proceeds <= 0 || !"SOLD".equals(terminal)) {
+                review("Missing final sale evidence");
+                return;
+            }
+            partial = purchased < requested;
+            phase = Phase.COMPLETE;
         } else {
             review("Collection was never requested");
         }
@@ -292,7 +302,14 @@ final class Trade {
                 || t.proceeds < 0
                 || t.saleValue < 0
                 || (t.phase == Phase.COMPLETE
-                        && (t.partial || t.sold != t.requested || t.cost == 0 || t.proceeds == 0)))
+                        && (t.sold != t.purchased
+                                || t.purchased == 0
+                                || t.cost == 0
+                                || t.proceeds == 0
+                                || t.proceeds > t.saleValue
+                                || t.cost > (long) t.purchased * t.buy
+                                || (t.purchased < t.requested
+                                        && (!t.partial || !"SOLD".equals(t.terminal))))))
             throw new IllegalArgumentException("Invalid trade");
         UUID.fromString(t.id);
         return t;
