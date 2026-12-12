@@ -118,6 +118,15 @@ public final class FlipperScript extends Script
         }
         catch (RuntimeException ex)
         {
+            for (Throwable cause = ex; cause != null; cause = cause.getCause())
+            {
+                if (cause instanceof InterruptedException)
+                {
+                    Thread.currentThread().interrupt();
+                    LOG.debug("GE Flipper tick interrupted");
+                    return;
+                }
+            }
             LOG.error("GE Flipper tick failed", ex);
         }
     }
@@ -153,6 +162,10 @@ public final class FlipperScript extends Script
         if (isChatboxInputOpen())
         {
             Microbot.status = "Waiting for chatbox input";
+            if (!"WAITING_CHATBOX_INPUT".equals(lastDecisionState))
+            {
+                logChatboxDiagnostics();
+            }
             traceDecision("WAITING_CHATBOX_INPUT");
             return;
         }
@@ -728,18 +741,22 @@ public final class FlipperScript extends Script
      */
     private boolean handleGeInputShortcut()
     {
-        GeInputPrompt prompt = readGeInputPrompt();
-        if (prompt == null)
+        CopilotPrompt value = readCopilotPrompt();
+        if (value == null)
         {
             lastShortcutPrompt = null;
             return false;
         }
-
-        if (!actionReady())
+        GeInputPrompt prompt = "price".equals(value.kind) ? GeInputPrompt.PRICE : GeInputPrompt.QUANTITY;
+        if (!actionReady()) return true;
+        Microbot.status = "Applying Copilot " + value.kind;
+        traceDecision("COPILOT_PROMPT_" + value.kind + "_" + value.value);
+        if (prompt == GeInputPrompt.QUANTITY)
         {
+            // Restore the numeric entry path demonstrated working in the client logs.
+            applyCopilotPrompt(value);
             return true;
         }
-
         if (lastShortcutPrompt != prompt)
         {
             lastShortcutPrompt = prompt;
@@ -748,108 +765,55 @@ public final class FlipperScript extends Script
             scheduleNextAction();
             return true;
         }
-
-        // If E is not accepted by this client/widget revision, preserve the
-        // established Copilot numeric-value pathway when a value is available.
-        CopilotPrompt copilotPrompt = readCopilotPrompt();
-        if (copilotPrompt != null)
-        {
-            applyCopilotPrompt(copilotPrompt);
-        }
-        else
-        {
-            Microbot.status = "Waiting for GE " + prompt + " input after E shortcut";
-            traceDecision("WAITING_GE_INPUT_AFTER_E_" + prompt);
-        }
+        applyCopilotPrompt(value);
         return true;
-    }
-
-    private GeInputPrompt readGeInputPrompt()
-    {
-        return onClientThread(() ->
-        {
-            if (!Rs2GrandExchange.isOfferScreenOpen())
-            {
-                return null;
-            }
-
-            Widget chatbox = client.getWidget(ComponentID.CHATBOX_CONTAINER);
-            if (chatbox == null)
-            {
-                return null;
-            }
-            for (Widget widget : descendants(chatbox))
-            {
-                if (!isVisibleWidget(widget))
-                {
-                    continue;
-                }
-                String text = normalize(widget.getText()).toLowerCase(java.util.Locale.ROOT);
-                if (text.startsWith("set a price")
-                    || (text.contains("press [e]") && text.contains("copilot price:")))
-                {
-                    return GeInputPrompt.PRICE;
-                }
-                if ((text.contains("press [e]") && text.contains("copilot quantity:"))
-                    || text.startsWith("how many do you wish to buy")
-                    || text.startsWith("how many do you want to buy")
-                    || text.startsWith("how many do you wish to sell")
-                    || text.startsWith("how many do you want to sell"))
-                {
-                    return GeInputPrompt.QUANTITY;
-                }
-            }
-            return null;
-        }, null);
     }
 
     private CopilotPrompt readCopilotPrompt()
     {
-        if (!isChatboxInputOpen())
-        {
-            return null;
-        }
         return onClientThread(() ->
         {
-            if (!Rs2GrandExchange.isOfferScreenOpen())
-            {
-                return null;
-            }
-
+            boolean numericMode = client.getVarcIntValue(VarClientID.MESLAYERMODE) == INPUT_OPEN_MODE;
             Widget chatbox = client.getWidget(ComponentID.CHATBOX_CONTAINER);
-            if (chatbox == null)
-            {
-                return null;
-            }
-
+            if (chatbox == null) return null;
+            // Do not require bounds on injected chatbox text: the original reader
+            // successfully found quantity instructions without that restriction.
             for (Widget widget : descendants(chatbox))
             {
-                if (!isVisibleWidget(widget))
-                {
-                    continue;
-                }
-                Matcher matcher = COPILOT_VALUE_PATTERN.matcher(normalize(widget.getText()));
-                if (!matcher.find())
-                {
-                    continue;
-                }
-
-                String digits = matcher.group(2).replace(",", "");
+                String text = normalize(widget.getText());
+                Matcher matcher = COPILOT_VALUE_PATTERN.matcher(text);
+                if (!matcher.find()) continue;
+                if (!numericMode && (widget.isHidden()
+                        || !text.toLowerCase(java.util.Locale.ROOT).contains("press [e]"))) continue;
                 try
                 {
-                    long parsed = Long.parseLong(digits);
+                    long parsed = Long.parseLong(matcher.group(2).replace(",", ""));
                     if (parsed > 0 && parsed <= Integer.MAX_VALUE)
-                    {
-                        return new CopilotPrompt(matcher.group(1).toLowerCase(), (int) parsed);
-                    }
+                        return new CopilotPrompt(matcher.group(1).toLowerCase(java.util.Locale.ROOT), (int) parsed);
                 }
-                catch (NumberFormatException ignored)
-                {
-                    return null;
-                }
+                catch (NumberFormatException ignored) { }
             }
             return null;
         }, null);
+    }
+
+    private void logChatboxDiagnostics()
+    {
+        onClientThread(() ->
+        {
+            LOG.info("GE Flipper chatbox diagnostic | mode={}", client.getVarcIntValue(VarClientID.MESLAYERMODE));
+            int count = 0;
+            for (Widget widget : descendants(client.getWidget(ComponentID.CHATBOX_CONTAINER)))
+            {
+                String text = normalize(widget.getText());
+                String lower = text.toLowerCase(java.util.Locale.ROOT);
+                if (!lower.contains("copilot") && !lower.contains("how many") && !lower.contains("set a price")) continue;
+                LOG.info("GE Flipper chatbox widget | id={} hidden={} bounds={} text={}",
+                    widget.getId(), widget.isHidden(), widget.getBounds(), text);
+                if (++count >= 12) break;
+            }
+            return true;
+        }, false);
     }
 
     private void applyCopilotPrompt(CopilotPrompt prompt)
@@ -884,7 +848,7 @@ public final class FlipperScript extends Script
     {
         return onClientThread(
             () -> client.getVarcIntValue(VarClientID.MESLAYERMODE) == INPUT_OPEN_MODE,
-            false) || readGeInputPrompt() != null;
+            false) || readCopilotPrompt() != null;
     }
 
     private boolean isPriceWarningOpen()
