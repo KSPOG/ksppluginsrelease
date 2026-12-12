@@ -1,0 +1,7 @@
+# KSP F2P Gathering Profit • dev builds
+
+Verified with Source Loader 2.3.3 and Microbot 2.6.74. The in-game checklist in the README is still open. These notes describe cumulative changes since 0.0.35, including features already on dev before the descriptor updates.
+
+## 0.0.36 • Production and training objectives
+
+89 recipes and shared training objectives. Inventory production now handles quantity prompts immediately and limits retries after failed interactions. Early cooking remains restricted to 13 verified curves.
