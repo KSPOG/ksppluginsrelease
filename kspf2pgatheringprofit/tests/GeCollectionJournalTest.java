@@ -51,6 +51,11 @@ public final class GeCollectionJournalTest
             reject(() -> resumed.append(UUID.randomUUID(), start, Side.SALE_RECEIPT, 436, 4, 1, 100, 4, 100));
             reject(() -> resumed.append(UUID.randomUUID(), start, Side.SALE_RECEIPT, 436, 4, 0, 101, 4, 100));
             check(resumed.basis.inventoryCost() == 120 && resumed.receipts() == 600);
+            reject(() -> resumed.append(partial, start, Side.BUY, 436, 4, 3, 125, 0, 125));
+            ProcessingProfitMethod steel = ProcessingProfitMethod.STEEL_BAR;
+            reject(() -> resumed.batch(UUID.randomUUID(), start, steel, 2, 2, 0, 1, 4, 0, 0));
+            reject(() -> resumed.batch(UUID.randomUUID(), start, steel, 2, 2, 0, 2, 3, 0, 0));
+            reject(() -> resumed.batch(partial, start, steel, 2, 2, 0, 2, 4, 0, 0));
             check(Files.readString(file).equals(rows));
             check(rows.contains(",BUY,440,2,5,800,"));
             Files.writeString(file, rows + rows);

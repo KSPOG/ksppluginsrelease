@@ -572,8 +572,9 @@ final class KspF2pProcessingController
                 || (recipe.productionType == ProcessingProfitMethod.ProductionType.ANVIL_SMITHING
                 && AnvilProduction.hasMixedBars(recipe.firstId, Rs2Inventory::itemQuantity)))
         {
-            if (inventoryApproved && !progress.settled(remaining, recordedAttempts, recordedOutputs,
-                    burnt - startBurnt, batchLevel > 0))
+            int secondary = recipe.secondId > 0 ? Rs2Inventory.itemQuantity(recipe.secondId) : 0;
+            if (inventoryApproved && !progress.settled(remaining, secondary, recordedAttempts, recordedOutputs,
+                    burnt - startBurnt, batchLevel > 0 || burntId > 0))
             {
                 productionBlocked = Rs2Bank.isOpen() || now - lastProgressAt >= NO_PROGRESS_MS;
                 status = productionBlocked ? "Batch counts disagree: review" : "Waiting for final batch counts";
@@ -651,7 +652,8 @@ final class KspF2pProcessingController
                     sellPendingDeposit = config.geAutoTrade() && config.geAutoSell();
                 }
                 trackBankAction(pendingOutputDepositId > 0 ? pendingOutputDepositId : unwantedId, 0);
-                Rs2Bank.depositAllExcept(keep.toArray(new Integer[0]));
+                // Only move the stack whose bank delta is being verified.
+                Rs2Bank.depositAll(transfer.item);
                 nextActionAt = now + ACTION_GAP_MS;
                 return;
             }
@@ -706,7 +708,7 @@ final class KspF2pProcessingController
             {
                 status = "Making room for returned cake tins";
                 trackBankAction(recipe.firstId, 0);
-                Rs2Bank.depositAll();
+                Rs2Bank.depositAll(recipe.firstId);
                 nextActionAt = now + ACTION_GAP_MS;
                 return;
             }
@@ -732,7 +734,7 @@ final class KspF2pProcessingController
                 {
                     status = "Adjusting cowhides for tanning fees";
                     trackBankAction(recipe.firstId, 0);
-                    Rs2Bank.depositAllExcept(TanningProduction.COINS);
+                    Rs2Bank.depositAll(recipe.firstId);
                     nextActionAt = now + ACTION_GAP_MS;
                     return;
                 }
@@ -758,8 +760,7 @@ final class KspF2pProcessingController
                 }
                 status = "Rebalancing leftover recipe ingredients";
                 trackBankAction(excessId, 0);
-                if (recipe.toolId > 0) Rs2Bank.depositAllExcept(recipe.toolId);
-                else Rs2Bank.depositAll();
+                Rs2Bank.depositAll(excessId);
                 nextActionAt = now + ACTION_GAP_MS;
                 return;
             }
@@ -801,7 +802,8 @@ final class KspF2pProcessingController
                 return;
             }
             policy.commit(projection.getAsInt(), recipe.unitsHour, held);
-            progress = new BatchProgress(recipe, remaining);
+            progress = new BatchProgress(recipe, remaining,
+                    recipe.secondId > 0 ? Rs2Inventory.itemQuantity(recipe.secondId) : 0);
             inventoryApproved = true;
             batchLevel = estimatedBurns() ? cookingLevel : 0;
             startBurnt = burnt;

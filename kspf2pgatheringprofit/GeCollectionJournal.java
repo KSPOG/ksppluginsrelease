@@ -9,8 +9,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.util.HashSet;
-import java.util.Set;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 import java.util.zip.CRC32;
 
@@ -44,7 +44,7 @@ final class GeCollectionJournal
             if (buy.time < sessionStart) limits.purchase(buy.item, buy.filled, buy.time);
         recentBuys.clear();
     }
-    private final Set<UUID> seen = new HashSet<>();
+    private final Map<UUID, String> seen = new HashMap<>();
     private long size;
     final PerformanceHistory performance = new PerformanceHistory();
     final CostBasis basis = new CostBasis();
@@ -113,7 +113,8 @@ final class GeCollectionJournal
                 if (fields.length < 8 || !fields[fields.length - 1].equals(checksum(line.substring(0, line.lastIndexOf(',')))))
                     throw new IOException("Invalid collection checksum");
                 UUID id = UUID.fromString(fields[0]);
-                if (!seen.add(id)) throw new IOException("Duplicate collection");
+                if (seen.putIfAbsent(id, fields[fields.length - 1]) != null)
+                    throw new IOException("Duplicate collection");
                 long time = Long.parseLong(fields[1]);
                 if (!legacy && fields[2].equals("PACE"))
                 {
@@ -188,7 +189,9 @@ final class GeCollectionJournal
     synchronized void append(UUID id, long time, Side side, int item, int filled, int remaining,
                              long coins, int before, long consideration) throws IOException
     {
-        if (seen.contains(id)) return;
+        String row = id + "," + time + "," + side + "," + item + "," + filled + "," + remaining
+                + "," + coins + "," + before + "," + consideration;
+        if (replayed(id, row)) return;
         validate(time, item, filled, remaining, coins);
         // Reject non-replayable trades before changing the durable file.
         if (id == null || side == null || before < -1 || consideration < 0
@@ -201,8 +204,7 @@ final class GeCollectionJournal
         if (before >= 0 && (side == Side.BUY ? consideration != coins
                 : before < (long) filled + remaining || !GePurchaseAccounting.plausibleReceipt(consideration, coins)))
             throw new IOException("Trade disagrees with stock or consideration");
-        write(id, id + "," + time + "," + side + "," + item + "," + filled + "," + remaining
-                + "," + coins + "," + before + "," + consideration);
+        write(id, row);
         add(side, coins, remaining);
         applyTrade(time, side, item, filled, coins, before, consideration);
     }
@@ -220,12 +222,15 @@ final class GeCollectionJournal
 
     synchronized void batch(UUID id, long time, ProcessingProfitMethod method, int... values) throws IOException
     {
-        if (seen.contains(id)) return;
         validateBatch(method, values);
-        if (time <= 0) throw new IOException("Invalid batch timestamp");
+        // Enforce on new writes only. Earlier versions did not check opening stock.
+        if (time <= 0 || id == null || values[3] < values[0] * method.firstAmount
+                || values[4] < values[0] * method.secondAmount || values[5] < values[2])
+            throw new IOException("Batch exceeds opening stock or lacks identity");
         StringBuilder row = new StringBuilder(id.toString()).append(',').append(time)
                 .append(",BATCH,").append(method.name());
         for (int value : values) row.append(',').append(value);
+        if (replayed(id, row.toString())) return;
         write(id, row.toString());
         applyBatch(method, values);
     }
@@ -260,6 +265,14 @@ final class GeCollectionJournal
         performance.observe(key, units, elapsed, time);
     }
 
+    private boolean replayed(UUID id, String row) throws IOException
+    {
+        String previous = seen.get(id);
+        if (previous == null) return false;
+        if (!previous.equals(checksum(row))) throw new IOException("Conflicting journal event " + id);
+        return true;
+    }
+
     private void write(UUID id, String row) throws IOException
     {
         ByteBuffer data = StandardCharsets.UTF_8.encode(row + "," + checksum(row) + "\n");
@@ -272,6 +285,6 @@ final class GeCollectionJournal
             file.force(true);
             size = file.position();
         }
-        seen.add(id);
+        seen.put(id, checksum(row));
     }
 }

@@ -60,7 +60,7 @@ final class GeOfferGuard implements AutoCloseable
 
     synchronized void arm(int slot) throws IOException
     {
-        if (file == null || interrupted >= 0 || slot < 0 || slot >= 3)
+        if (file == null || armed || interrupted >= 0 || slot < 0 || slot >= 3)
             throw new IOException("Unsafe GE placement");
         ByteBuffer bytes = ByteBuffer.wrap(new byte[]{(byte) slot, (byte) ~slot});
         file.position(0);

@@ -601,14 +601,16 @@ final class KspF2pProfitGe
                 if (!ensureFundingSnapshot()) return true;
                 long present = (long) transferCount(collectionPendingItemId)
                         + Rs2Inventory.itemQuantity(collectionPendingItemId);
-                if (!GePurchaseAccounting.purchasedStock(collectionBankBefore, collectionQuantity, present))
+                long balance = (long) transferCount(COINS) + Rs2Inventory.itemQuantity(COINS);
+                if (!GePurchaseAccounting.settledBuy(collectionBankBefore, collectionQuantity, present,
+                        collectionCoinsBefore, collectionConsideration, balance))
                 {
                     if (since >= 25_000L)
                     {
-                        status = "GE buy collected but bank stock unconfirmed; manual review";
+                        status = "GE stock or refund mismatch: review";
                         hold = true;
                     }
-                    else status = "Waiting for purchased items in bank";
+                    else status = "Waiting for GE stock and refund";
                     return true;
                 }
             }
@@ -628,7 +630,7 @@ final class KspF2pProfitGe
             if (collectionRefreshCoins)
             {
                 if (!ensureFundingSnapshot()) return true;
-                long balance = availableCoins();
+                long balance = (long) transferCount(COINS) + Rs2Inventory.itemQuantity(COINS);
                 if (balance < collectionCoinsBefore + collectionBankCoinsBefore + collectionExpectedCoins)
                 {
                     if (since > 30_000L)
@@ -654,7 +656,7 @@ final class KspF2pProfitGe
                 collectionCoinsBefore = collectionExpectedCoins = collectionBankCoinsBefore = 0L;
                 blockedCapitalRetryAt = 0L;
             }
-            if (collectionWasBuy)
+            if (collectionWasBuy && collectionQuantity > 0)
             {
                 long cost = purchaseAccounting.acknowledgeCollection();
                 inputLimits.purchase(collectionPendingItemId, collectionQuantity, System.currentTimeMillis());
@@ -667,11 +669,10 @@ final class KspF2pProfitGe
                             (long) collectionQuantity, Long::sum);
                 }
             }
-            if (!recipeTrip)
-            {
-                fundingEpoch = -1;
-                guard.clear();
-            }
+            // The marker belongs to this offer, not the entire restock.
+            // A restart between ingredients must not flag an already settled slot.
+            fundingEpoch = -1;
+            guard.clear();
             saleStockName = null;
             collectionPendingAt = 0L;
             collectionPendingItemId = 0;
@@ -729,7 +730,6 @@ final class KspF2pProfitGe
                     return true;
                 }
             }
-            guard.clear();
             LOG.info("KSP F2P GE recipe restock verified | recipe={} units={}", restockRecipe, restockUnits);
             recipeTrip = false;
             recipeExpectedStock.clear();
@@ -1168,6 +1168,8 @@ final class KspF2pProfitGe
             return true;
         }
         trade.bankBefore = (int) before;
+        if (trade.action == GrandExchangeAction.BUY)
+            trade.openingCoins = (long) transferCount(COINS) + Rs2Inventory.itemQuantity(COINS);
         status = "GE placing " + trade.action + " " + trade.quantity + " x " + trade.name;
         guard.arm(slot.ordinal());
         // Even when processOffer reports failure, the offer may have been
@@ -1504,7 +1506,7 @@ final class KspF2pProfitGe
         status = "GE collecting " + trade.name
                 + (overview ? " with Collect button" : " from owned slot");
         long inventoryCoinsBeforeCollect = Rs2Inventory.itemQuantity(COINS);
-        long bankCoinsBeforeCollect = bankCount(COINS);
+        long bankCoinsBeforeCollect = transferCount(COINS);
         // Arm verification before dispatch. A false result or exception can
         // follow an accepted click, so retrying the click is unsafe.
         int filled = Math.max(0, Math.min(trade.quantity, offer.quantitySold));
@@ -1540,7 +1542,12 @@ final class KspF2pProfitGe
                 trade.slot, overview, cancelled, relistAfterCollection != null);
         pending = null;
         collectionPendingItemId = trade.itemId;
-        collectionWasBuy = trade.action == GrandExchangeAction.BUY && filled > 0;
+        collectionWasBuy = trade.action == GrandExchangeAction.BUY;
+        if (collectionWasBuy)
+        {
+            collectionCoinsBefore = trade.openingCoins;
+            collectionConsideration = offer.spent;
+        }
         collectionRefreshCoins = trade.action == GrandExchangeAction.SELL && filled > 0;
         collectionBankBefore = trade.bankBefore;
         collectionRemaining = trade.quantity - filled;
@@ -1599,6 +1606,7 @@ final class KspF2pProfitGe
         GrandExchangeSlots slot;
         long startedAt;
         int bankBefore;
+        long openingCoins;
         int initialPrice;
         int repriceAttempts;
         int nextPrice;

@@ -22,6 +22,14 @@ public final class GePurchaseAccountingTest
         check(!GePurchaseAccounting.returnedStock(50, 20, 10, 31));
         check(!GePurchaseAccounting.returnedStock(20, 20, 10, 0));
         check(!GePurchaseAccounting.returnedStock(Integer.MAX_VALUE, Integer.MAX_VALUE, 1, 0));
+        check(!GePurchaseAccounting.settledBuy(2, 0, 2, 500, 0, 400));
+        check(GePurchaseAccounting.settledBuy(2, 0, 2, 500, 0, 500));
+        check(!GePurchaseAccounting.settledBuy(2, 0, 3, 500, 0, 500));
+        check(!GePurchaseAccounting.settledBuy(2, 0, 2, 500, 1, 499));
+        check(!GePurchaseAccounting.settledBuy(2, 3, 5, 500, 90, 400));
+        check(!GePurchaseAccounting.settledBuy(2, 3, 5, 500, 90, 411));
+        check(GePurchaseAccounting.settledBuy(2, 3, 5, 500, 90, 410));
+        check(GePurchaseAccounting.settledBuy(0, 1, 1, 3000000000L, 500, 2999999500L));
         GePurchaseAccounting ledger = new GePurchaseAccounting();
         ledger.stage(450);
         check(ledger.confirmed() == 0);

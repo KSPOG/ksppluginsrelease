@@ -23,7 +23,18 @@ public final class RangeChanceTest
         }
         check(supported == 16);
         // Ordinary range thresholds, independent of the recipe definitions.
-        check(COOK_SALMON.minimumSelectionLevel == 58 && BAKE_REDBERRY_PIE.minimumSelectionLevel == 45);
+        // https://oldschool.runescape.wiki/w/Cooking/Burn_level (ordinary range)
+        threshold(34, COOK_SHRIMPS, COOK_ANCHOVIES);
+        threshold(38, BAKE_BREAD, COOK_SARDINE);
+        threshold(41, COOK_HERRING);
+        threshold(45, BAKE_REDBERRY_PIE);
+        threshold(49, COOK_TROUT);
+        threshold(54, COOK_PIKE, BAKE_MEAT_PIE);
+        threshold(58, COOK_SALMON);
+        threshold(63, COOK_TUNA, BAKE_APPLE_PIE);
+        threshold(68, BAKE_PLAIN_PIZZA);
+        threshold(74, BAKE_CAKE, COOK_LOBSTER);
+        threshold(80, COOK_SWORDFISH);
         for (ProcessingProfitMethod food : new ProcessingProfitMethod[]{COOK_SALMON, BAKE_REDBERRY_PIE})
         {
             for (int level = food.level; level < food.minimumSelectionLevel; level++)
@@ -56,6 +67,16 @@ public final class RangeChanceTest
         check(recipe.estimatedXpPerHour(0.5) == 20000);
         check(recipe.estimatedProfitPerHour(id -> 1, 100, Double.NaN).isEmpty());
         System.out.println("Range level boundaries, burn-adjusted XP and signed margins passed.");
+    }
+
+    private static void threshold(int level, ProcessingProfitMethod... foods)
+    {
+        for (ProcessingProfitMethod food : foods)
+        {
+            check(food.minimumSelectionLevel == level);
+            check(RangeChance.success(food, level - 1, true) < 1);
+            check(RangeChance.success(food, level, true) == 1);
+        }
     }
 
     private static void check(boolean valid)
