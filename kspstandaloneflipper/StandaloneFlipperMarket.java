@@ -55,6 +55,7 @@ final class StandaloneFlipperMarket implements AutoCloseable {
 
     static final class Quote {
         final int id, low, high, limit, volume, deviation;
+        final MarketAnalysis analysis;
         final String name;
         final boolean members;
         final long lowTime, highTime, fastMargin, hourMargin;
@@ -72,6 +73,37 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                 int deviation,
                 long fastMargin,
                 long hourMargin) {
+            this(
+                    id,
+                    name,
+                    members,
+                    limit,
+                    low,
+                    high,
+                    volume,
+                    lowTime,
+                    highTime,
+                    deviation,
+                    fastMargin,
+                    hourMargin,
+                    new MarketAnalysis(low, high, 0, 0, 0, 0, volume, volume, -1, -1));
+        }
+
+        Quote(
+                int id,
+                String name,
+                boolean members,
+                int limit,
+                int low,
+                int high,
+                int volume,
+                long lowTime,
+                long highTime,
+                int deviation,
+                long fastMargin,
+                long hourMargin,
+                MarketAnalysis analysis) {
+            this.analysis = analysis;
             this.fastMargin = fastMargin;
             this.hourMargin = hourMargin;
             this.deviation = deviation;
@@ -144,13 +176,18 @@ final class StandaloneFlipperMarket implements AutoCloseable {
     }
 
     private static int num(JsonObject o, String key) {
+        return num(o, key, 0);
+    }
+
+    private static int num(JsonObject o, String key, int missing) {
+        if (o == null) return missing;
         JsonElement value = o.get(key);
         if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber())
-            return 0;
+            return missing;
         try {
             return value.getAsBigDecimal().intValueExact();
         } catch (ArithmeticException | NumberFormatException badNumber) {
-            return 0;
+            return missing;
         }
     }
 
@@ -327,10 +364,10 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                 JsonObject shortTerm = row(recent, Integer.toString(id));
                 long fast = historicalMargin(shortTerm), hourlyMargin = historicalMargin(v);
                 int deviation = Integer.MAX_VALUE;
+                int high5 = shortTerm == null ? 0 : num(shortTerm, "avgHighPrice");
+                int low5 = shortTerm == null ? 0 : num(shortTerm, "avgLowPrice");
+                int high60 = num(v, "avgHighPrice"), low60 = num(v, "avgLowPrice");
                 if (shortTerm != null) {
-                    int high5 = num(shortTerm, "avgHighPrice"),
-                            low5 = num(shortTerm, "avgLowPrice");
-                    int high60 = num(v, "avgHighPrice"), low60 = num(v, "avgLowPrice");
                     if (low5 > 0 && high5 > 0 && high60 > 0 && low60 > 0) {
                         deviation =
                                 Math.max(
@@ -357,7 +394,18 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                                 num(p, "highTime"),
                                 deviation,
                                 fast,
-                                hourlyMargin));
+                                hourlyMargin,
+                                new MarketAnalysis(
+                                        low,
+                                        high,
+                                        low60,
+                                        high60,
+                                        low5,
+                                        high5,
+                                        num(v, "lowPriceVolume"),
+                                        num(v, "highPriceVolume"),
+                                        num(shortTerm, "lowPriceVolume", -1),
+                                        num(shortTerm, "highPriceVolume", -1))));
             }
             if (next.isEmpty()) throw new IllegalStateException("Empty market snapshot");
             if (executor.isShutdown()) return;

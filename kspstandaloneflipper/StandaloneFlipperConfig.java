@@ -252,7 +252,7 @@ public interface StandaloneFlipperConfig extends Config {
             name = "Reprice stale sales",
             description =
                     "After automatic cancellation, sell only verified returned stock at a fresh"
-                        + " price.",
+                            + " price.",
             position = 23,
             section = sessionSection)
     default boolean repriceStale() {
@@ -274,10 +274,41 @@ public interface StandaloneFlipperConfig extends Config {
             name = "Maximum loss per trade (GP)",
             description =
                     "Projected net loss allowed across all sale attempts after estimated tax. Zero"
-                        + " requires break-even or better.",
+                            + " requires break-even or better.",
             position = 25,
             section = sessionSection)
     default int maxLossGp() {
         return 0;
+    }
+
+    enum Pricing {
+        CONSERVATIVE,
+        BALANCED,
+        AGGRESSIVE
+    }
+
+    @ConfigItem(
+            keyName = "pricingStrategy",
+            name = "Pricing strategy",
+            description =
+                    "Conservative preserves spread. Balanced and aggressive compete for faster"
+                        + " fills.",
+            position = 26,
+            section = marketSection)
+    default Pricing pricingStrategy() {
+        return Pricing.BALANCED;
+    }
+
+    @ConfigItem(
+            keyName = "crashPercent",
+            name = "Block price drops (%)",
+            description =
+                    "Skip new buys if either price side falls by this percentage between hourly,"
+                        + " five-minute or latest prices.",
+            position = 27,
+            section = marketSection)
+    @Range(min = 1, max = 100)
+    default int crashPercent() {
+        return 10;
     }
 }

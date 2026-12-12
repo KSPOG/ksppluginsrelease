@@ -25,6 +25,7 @@ public final class CompatibilityTest {
                     Trade.class,
                     History.class,
                     Ranking.class,
+                    MarketAnalysis.class,
                     SessionPolicy.class
                 }) {
             type.getDeclaredMethods();
@@ -72,9 +73,17 @@ public final class CompatibilityTest {
                         "smartWaiting",
                         "waitMinutes",
                         "restMinutes"));
-        assert keys.size() == 25
-                && keys.containsAll(Set.of("maxLossGp", "maxReprices", "repriceStale"));
+        assert keys.size() == 27
+                && keys.containsAll(
+                        Set.of(
+                                "maxLossGp",
+                                "maxReprices",
+                                "repriceStale",
+                                "pricingStrategy",
+                                "crashPercent"));
         StandaloneFlipperConfig defaults = new StandaloneFlipperConfig() {};
+        assert defaults.pricingStrategy() == StandaloneFlipperConfig.Pricing.BALANCED
+                && defaults.crashPercent() == 10;
         assert !defaults.repriceStale() && defaults.maxLossGp() == 0 && defaults.maxReprices() == 2;
         assert !defaults.fundFromBank() && !defaults.abortStale() && !defaults.smartWaiting();
         assert StandaloneFlipperPlugin.class

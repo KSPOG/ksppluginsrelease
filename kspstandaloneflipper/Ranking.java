@@ -38,6 +38,10 @@ final class Ranking {
         return margin * (double) quantity * evidence * stability;
     }
 
+    double hourly(StandaloneFlipperMarket.Quote q, long margin, int quantity) {
+        return score(q, margin, quantity) / q.analysis.cycleHours(quantity);
+    }
+
     private static String value(long n) {
         return n == Long.MIN_VALUE ? "?" : Long.toString(n);
     }

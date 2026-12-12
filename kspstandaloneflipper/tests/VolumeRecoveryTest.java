@@ -87,6 +87,8 @@ public final class VolumeRecoveryTest {
                 assert market.quotes().size() == 1;
                 StandaloneFlipperMarket.Quote q = market.quotes().iterator().next();
                 assert q.volume == 500 && q.hourMargin == 47;
+                assert q.analysis.liquidity == 500 && !q.analysis.blocked(10);
+                assert q.analysis.trend == MarketAnalysis.Trend.FLAT;
                 assert !StandaloneFlipperStrategy.fresh(
                         q.lowTime, System.currentTimeMillis() / 1000, 900);
                 if (fault.equals("ok"))
