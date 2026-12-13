@@ -103,7 +103,7 @@ final class PortfolioPlan {
         }
         pending.sort(Comparator.comparingLong(b -> b.cost));
         if (auto) for (Trade t : positions.open)
-            penalize(t.item, Math.max(SlotBook.exposure(t), t.invested()) / target);
+            penalize(t.item, SlotBook.atRisk(t) / target);
     }
 
     private void penalize(int id, double share) {

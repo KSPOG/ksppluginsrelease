@@ -41,10 +41,9 @@ final class BankSale {
                 || v.spaces < 2 || v.occupied.contains(item)
                 || v.offers.values().stream().anyMatch(o -> o.item == item)
                 || !book.safeForEntry(v)) return false;
-        int free = v.capacity;
-        for (int slot : v.offers.keySet()) if (slot < v.capacity) free--;
-        if (managedId == null) return book.open.isEmpty() && free > 0;
-        if (existing && book.open.size() != 1) return false;
+        int free = v.freeSlots();
+        if (managedId == null) return book.active.isEmpty() && !book.items.contains(item) && free > 0;
+        if (existing && book.active.size() != 1) return false;
         return free > book.open.stream().filter(t -> !t.recoveryHold() && (t.phase == Trade.Phase.HELD || t.stockReview())).count()
                 && book.open.stream().anyMatch(t -> t.id.equals(managedId) && t.item == item
                         && t.bankedStock && t.phase == Trade.Phase.REVIEW && t.sell == target

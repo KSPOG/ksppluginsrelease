@@ -524,8 +524,8 @@ final class History {
             refreshRows(items, performance);
             refreshRows(managed, positions);
             committed.setText(
-                    positions.length
-                            + " open transactions     Committed GP "
+                    book.active.size() + " active     " + book.parked()
+                            + " recovery holds     Committed GP "
                             + ProfitDashboard.number(book.reserved, false)
                             + "     Reviews "
                             + book.open.stream()

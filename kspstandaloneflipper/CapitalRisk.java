@@ -14,7 +14,7 @@ final class CapitalRisk {
         this.model = model;
         long mild = 0, shock = 0;
         for (Trade t : book.open) {
-            long cost = Math.max(SlotBook.exposure(t), t.invested());
+            long cost = SlotBook.atRisk(t);
             int extra = penalty(model.percent(t.item));
             mild += cost * (10 + extra);
             shock += cost * (20 + extra);
@@ -59,7 +59,7 @@ final class CapitalRisk {
                 .append(remaining).append(" GP\n\n");
         for (Trade t : book.open)
             s.append(t.name).append(" #").append(t.item).append(" • ")
-                    .append(Math.max(SlotBook.exposure(t), t.invested())).append(" GP exposed • ")
+                    .append(SlotBook.atRisk(t)).append(" GP exposed • ")
                     .append(model.percent(t.item)).append("% item ceiling\n");
         s.append("\n").append(observed.details);
         s.append("\nRestricted items • ID / ceiling / clean samples / reason\n");

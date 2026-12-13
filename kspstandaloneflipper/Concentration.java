@@ -24,7 +24,7 @@ final class Concentration {
             groupBudget = caps.group == 0 ? Integer.MAX_VALUE : (long) capital * caps.group / 100;
             if (caps.group != 0) for (Trade t : book.open)
                 // A profitable partial sale cannot erase the cost of unsold units.
-                used.merge(Research.category(t), Math.max(SlotBook.exposure(t), t.invested()), Long::sum);
+                used.merge(Research.category(t), SlotBook.atRisk(t), Long::sum);
         }
 
         long groupRoom(String name) {

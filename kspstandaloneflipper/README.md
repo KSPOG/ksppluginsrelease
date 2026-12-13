@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 4.6.9
+# KSP Standalone GE Flipper 4.6.10
 
 [Illustrated user guide](docs/KSP_Standalone_GE_Flipper_Guide.md) · Setup, settings, overlay and dashboard screenshots
 
@@ -81,6 +81,20 @@ restarts that timer. The journal restores the deadline after a restart. Pending 
 sales, collections and reviews still run. Manual capital settings bypass the portfolio
 pause, drawdown limits and extra market reduction. Item ranking, exclusion and the
 per-trade loss limit still apply.
+
+## Recovery holdings and slot capacity in 4.6.10
+
+Verified holds stay in inventory without reserving any GE slot. The scheduler
+can use all three F2P or eight members slots alongside up to eight holds.
+Manual offers and stock awaiting an ordinary sale still need space. A recovery
+relist can use a spare slot only when its price is profitable. An exact stock
+mismatch or a competing offer for the same item requires reconciliation.
+
+Managed capital includes remaining recovery stock at cost even after a partial
+sale has returned more than the cost of the sold units. Net committed GP still
+deducts verified proceeds. The budget, stress and concentration checks charge
+the remaining investment until receipt verification. No expected proceeds are
+spendable. Inventory GP after reserve remains the cash ceiling.
 
 ## Hold & Recover in 4.6.9
 
@@ -416,7 +430,8 @@ withdrawal. Managed stock keeps the original cost basis, sale limits and retry p
 
 ### Optional sale of existing bank stock
 
-With execution on and no open managed trades, open the bank near the GE. Select
+With execution on, open the bank near the GE when there are no active trades.
+Verified recovery holdings may remain in inventory. Select
 **Bank stock** and choose one item, quantity and the displayed price. Confirm only
 stock you intend to sell. Select Note mode at the bank for multiple non-stackable units.
 No blanket liquidation or inventory deposit is performed. Authorization is bound to
@@ -538,7 +553,7 @@ if the saved risk settings cannot be verified. Existing risk files and trade rec
 keep their formats.
 
 A separate checksummed account file stores valid item selections and manual Virtual GP.
-An inventory balance is never saved as an override. See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-469).
+An inventory balance is never saved as an override. See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-4610).
 
 ## Inventory-based paper capital in 4.6.6
 
@@ -889,7 +904,7 @@ Members-first sorting and F2P fallback stay in effect.
 ## Automatic public research
 
 Start the plugin and open **Research → Automatic research** to see progress.
-[Read the illustrated walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-469).
+[Read the illustrated walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-4610).
 
 - **Discovery** runs on the existing public market worker in scan and execution modes,
   even with the dashboard closed. A successful hourly-backed feed refresh supplies up
@@ -957,9 +972,9 @@ Closed history remains available for reporting and export.
 - The report worker caches chart ranges and up to 1,538 extrema-preserving indices per
   line. Tab repaints reuse those indices. Settlement totals retain full precision.
 
-## Research and portfolio controls (M6–M10, v4.6.9)
+## Research and portfolio controls (M6–M10, v4.6.10)
 
-See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-469).
+See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-4610).
 The 32 existing config keys are unchanged. The optional profile field in a trade is absent
 in older journals. Analysis runs on demand outside the game thread.
 
@@ -1029,9 +1044,9 @@ to build on relevant pushes to dev. Manual dispatch also requires the dev ref.
 Pull requests never receive dependency URLs through this workflow.
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 120 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 123 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 4.6.9 is a development build
+profile return and hot unload require in-client validation. Version 4.6.10 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -1039,7 +1054,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 4.6.9 |
+| Area | Existing flipper | Standalone 4.6.10 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 32 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |

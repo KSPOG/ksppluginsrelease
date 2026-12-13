@@ -308,9 +308,11 @@ final class Trade {
     }
 
     long invested() {
-        return purchased == 0
-                ? 0
-                : cost / purchased * outstanding() + (cost % purchased) * outstanding() / purchased;
+        return costOf(outstanding());
+    }
+
+    long costOf(int units) {
+        return purchased == 0 ? 0 : cost / purchased * units + (cost % purchased) * units / purchased;
     }
 
     void discardUnsentBuy() {
