@@ -158,6 +158,21 @@ final class StandaloneFlipperJournal {
         atomicWrite(side("." + kind.name().toLowerCase(Locale.ROOT)), p);
     }
 
+    // A prior loader instance can still be finishing a sample after a new one restores.
+    // Keep virtual checkpoint locks independent from trading and from each other.
+    void checkpoint(Extra kind, String expected, String data, boolean replace) throws IOException {
+        if (kind == Extra.CAPS) throw new IllegalArgumentException("Expected a research snapshot");
+        Files.createDirectories(file.getParent());
+        Path lockPath = side("." + kind.name().toLowerCase(Locale.ROOT) + ".lock");
+        try (FileChannel channel = FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+                java.nio.channels.FileLock lock = channel.tryLock()) {
+            if (lock == null) throw new IOException("Research checkpoint busy");
+            if (!replace && !java.util.Objects.equals(expected, extra(kind)))
+                throw new IOException("Research checkpoint changed");
+            extra(kind, data);
+        }
+    }
+
     int dailyLimit() {
         Path path = side(".risk");
         if (Files.notExists(path)) return 0;
@@ -541,6 +556,11 @@ final class StandaloneFlipperJournal {
     }
 
     private static void verifyProgress(Trade previous, Trade next) throws IOException {
+        if (previous != null && previous.finished() && (previous.phase != next.phase
+                || previous.purchased != next.purchased || previous.sold != next.sold
+                || previous.cost != next.cost || previous.proceeds != next.proceeds
+                || previous.saleValue != next.saleValue))
+            throw new IOException("Terminal transaction changed");
         if (previous != null && (previous.item != next.item || next.purchased < previous.purchased
                 || next.sold < previous.sold || next.cost < previous.cost
                 || next.proceeds < previous.proceeds || next.saleValue < previous.saleValue))
@@ -564,6 +584,14 @@ final class StandaloneFlipperJournal {
     private static void verifyTransfer(Properties previous, Properties next) throws IOException {
         boolean pending = "BANK_PENDING".equals(previous.getProperty("state"));
         String state = next.getProperty("state");
+        if ("BANK_PENDING".equals(state)) {
+            if (next.containsKey("trade")) throw new IOException("Mixed bank and trade record");
+            try {
+                SessionPolicy.Withdrawal.restore(next);
+            } catch (IllegalArgumentException ex) {
+                throw new IOException("Invalid withdrawal intent", ex);
+            }
+        }
         if (!pending && !("BANK_CONFIRMED".equals(state) && next.containsKey("amount"))) return;
         if (!pending || !("BANK_CONFIRMED".equals(state) || "BANK_UNCHANGED".equals(state))
                 || next.containsKey("trade")) throw new IOException("Unpaired bank receipt");

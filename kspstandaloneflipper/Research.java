@@ -16,6 +16,7 @@ final class Research {
     private final Deque<long[]> balances = new ArrayDeque<>();
     private static final Gson JSON = new Gson();
     private PaperPortfolio paper;
+    private String savedPaper, savedCapital;
     private StandaloneFlipperJournal storage;
     private String paperStatus = "Stopped", capitalStatus = "";
     private boolean capitalDamaged;
@@ -28,6 +29,7 @@ final class Research {
         dailyNet = nextSample = 0;
         balances.clear();
         paper = null;
+        savedPaper = savedCapital = null;
         paperStatus = "Stopped";
         capitalStatus = "";
         capitalDamaged = false;
@@ -42,6 +44,7 @@ final class Research {
                 PaperPortfolio saved = JSON.fromJson(raw, PaperPortfolio.class);
                 saved.checkSaved();
                 paper = saved;
+                savedPaper = raw;
                 paperStatus = saved.running ? "Running • restored, awaiting new observations"
                         : "Stopped • use Resume paper";
             }
@@ -61,6 +64,7 @@ final class Research {
                 prev = row[0];
             }
             balances.addAll(Arrays.asList(rows));
+            savedCapital = raw;
             nextSample = prev + 60000;
         } catch (IOException | RuntimeException e) {
             capitalDamaged = true;
@@ -135,7 +139,9 @@ final class Research {
         if (balances.size() > 1440) balances.removeFirst();
         if (storage != null && !capitalDamaged) {
             try {
-                storage.extra(Extra.CAPITAL, JSON.toJson(balances));
+                String data = JSON.toJson(balances);
+                storage.checkpoint(Extra.CAPITAL, savedCapital, data, false);
+                savedCapital = data;
                 capitalStatus = "";
             } catch (IOException | RuntimeException e) {
                 capitalStatus = "Capital save failed • retry on next sample";
@@ -153,24 +159,26 @@ final class Research {
     synchronized void startPaper(int[] items, int capital) {
         paper = new PaperPortfolio(items, capital);
         paperStatus = "Running • waiting for fresh two-sided observations";
-        savePaper();
+        savePaper(true);
     }
 
     synchronized void resumePaper() {
         if (paper == null) return;
         paper.running = true;
         paperStatus = "Running • resumed, awaiting new observations";
-        savePaper();
+        savePaper(false);
     }
 
-    private void savePaper() {
+    private void savePaper(boolean replace) {
         if (storage == null) return;
         try {
             paper.checkSaved();
-            storage.extra(Extra.PAPER, JSON.toJson(paper));
+            String data = JSON.toJson(paper);
+            storage.checkpoint(Extra.PAPER, savedPaper, data, replace);
+            savedPaper = data;
         } catch (IOException | RuntimeException e) {
             paper.running = false;
-            paperStatus = "Paper save failed • paused";
+            paperStatus = "Paper save failed • paused • reload saved state before resuming";
         }
     }
 
@@ -178,7 +186,7 @@ final class Research {
         if (paper == null || !paper.running) return;
         paper.running = false;
         paperStatus = "Stopped";
-        savePaper();
+        savePaper(false);
     }
 
     // Only the feed worker advances the simulation. UI commands use the same monitor.
@@ -191,7 +199,7 @@ final class Research {
         if (!changed) return;
         paper.mark();
         paperStatus = "Running • last observation " + Instant.ofEpochMilli(now);
-        savePaper();
+        savePaper(false);
     }
 
     synchronized String paperStatus() { return paper == null ? "No saved experiment" : paperStatus; }

@@ -93,11 +93,13 @@ public final class StandaloneFlipperScript extends Script {
     }
 
     String marketStatus() {
-        return market == null ? "Starting" : market.status();
+        StandaloneFlipperMarket feed = market;
+        return feed == null ? marketState : feed.status();
     }
 
     long marketAgeSeconds() {
-        return market == null ? -1 : market.ageSeconds();
+        StandaloneFlipperMarket feed = market;
+        return feed == null ? -1 : feed.ageSeconds();
     }
 
     boolean executionEnabled() {
@@ -197,7 +199,10 @@ public final class StandaloneFlipperScript extends Script {
             tickNanos += elapsed;
             worstTick = Math.max(worstTick, elapsed);
         } finally {
-            workers.leave();
+            synchronized (this) {
+                workers.leave();
+                if (currentTicket == 0) releaseFeed();
+            }
         }
     }
 
@@ -2797,6 +2802,14 @@ public final class StandaloneFlipperScript extends Script {
         return best;
     }
 
+    // A tick can unwind after shutdown. It owns the last reference until it leaves.
+    private void releaseFeed() {
+        market = null;
+        marketState = "Stopped";
+        scan = MarketScan.EMPTY;
+        comparisons.clear();
+    }
+
     @Override
     public synchronized void shutdown() {
         if (!workers.stop()) return;
@@ -2810,6 +2823,7 @@ public final class StandaloneFlipperScript extends Script {
                 super.shutdown();
             } finally {
                 if (market != null) market.close();
+                if (workers.idle()) releaseFeed();
             }
         }
         scan = MarketScan.EMPTY;
