@@ -13,6 +13,20 @@ public final class CapitalRecoveryTest {
         var normal = policyFor(RiskModel.EMPTY, book, 450762);
         assert normal.total == 469052 && normal.reserve == 46906;
         assert normal.cash == 403856 && book.reserved == 18290 && sale.outstanding() == 2158;
+        var pending = policyFor(RiskModel.PENDING, book, 450762);
+        assert pending.cash == 0 && pending.budget == 0 && pending.exposurePercent == 0;
+        assert pending.capitalReason().equals("Awaiting verified market risk evidence");
+        assert pending.ceilingSource().contains("observed=pending applied=0%");
+        assert RiskModel.PENDING.forWorld(false) == RiskModel.PENDING;
+        assert RiskModel.PENDING.forWorld(true) == RiskModel.PENDING;
+        assert book.reserved == 18290 && sale.outstanding() == 2158;
+        var disabled = new StandaloneFlipperConfig() {
+            public boolean adaptiveMarketRisk() { return false; }
+        };
+        var unrestricted = new AdaptivePolicy(disabled, book, 450762, RANKING, NOW, RiskModel.PENDING);
+        var baseline = new AdaptivePolicy(disabled, book, 450762, RANKING, NOW, RiskModel.EMPTY);
+        assert unrestricted.cash == baseline.cash && unrestricted.budget == baseline.budget;
+        assert unrestricted.ceilingSource().contains("observed=pending applied=off");
         var path = Files.createTempDirectory("staggered-risk");
         RiskStore.update(path, batch(NOW, 0), NOW, false);
         var paused = RiskStore.update(path, batch(NOW + STEP, 20), NOW + STEP, false);

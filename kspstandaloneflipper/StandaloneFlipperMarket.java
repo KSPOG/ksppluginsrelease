@@ -208,6 +208,9 @@ final class StandaloneFlipperMarket implements AutoCloseable {
 
     synchronized void start() {
         if (polling != null || executor.isShutdown()) return;
+        // Do not advertise unrestricted adaptive capital before the first verified refresh.
+        // RiskStore restores persisted gates during refresh without counting startup as evidence.
+        if (archive && updated == 0) risk = RiskModel.PENDING;
         LOG.info("Standalone Flipper | market worker started, refresh=60s");
         schedulePoll();
         executor.scheduleWithFixedDelay(this::watch, 10, 10, TimeUnit.SECONDS);
@@ -636,7 +639,9 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                     : tape.risk(next.values(), clock.getAsLong(), false);
             synchronized (this) {
                 if (executor.isShutdown()) return;
-                risk = riskSnapshot;
+                // A degraded first refresh without persisted risk evidence is not
+                // sufficient to authorize unrestricted adaptive capital.
+                risk = archive && riskSnapshot == RiskModel.EMPTY ? RiskModel.PENDING : riskSnapshot;
                 if (renew) {
                     mapping = candidates;
                     mappingAt = now;

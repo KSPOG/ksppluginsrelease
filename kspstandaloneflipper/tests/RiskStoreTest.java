@@ -7,6 +7,10 @@ import static net.runelite.client.plugins.microbot.kspstandaloneflipper.Research
 
 public final class RiskStoreTest {
     public static void main(String[] args) throws Exception {
+        var empty = Files.createTempDirectory("risk-empty-fallback");
+        var emptyTape = new MarketTape(empty);
+        assert emptyTape.fallbackRisk(batch(NOW, 0), NOW, NOW / 1000 - 300) == RiskModel.EMPTY;
+        assert Files.notExists(empty.resolve("risk-v1.bin"));
         var dir = Files.createTempDirectory("risk-store");
         var tape = new MarketTape(dir);
         tape.risk(batch(NOW, 0), NOW, false);

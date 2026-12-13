@@ -32,11 +32,16 @@ public final class DelayedRecoveryTest {
             feed.refresh();
             assert retries[0] == 1 && feed.status().contains("hour delayed") : feed.status();
             assert feed.quote(42).analysis.fiveMinuteOnly && feed.quote(42).volume == 0;
+            assert feed.risk == RiskModel.PENDING : feed.risk.status;
+            assert feed.risk.forWorld(false).market.percent == 0;
+            assert feed.risk.forWorld(true).market.percent == 0;
             time[0] += 121;
             assert feed.quote(42) == null;
             ready[0] = true;
             feed.refresh();
             assert !feed.quote(42).analysis.fiveMinuteOnly && feed.status().equals("Ready");
+            assert feed.risk != RiskModel.PENDING && feed.risk != RiskModel.EMPTY;
+            assert feed.risk.items.containsKey(42);
         }
         var normal = RiskModel.EMPTY.observe(RiskModelTest.batch(NOW, 0), NOW);
         var paused = new RiskModel(normal.items, new RiskModel.Gate(0, 0, NOW/1000), NOW/1000, "Paused");
