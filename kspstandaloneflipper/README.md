@@ -1,4 +1,11 @@
-# KSP Standalone GE Flipper 4.7.0
+# KSP Standalone GE Flipper 4.7.1
+
+## Changes in 4.7.1
+
+- Flow diagnostics distinguish insufficient liquidity from an unavailable lower secondary threshold.
+- The first rejected flow example includes its retry status, including manual restrictions and eligibility for secondary review.
+- Secondary review eligibility does not guarantee a qualifying or profitable offer. Existing liquidity, market risk, freshness, profitability and capital restrictions remain unchanged.
+- All 37 configuration keys and the existing journal format are preserved.
 
 [Illustrated user guide](docs/KSP_Standalone_GE_Flipper_Guide.md) · Setup, settings, overlay and dashboard screenshots
 

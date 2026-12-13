@@ -18,6 +18,16 @@ public final class SecondaryScanTest {
     public static void main(String[] args) throws Exception {
         var c = new StandaloneFlipperConfig() {};
         var q = near(43, 1200, 0, 0);
+        var audit = new ScanAudit();
+        audit.flow(q, 375, 500, "below floor");
+        assert audit.details().stream().anyMatch(s -> s.contains("no lower secondary threshold"));
+        assert audit.details().stream().anyMatch(s -> s.contains("retryStatus=no lower secondary threshold"));
+        var manualAudit = new ScanAudit();
+        manualAudit.flow(q, 375, 500, "manual");
+        assert manualAudit.details().stream().anyMatch(s -> s.contains("retryStatus=manual"));
+        var validAudit = new ScanAudit();
+        validAudit.flow(q, 1000, 500, null);
+        assert validAudit.details().stream().anyMatch(s -> s.contains("retryStatus=eligible for review"));
         var quotes = new LinkedHashMap<Integer, Quote>();
         quotes.put(43, q);
         quotes.put(44, near(44, 1200, 400, 0));
