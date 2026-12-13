@@ -79,10 +79,13 @@ public final class DashboardTest {
         restored.phase = Trade.Phase.CANCELLED;
         assert !restored.resumable(NOW);
         t.phase = Trade.Phase.COMPLETE;
+        t.purchased = t.sold = 10;
         t.cost = 1000;
         t.proceeds = 1100;
         Object[] metrics = History.metrics("Session", new History.Stats(List.of(t, restored), NOW));
-        assert metrics[1].equals(1L) && metrics[6].equals(100L) && metrics[8].equals(10.0);
+        assert metrics[1].equals(1L) && metrics[2].equals(1L);
+        assert metrics[4].equals(0L) && metrics[5].equals(0L);
+        assert metrics[8].equals(100L) && metrics[10].equals(10.0);
     }
 
     private static void table() {

@@ -264,14 +264,15 @@ final class ProfitDashboard {
         rate(session, seconds);
         amount(2, data.profit[data.profit.length - 1], " GP");
         values[3].setText(
-                session.count == 0
+                session.count - session.unclassified == 0
                         ? "—"
                         : String.format(
                                 Locale.US,
                                 "%.1f%%  (%d/%d)",
-                                100.0 * session.wins / session.count,
+                                100.0 * session.wins / (session.count - session.unclassified),
                                 session.wins,
-                                session.count));
+                                session.count - session.unclassified));
+        values[3].setToolTipText(session.wins + " wins, " + session.losses + " losses, " + session.breakEven + " break-even, " + session.unclassified + " unclassified. Win rate excludes unclassified settlements.");
         amount(4, data.offers == 0 ? null : data.estimated, " GP");
         values[4].setToolTipText(
                 data.offers

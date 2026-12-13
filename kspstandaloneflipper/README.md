@@ -1,4 +1,14 @@
-# KSP Standalone GE Flipper 4.7.9
+# KSP Standalone GE Flipper 4.7.10
+
+## Changes in 4.7.10
+
+- Explicit win, loss, break-even and unclassified settlement counts.
+- Correct mean and weighted ROI using eligible settlements only.
+- Undefined ROI is displayed as unavailable.
+- Dashboard win rate excludes unclassified settlements.
+- Added Year UTC statistics and corrected table column formatting.
+- Preserved historical GP aggregates and journal compatibility.
+- Extended statistics integrity and UTC boundary regression coverage.
 
 ## Changes in 4.7.9
 
