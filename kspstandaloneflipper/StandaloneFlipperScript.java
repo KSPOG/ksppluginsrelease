@@ -2151,7 +2151,7 @@ public final class StandaloneFlipperScript extends Script {
             AdaptivePolicy policy = policy(before);
             var profile = policy.rules(q).pricing;
             ResearchSignal signal = pick.signal;
-            var base = q.analysis.prices(q.low, q.high, profile);
+            var base = policy.entryPrices(q, profile);
             var prior = signal.original == null ? pick.prices : signal.original.prices(q, base);
             active.buyForecast = execution.predict(q, true, profile, !policy.marketAuto,
                     prior.buy == active.buy ? 100 : signal.validatedOffset,
@@ -2756,12 +2756,12 @@ public final class StandaloneFlipperScript extends Script {
                                 .orElse(false);
         Set<Integer> excluded = excludedItems();
         cooldown.entrySet().removeIf(e -> e.getValue() <= now);
-        MarketScan.Top top = new MarketScan.Top();
+        int slots = positions.entrySlots(freeSlots, capacity);
+        MarketScan.Top top = new MarketScan.Top(simulate ? 0 : slots, p.minTotal);
         Concentration.Remaining caps = new Concentration.Remaining(research.caps,
                 Math.min(p.budget, p.total), positions);
         ScanAudit audit = new ScanAudit();
         int eligible = 0;
-        int slots = positions.entrySlots(freeSlots, capacity);
         AutoResearch.Snapshot observations = market.automated.snapshot;
         StrategyBook strategies = market.tape.strategies;
         var candidates = market.quotes();
@@ -2818,7 +2818,7 @@ public final class StandaloneFlipperScript extends Script {
                     audit.reject(ScanAudit.Reason.PERFORMANCE, q);
                     continue;
                 }
-                MarketAnalysis.Prices base = q.analysis.prices(q.low, q.high, r.pricing);
+                MarketAnalysis.Prices base = p.entryPrices(q, r.pricing);
                 Intelligence switches = p.intelligence;
                 ResearchSignal raw = switches.data || switches.pricing || switches.timing
                         ? ResearchSignal.evaluate(observations.profiles.get(q.id), q, now, p) : ResearchSignal.NONE;
@@ -2887,9 +2887,13 @@ public final class StandaloneFlipperScript extends Script {
                 }
                 eligible++;
                 double rank = ranking.hourly(q, margin, qty);
+                double completion = switches.data && p.marketAuto && !rebid
+                        ? execution.completionWeight(q, r.pricing,
+                                prior.buy == prices.buy ? 100 : signal.validatedOffset,
+                                prior.sell == prices.sell ? 100 : signal.validatedOffset, now) : 1;
                 top.add(new MarketScan.Entry(q, prices, qty, remaining, profit, rank,
                         ranking.cycleFactor(q.id), signal, PortfolioPlan.Factors.NEUTRAL,
-                        Math.min(baseline, priorMargin)));
+                        Math.min(baseline, priorMargin), completion));
             }
             if (pass != 0 || simulate || eligible > 0) break;
             candidates = audit.secondary();
@@ -2903,7 +2907,7 @@ public final class StandaloneFlipperScript extends Script {
         MarketScan result =
                 new PortfolioPlan(top.snapshot(now, scanned, eligible, filters), cash,
                         slots, p.minTotal, ranking, positions, caps,
-                        p.intelligence.portfolio(market.tape.portfolio), p.capitalAuto, p.protection)
+                        p.intelligence.portfolio(market.tape.portfolio), p.capitalAuto, p.protection, p.freeMarketRoom())
                         .build().audited(details);
         StandaloneFlipperConfig.Pricing strategy =
                 result.best() == null

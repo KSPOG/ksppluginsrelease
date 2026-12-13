@@ -18,6 +18,19 @@ final class OfferTiming {
         if (filled > 0 && left > 0) {
             // Preserve a progress window on either side, especially near completion.
             minutes += filled >= left ? 3 : 1;
+            // Measure this leg through the last progress update only. Bound
+            // the influence of delayed observations and ignore recovered legs.
+            long elapsed = t.updated - t.legStarted;
+            if (t.dispatched && !t.recovered && t.bankUnits == 0 && t.abortAt == 0
+                    && t.terminal.isEmpty() && t.legStarted >= t.created && t.updated <= now
+                    && elapsed >= 60000 && elapsed <= base * 60000L && filled >= 2
+                    && fill > 0 && q.id == t.item
+                    && StandaloneFlipperStrategy.fresh(q.lowTime, now / 1000, 300)
+                    && StandaloneFlipperStrategy.fresh(q.highTime, now / 1000, 300)) {
+                long pace = (long) Math.ceil(elapsed / 60000.0 * left / filled);
+                long expected = (fill + 59999) / 60000;
+                minutes += Math.max(-1, Math.min(2, (pace - expected) / 2));
+            }
         } else if (t.buying() && betterAlternative) {
             minutes = minutes * 3 / 4;
         }
