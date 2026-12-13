@@ -11,6 +11,7 @@ final class MarketAnalysis {
 
     final Trend trend;
     final boolean fiveMinuteOnly;
+    final long flowStamp;
 
     // Actual five-minute counts are a conservative lower bound, never a projected hourly total.
     static MarketAnalysis fiveMinuteOnly(int low, int high, int fastLow, int fastHigh,
@@ -21,15 +22,17 @@ final class MarketAnalysis {
     private MarketAnalysis(int low, int high, int fastLow, int fastHigh,
             int lowCount, int highCount) {
         fiveMinuteOnly = true;
+        flowStamp = 0;
         lowFlow = lowCount;
         highFlow = highCount;
         liquidity = Math.min(lowCount, highCount);
         trend = Trend.UNKNOWN;
         hourlyDeviation = Integer.MAX_VALUE;
+        materialDropBps = 0;
         drawdownBps = Math.max(decline(low, fastLow), decline(high, fastHigh));
     }
 
-    final int drawdownBps, liquidity, hourlyDeviation;
+    final int drawdownBps, liquidity, hourlyDeviation, materialDropBps;
     private final int lowFlow, highFlow;
 
     MarketAnalysis(
@@ -43,15 +46,24 @@ final class MarketAnalysis {
             int highVolume,
             int fastLowVolume,
             int fastHighVolume) {
+        this(low, high, hourLow, hourHigh, fastLow, fastHigh, lowVolume, highVolume,
+                fastLowVolume, fastHighVolume, 0, 0);
+    }
+
+    MarketAnalysis(int low, int high, int hourLow, int hourHigh, int fastLow, int fastHigh,
+            int lowVolume, int highVolume, int fastLowVolume, int fastHighVolume,
+            long hourStamp, long fastStamp) {
         fiveMinuteOnly = false;
         lowFlow = flow(lowVolume, fastLowVolume);
         highFlow = flow(highVolume, fastHighVolume);
         liquidity = Math.min(lowFlow, highFlow);
+        flowStamp = liquidity < Math.min(lowVolume, highVolume) ? fastStamp : hourStamp;
         hourlyDeviation =
                 Math.max(
                         StandaloneFlipperStrategy.deviation(low, hourLow),
                         StandaloneFlipperStrategy.deviation(high, hourHigh));
         drawdownBps = Math.max(drop(low, hourLow, fastLow), drop(high, hourHigh, fastHigh));
+        materialDropBps = Math.max(material(low, hourLow, fastLow), material(high, hourHigh, fastHigh));
         if (hourLow <= 0 || hourHigh <= 0) {
             trend = Trend.UNKNOWN;
             return;
@@ -72,6 +84,16 @@ final class MarketAnalysis {
         return value <= 0 || value >= reference
                 ? 0
                 : (int) ((reference - value) * 10000L / reference);
+    }
+
+    // A one-GP move can exceed 10% at low prices. Keep raw drawdown for entry safeguards.
+    static int materialDecline(int value, int reference) {
+        return reference - (long) value > 1 ? decline(value, reference) : 0;
+    }
+
+    private static int material(int latest, int hour, int recent) {
+        return Math.max(materialDecline(latest, hour),
+                Math.max(materialDecline(latest, recent), materialDecline(recent, hour)));
     }
 
     private static int drop(int latest, int hour, int recent) {

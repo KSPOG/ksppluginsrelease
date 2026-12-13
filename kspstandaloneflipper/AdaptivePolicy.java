@@ -165,7 +165,14 @@ final class AdaptivePolicy {
         int exposure = cap > 0 || capitalAuto ? Math.min(cap, cash) : cash;
         int allocation = ranking.allocation(q.id, exposure);
         if (reduceForMarket(q)) allocation = (int) (allocation * 3L / 4);
-        if (capitalAuto) allocation = protection.allocation(q, allocation);
+        if (capitalAuto) {
+            allocation = protection.allocation(q, allocation);
+            // Members worlds may fall back to F2P. Respect that market's own aggregate ceiling too.
+            if (!q.members && protection.model.freeGate.percent < exposurePercent) {
+                long room = (long) (total - reserve) * protection.model.freeGate.percent / 100 - this.exposure;
+                allocation = (int) Math.min(allocation, Math.max(0, room));
+            }
+        }
         int quantity = capitalAuto ? Math.max(1, flow / (100 - 20 * risk)) : manualQty;
         if (!marketAuto)
             return new Rules(
