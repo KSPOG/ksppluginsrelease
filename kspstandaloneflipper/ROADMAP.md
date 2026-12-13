@@ -48,11 +48,12 @@ Suggested sequencing: M00 → M02–M05 → M01/M06–M08 → M09 → M10–M13 
 
 ### Verified checkpoint — 2026-12-13
 
-- v4.7.9 merged via [PR #594](https://github.com/KSPOG/ksppluginsrelease/pull/594), commit `c976ceaaf09ffcc6f1fefc194f2a9a6721ed293a`. Local validation: 135 regression suites, ValidationIsolationProbe and DebugProbe passed; exit 0.
-- Actual dependencies: Microbot 2.6.74 SHA-256 `5c9506001f64cba0f04ef51681a5ac43471f247bd66717824d286f58abc03122`, Source Loader 2.3.3 SHA-256 `e20197bab8fc48d3010b3d82cdafc8e8d173f5e7627cbcc87aea1c65a8c60d5c`. Java 11 class major 55 verified. Reproduce with `python kspstandaloneflipper/tools/validate.py --microbot <jar> --loader <jar> --out <directory>`.
-- Publication recovered through GitHub Git Data API after structured push failures; all 12 changed blobs and complete candidate tree matched the validated local tree. Post-merge workflow 49154874134 was skipped, not passed.
-- M04/M05/M08/M10 partial: process clock, settlement attribution, separate session/lifetime charts, account presentation invalidation, dismissal preservation and regression coverage. Live Observer connectivity confirmed; installed candidate version and live restart/account-switch behavior not verified.
-- No complete milestone claimed yet.
+- v4.7.10 merged via [PR #595](https://github.com/KSPOG/ksppluginsrelease/pull/595), merge `e2faf0ae2a73f4c84614c5f63842c0001f5954db`. Local validation: 135 suites, ValidationIsolationProbe and DebugProbe passed; exit 0. Seven reconstructed blobs and complete tree `f6dce15c867a0dc57ed8d5e4add8c9c8ac6574ee` matched local validated commit `4223e87fbcab90d509beb2fefbcedb22b421f769`. Post-merge workflow 49156857130 skipped, not passed.
+- Actual dependencies: Microbot 2.6.74 SHA-256 `5c9506001f64cba0f04ef51681a5ac43471f247bd66717824d286f58abc03122`, Source Loader 2.3.3 SHA-256 `e20197bab8fc48d3010b3d82cdafc8e8d173f5e7627cbcc87aea1c65a8c60d5c`. Java 11 class major 55 and 37 config keys verified. Reproduce with `python kspstandaloneflipper/tools/validate.py --microbot <jar> --loader <jar> --out <directory>`.
+- M05: classification reconciliation, eligible mean/weighted ROI, undefined ROI, win-rate denominator and UTC yearly reporting verified by CapitalDashboardTest, ReportingTest, DashboardTest and ProfitDashboardTest. Historical GP totals retained; real historical discrepancies and broader migration remain unverified.
+- Prior [PR #594](https://github.com/KSPOG/ksppluginsrelease/pull/594) v4.7.9 advanced M04/M05/M08/M10: process clock, settlement attribution, separate session/lifetime charts, account presentation invalidation and dismissal preservation. Live Observer connectivity confirmed; installed candidate version and live restart/account-switch behavior not verified.
+- No complete milestone claimed yet. Next M09 presentation architecture.
+
 
 ## 3. Development and validation workflow
 
@@ -151,6 +152,7 @@ Calendar periods are derived views, not destructive resets. Membership is a sepa
 - [ ] Audit existing statistics storage and migrate without loss or duplicate aggregation. Preserve legacy aggregates separately if their individual transactions cannot be reconstructed; document overlap prevention and incomplete history.
 - [ ] Implement session and calendar summaries: completed flips, wins, losses, break-even, unclassified, purchases, proceeds, fees, realized GP, mean GP, mean/weighted ROI, profit/hour, buy/sell duration, best/worst item, largest gain/loss and completed recoveries where supported.
 - [ ] Verify classification counts reconcile: completed flips = wins + losses + break-even + unclassified. Investigate discrepancies without inventing categories or historical transactions.
+  - Automated reconciliation verified in v4.7.10 / PR #595; historical account discrepancy investigation remains open.
 - [ ] Distinguish realized P&L from unrealized stock valuation and cash-flow totals. Define mean ROI as the mean of valid individual returns and weighted ROI using aggregate eligible acquisition cost; document fee treatment and excluded/unknown values. Do not present undefined metrics as zero.
 - [ ] For cross-session/period transactions, preserve original cost basis. Attribute realized amounts to the documented realization event and completed-flip counts exactly once when completed. Handle partial fills, uncollected proceeds, cancellations and recoveries idempotently; keep event and completion dates distinct.
 - [ ] Preserve original verified membership classification across membership changes; define a policy for transactions spanning changes. Unknown remains Unknown unless supporting evidence permits reconciliation.
