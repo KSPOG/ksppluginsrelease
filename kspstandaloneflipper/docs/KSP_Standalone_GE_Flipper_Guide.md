@@ -1,5 +1,22 @@
 # KSP Standalone GE Flipper — How to Use
 
+## Native Microbot sidebar (v4.7.5)
+
+Select the KSP Standalone GE Flipper icon in the Microbot sidebar to inspect runtime, inventory GP, available trading capital, committed capital, realized profit, managed offers and recovery holdings.
+
+The compact in-game overlay displays runtime, session profit, profit per hour, GE slot availability, recovery holdings and current status.
+
+Select **Open Advanced Dashboard** to reopen the detailed dashboard without modifying the saved Show History preference.
+
+When client information is unavailable, inventory GP and GE slot availability are displayed as unavailable rather than being interpreted as empty. The runtime status identifies missing player information, inventory containers, incomplete GE offer arrays or unavailable individual GE slots.
+
+Missing client information does not authorize new transactions. Existing journal and transaction safeguards remain in effect.
+
+The sidebar refresh timer is stopped and its navigation entry removed during plugin shutdown and hot unload.
+
+The reported sessionstest client variant still requires live compatibility verification.
+
+
 A practical guide to setting up, running and monitoring the standalone Grand Exchange flipper in Microbot. No Flipping CoPilot plugin is required.
 
 The screenshots illustrate the interface; their prices, profits and saved settings are examples, not required values or guaranteed results.

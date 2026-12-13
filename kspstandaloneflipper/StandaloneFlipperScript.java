@@ -253,7 +253,9 @@ public final class StandaloneFlipperScript extends Script {
         orphan = null;
         reviewSchedule.clear();
         inspectedStock.clear();
-        funded = closingBank = showing = false;
+        funded = closingBank = showing = dashboardManuallyOpened = false;
+        dashboardRequested.set(false);
+        snapshotFailure = "Client snapshot not yet requested";
         access = new ExchangeAccess();
         withdrawing = null;
         stockVisible = false;
@@ -310,6 +312,12 @@ public final class StandaloneFlipperScript extends Script {
     private volatile Ranking ranking = new Ranking(Collections.emptyList());
 
     private final History history = new History();
+    private final java.util.concurrent.atomic.AtomicBoolean dashboardRequested =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
+    void requestDashboard() {
+        dashboardRequested.set(true);
+    }
     private Research research = new Research();
     private long ticks, tickNanos, worstTick;
     private Map<String, Trade> trades = new LinkedHashMap<>();
@@ -319,7 +327,7 @@ public final class StandaloneFlipperScript extends Script {
     private String account;
     private long nextAction, sessionStart;
     private volatile boolean running;
-    private boolean blocked, showing;
+    private boolean blocked, showing, dashboardManuallyOpened;
     private Set<Integer> occupiedItemIds = Collections.emptySet();
     private Set<Integer> inventoryIds = Collections.emptySet();
     private volatile int freeSlots, ownedSlots;
@@ -462,12 +470,22 @@ public final class StandaloneFlipperScript extends Script {
         }
     }
 
+    private volatile String snapshotFailure = "Client snapshot not yet requested";
+
+    String snapshotFailure() {
+        return snapshotFailure;
+    }
+
     private View snapshot() {
+        snapshotFailure = "Client-thread snapshot unavailable";
         return Microbot.getClientThread()
                 .runOnClientThreadOptional(
                         () -> {
                             View v = new View();
-                            if (client.getLocalPlayer() == null) return null;
+                            if (client.getLocalPlayer() == null) {
+                                snapshotFailure = "Local player unavailable";
+                                return null;
+                            }
                             v.name = client.getLocalPlayer().getName();
                             v.world = client.getWorld();
                             var location = client.getLocalPlayer().getWorldLocation();
@@ -489,11 +507,22 @@ public final class StandaloneFlipperScript extends Script {
                             ItemContainer inv = client.getItemContainer(InventoryID.INV);
                             GrandExchangeOffer[] offers = client.getGrandExchangeOffers();
                             v.capacity = client.getWorldType().contains(WorldType.MEMBERS) ? 8 : 3;
-                            if (inv == null
-                                    || v.name == null
-                                    || v.name.isBlank()
-                                    || offers == null
-                                    || offers.length < v.capacity) return null;
+                            if (inv == null) {
+                                snapshotFailure = "Inventory container unavailable";
+                                return null;
+                            }
+                            if (v.name == null || v.name.isBlank()) {
+                                snapshotFailure = "Player identity unavailable";
+                                return null;
+                            }
+                            if (offers == null) {
+                                snapshotFailure = "GE offers array unavailable";
+                                return null;
+                            }
+                            if (offers.length < v.capacity) {
+                                snapshotFailure = "Incomplete GE offers array: " + offers.length + "/" + v.capacity;
+                                return null;
+                            }
                             v.spaces = 28;
                             for (Item item : inv.getItems()) {
                                 if (item == null || item.getId() <= 0) continue;
@@ -521,7 +550,10 @@ public final class StandaloneFlipperScript extends Script {
                             }
                             for (int i = 0; i < offers.length; i++) {
                                 GrandExchangeOffer o = offers[i];
-                                if (o == null) return null;
+                                if (o == null || o.getState() == null) {
+                                    snapshotFailure = "GE slot " + (i + 1) + " data unavailable";
+                                    return null;
+                                }
                                 if (o.getState() == GrandExchangeOfferState.EMPTY) continue;
                                 v.occupied.add(o.getItemId());
                                 v.offers.put(
@@ -535,6 +567,7 @@ public final class StandaloneFlipperScript extends Script {
                                                 o.getSpent(),
                                                 o.getState().name()));
                             }
+                            snapshotFailure = "";
                             return v;
                         })
                 .orElse(null);
@@ -577,8 +610,17 @@ public final class StandaloneFlipperScript extends Script {
         }
         lifetime = new History.Stats(trades.values(), 0);
         session = new History.Stats(trades.values(), sessionStart);
+        refreshDashboardVisibility();
+    }
+
+    private void refreshDashboardVisibility() {
+        boolean requested = dashboardRequested.getAndSet(false);
         boolean previouslyShowing = showing;
-        showing = config.showHistory();
+        if (requested) {
+            history.reopen();
+            dashboardManuallyOpened = true;
+        }
+        showing = config.showHistory() || dashboardManuallyOpened;
         if (showing && running && !history.dismissed()) {
             history.update(trades.values(), ranking, book, () -> running);
             history.rate(session, runtimeSeconds(), book, availableCoins, capital());
@@ -1558,6 +1600,11 @@ public final class StandaloneFlipperScript extends Script {
         if (!running) return;
         try {
             marketState = market.status();
+            if (history.dismissed()) dashboardManuallyOpened = false;
+            if (Microbot.isLoggedIn() && (dashboardRequested.get()
+                    || showing != (config.showHistory() || dashboardManuallyOpened))) {
+                refreshDashboardVisibility();
+            }
             int mask = new Intelligence(config).mask;
             if (mask != intelligenceMask) {
                 intelligenceMask = mask;
@@ -1566,6 +1613,8 @@ public final class StandaloneFlipperScript extends Script {
                 nextComparison = nextDecisions = nextTable = 0;
             }
             if (!Microbot.isLoggedIn()) {
+                snapshotFailure = "Waiting for login";
+                dashboardManuallyOpened = false;
                 paperInventory(null);
                 history.takeStock();
                 withdrawing = null;
@@ -1622,6 +1671,7 @@ public final class StandaloneFlipperScript extends Script {
             View v = snapshot();
             if (!running) return;
             if (v == null) {
+                if (showing != (config.showHistory() || dashboardManuallyOpened)) refreshDashboardVisibility();
                 paperInventory(null);
                 if (exchangeReturn.pending()) sessionAction = "Returning to GE";
                 returningOffer.clear();
@@ -1629,12 +1679,15 @@ public final class StandaloneFlipperScript extends Script {
                 lateReceipt.interrupt(book.open);
                 refunds.clear();
                 orphan = null;
-                report("Waiting for client data");
+                report("Waiting for client data: " + snapshotFailure());
                 return;
             }
             if (account != null && !account.equals(v.name)) {
                 paperInventory(null);
                 market.bindPaper(null, false);
+                dashboardManuallyOpened = showing = false;
+                dashboardRequested.set(false);
+                snapshotFailure = "Account changed - restart required";
                 history.close();
                 blocked = true;
                 book = SlotBook.EMPTY;
@@ -1667,7 +1720,7 @@ public final class StandaloneFlipperScript extends Script {
             bankReceipts.remember(v, tickTime);
             if (!blocked && (automaticReview.refresh(book, v)
                     || !book.isolated.equals(automaticReview.isolated)
-                    || showing != config.showHistory())) publish();
+                    || showing != (config.showHistory() || dashboardManuallyOpened))) publish();
             availableCoins = (int) Math.min(Integer.MAX_VALUE, v.coins);
             bankCoins = v.bank;
             freeInventory = v.spaces;
@@ -2955,6 +3008,8 @@ public final class StandaloneFlipperScript extends Script {
         if (!workers.stop()) return;
         currentTicket = 0;
         running = false;
+        dashboardRequested.set(false);
+        snapshotFailure = "Plugin stopped";
         try {
             logoutTitle.clear();
             history.close();

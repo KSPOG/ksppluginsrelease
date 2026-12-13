@@ -1,4 +1,15 @@
-# KSP Standalone GE Flipper 4.7.4
+# KSP Standalone GE Flipper 4.7.5
+
+## Changes in 4.7.5
+
+- Added a native Microbot sidebar for runtime, inventory GP, available capital, managed positions, recovery holdings, realized profit and market diagnostics.
+- Added an explicit Open Advanced Dashboard button independent of the existing Show History preference.
+- Corrected dashboard visibility handling when logged-in client snapshots are unavailable.
+- Added precise client snapshot failure diagnostics for missing player, inventory and GE offer data. Missing offer information continues to fail closed.
+- Simplified the in-game overlay and added sidebar refresh timer cleanup during shutdown and hot unload.
+- Preserved all 37 configuration keys and existing persistence formats.
+- Compatibility with the reported sessionstest client variant still requires live verification.
+
 
 ## Changes in 4.7.4
 
