@@ -32,10 +32,14 @@ final class ScanAudit {
     }
 
     void flow(Quote q, int required, int floor, String reason) {
-        if (reason != null) retryBlocks.merge(reason, 1, Integer::sum);
+        String effectiveReason = reason;
+        if (floor >= required && (reason == null || "below floor".equals(reason)))
+            effectiveReason = "no lower secondary threshold";
+        if (effectiveReason != null) retryBlocks.merge(effectiveReason, 1, Integer::sum);
         if (flowExample == null)
             flowExample = "Flow #" + q.id + " observed=" + q.analysis.liquidity
-                    + " required=" + required + " retryFloor=" + floor;
+                    + " required=" + required + " retryFloor=" + floor
+                    + " retryStatus=" + (effectiveReason == null ? "eligible for review" : effectiveReason);
     }
 
     void skipped(int eligible, int slots, int cash, boolean automatic) {
