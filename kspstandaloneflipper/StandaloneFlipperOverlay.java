@@ -30,18 +30,15 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
         panelComponent.getChildren().clear();
         panelComponent.setPreferredSize(new Dimension(225, 0));
         title("KSP Standalone GE Flipper", ACCENT);
-        long seconds = script.runtimeSeconds();
-        line("Time running", String.format(Locale.ROOT, "%02d:%02d:%02d",
-                seconds / 3600, seconds / 60 % 60, seconds % 60), Color.WHITE);
-        boolean verified = script.availableCoins() >= 0 && script.presentationVerified();
+        PresentationSnapshot data = script.presentation();
+        line("Time running", data.runtime(), Color.WHITE);
         if (script.showSession()) {
-            History.Stats session = script.session;
-            line("Session profit", verified ? gp(session.net) : "Unavailable", !verified || session.net < 0 ? Color.ORANGE : ACCENT);
-            line("Profit / hour", verified ? gp(session.perHour(seconds)) : "Unavailable", Color.WHITE);
+            line("Session profit", data.gp(data.sessionNet), !data.verified || data.sessionNet < 0 ? Color.ORANGE : ACCENT);
+            line("Profit / hour", data.gp(data.profitPerHour), Color.WHITE);
         }
-        line("GE slots used / free", verified ? script.occupiedSlots() + " / " + script.freeSlots() : "Unavailable", Color.WHITE);
-        line("Recovery holds", verified ? Integer.toString(script.book.parked()) : "Unavailable", ACCENT);
-        wrapped(script.presentationStatus(), verified ? Color.WHITE : Color.ORANGE);
+        line("GE slots used / free", data.slots(), Color.WHITE);
+        line("Recovery holds", data.recoveryHolds(), ACCENT);
+        wrapped(data.status, data.verified ? Color.WHITE : Color.ORANGE);
         return super.render(graphics);
     }
 

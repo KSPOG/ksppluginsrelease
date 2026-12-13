@@ -117,6 +117,7 @@ public final class StandaloneFlipperScript extends Script {
         if (!running) return;
         nextLogoutCheck = checkAt;
         status = value;
+        publishPresentation();
         long now = System.currentTimeMillis();
         if (!value.equals(previousStatus) || now >= nextStatusLog) {
             LOG.info(
@@ -182,6 +183,8 @@ public final class StandaloneFlipperScript extends Script {
                         if (market != null) market.close();
                         retryStart = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
                         status = "Initialization failed - retry in 30s";
+                        presentationVerified = false;
+                        presentation = PresentationSnapshot.unavailable(runtimeSeconds(), status);
                         LOG.warn("Standalone Flipper | initialization failed", failure);
                         return;
                     }
@@ -260,6 +263,7 @@ public final class StandaloneFlipperScript extends Script {
         dashboardRequested.set(false);
         presentationVerified = false;
         snapshotFailure = "Client snapshot not yet requested";
+        presentation = PresentationSnapshot.unavailable(runtimeSeconds(), presentationStatus());
         access = new ExchangeAccess();
         withdrawing = null;
         stockVisible = false;
@@ -474,6 +478,29 @@ public final class StandaloneFlipperScript extends Script {
         }
     }
 
+    private volatile PresentationSnapshot presentation = PresentationSnapshot.unavailable(0, "Awaiting verified account data");
+
+    PresentationSnapshot presentation() {
+        return presentation;
+    }
+
+    private synchronized void publishPresentation() {
+        if (!running || !presentationVerified || availableCoins < 0) {
+            presentation = PresentationSnapshot.unavailable(runtimeSeconds(), presentationStatus());
+            return;
+        }
+        long seconds = runtimeSeconds();
+        SlotBook positions = book;
+        History.Stats current = session;
+        java.util.List<String> rows = new java.util.ArrayList<>();
+        for (Trade trade : positions.open) {
+            rows.add(trade.name + " - " + (trade.recoveryHold() ? "HOLD" : trade.phase.name())
+                    + "\nRequested / bought / sold: " + trade.requested + " / " + trade.purchased + " / " + trade.sold);
+        }
+        presentation = new PresentationSnapshot(true, seconds, availableCoins, capital(), positions.reserved,
+                current.net, lifetime.net, current.perHour(seconds), occupiedSlots, freeSlots, positions.parked(), status, rows);
+    }
+
     private volatile boolean presentationVerified;
     boolean presentationVerified() { return presentationVerified; }
     String presentationStatus() {
@@ -602,6 +629,7 @@ public final class StandaloneFlipperScript extends Script {
 
     private void invalidatePresentation() {
         presentationVerified = false;
+        presentation = PresentationSnapshot.unavailable(runtimeSeconds(), presentationStatus());
         if (showing) history.suspendPresentation();
         showing = false;
     }
@@ -643,6 +671,7 @@ public final class StandaloneFlipperScript extends Script {
         }
         lifetime = new History.Stats(trades.values(), 0);
         session = History.Stats.currentSession(trades.values());
+        publishPresentation();
         refreshDashboardVisibility();
     }
 
@@ -1645,8 +1674,8 @@ public final class StandaloneFlipperScript extends Script {
                 nextComparison = nextDecisions = nextTable = 0;
             }
             if (!Microbot.isLoggedIn()) {
-                presentationVerified = false;
                 snapshotFailure = "Waiting for login";
+                invalidatePresentation();
                 dashboardManuallyOpened = false;
                 paperInventory(null);
                 history.takeStock();
@@ -1771,6 +1800,7 @@ public final class StandaloneFlipperScript extends Script {
                     || showing != (config.showHistory() || dashboardManuallyOpened))) refreshDashboardVisibility();
             updateResearch(v, tickTime);
             updateEntryBlocker();
+            publishPresentation();
             if (showing) history.rate(session, runtimeSeconds(), book, availableCoins, capital());
             if (Microbot.pauseAllScripts.get()) {
                 history.takeStock();
@@ -3046,6 +3076,7 @@ public final class StandaloneFlipperScript extends Script {
         dashboardRequested.set(false);
         presentationVerified = false;
         snapshotFailure = "Plugin stopped";
+        presentation = PresentationSnapshot.unavailable(runtimeSeconds(), presentationStatus());
         try {
             logoutTitle.clear();
             history.close();
