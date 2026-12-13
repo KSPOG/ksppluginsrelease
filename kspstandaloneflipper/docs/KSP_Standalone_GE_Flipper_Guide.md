@@ -1,6 +1,14 @@
 # KSP Standalone GE Flipper — How to Use
 
-## Native Microbot sidebar (v4.7.7)
+## Client session statistics (v4.7.9)
+
+Session runtime follows the current client process rather than the plugin instance. Plugin reloads do not reset the process clock. Completed transactions are attributed to the current process when settled.
+
+Restarting the client starts a new session while retaining historical journals, lifetime profit and Members/F2P statistics. The dashboard displays separate current-session profit, lifetime realized profit and capital growth charts.
+
+Legacy transactions without explicit process identifiers use timestamp-based attribution. Live restart and account-switch qualification remain outstanding.
+
+## Native Microbot sidebar (v4.7.9)
 
 Successful same-account transaction checks preserve dashboard visibility. Missing or mismatched account data invalidates financial presentation until the main worker verifies the account again. Unverified activity text displays client-data diagnostics instead of previous transaction details.
 
@@ -12,7 +20,7 @@ Select **Open Advanced Dashboard** to reopen the detailed dashboard without modi
 
 When client information is unavailable, inventory GP and GE slot availability are displayed as unavailable rather than being interpreted as empty. The runtime status identifies missing player information, inventory containers, incomplete GE offer arrays or unavailable individual GE slots.
 
-Account-specific balances, profits and positions are hidden until verified. The advanced dashboard waits for verified account data before opening. Existing session and lifetime profit visibility settings also apply to the sidebar.
+Account-specific balances, profits and positions are hidden until verified. The advanced dashboard waits for verified account data before opening. Temporary snapshot failures suspend account-specific presentation without resetting an explicit dashboard dismissal. Pending requests remain queued until account presentation is authorized. Existing session and lifetime profit visibility settings also apply to the sidebar.
 
 Missing client information does not authorize new transactions. Existing journal and transaction safeguards remain in effect.
 

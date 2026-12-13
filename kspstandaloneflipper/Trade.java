@@ -117,6 +117,7 @@ final class Trade {
     }
 
     long sessionStarted, elapsedSeconds;
+    String settlementSessionId;
 
     boolean refundedBuy(long inventoryGP, int limit) {
         return refundedBuy(inventoryGP, limit, false);

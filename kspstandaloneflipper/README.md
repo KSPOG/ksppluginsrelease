@@ -1,4 +1,22 @@
-# KSP Standalone GE Flipper 4.7.7
+# KSP Standalone GE Flipper 4.7.9
+
+## Changes in 4.7.9
+
+- Client-process session timing survives plugin reloads and resets when the client restarts.
+- Completed transactions retain explicit settlement-session attribution.
+- Historical journals, lifetime profit and membership statistics remain preserved.
+- Dashboard separates current-session profit, lifetime realized profit and capital growth charts.
+- Added regression coverage for session isolation, journal serialization and classloader replacement.
+- Legacy transactions without session identifiers retain timestamp-based attribution.
+- Live client restart and account-switch qualification remain outstanding.
+
+## Changes in 4.7.8
+
+- Centralize dashboard presentation authorization and invalidate advanced dashboard state whenever authorization fails.
+- Preserve explicit dashboard dismissal during temporary client snapshot failures.
+- Retain pending dashboard requests until verified account data becomes available.
+- Extend deterministic sidebar lifecycle regression coverage for blocked authorization, missing journals, dismissal preservation and stale balance masking.
+- Preserve all 37 configuration keys, existing settings and backward-compatible journals.
 
 ## Changes in 4.7.7
 
