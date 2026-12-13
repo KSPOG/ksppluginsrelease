@@ -33,6 +33,18 @@ public final class PresentationSnapshotTest {
         assert sanitized.sessionNet == 0 && sanitized.lifetimeNet == 0 && sanitized.profitPerHour == 0;
         assert sanitized.occupied == -1 && sanitized.free == -1 && sanitized.holds == -1;
         assert sanitized.positions.isEmpty();
+        PresentationSnapshot extended = new PresentationSnapshot(true, 3600, 100000, 80000, 20000, 500, 9000, 500, 2, 6, 1, "Ready", List.of(), 20000, 3000, "16.7%", 4, "Connected", "Healthy", "Ready", "");
+        assert extended.managedExposure == 20000;
+        assert extended.unresolved == 3000;
+        assert extended.marketAge == 4;
+        assert extended.journalStatus.equals("Healthy");
+        PresentationSnapshot hidden = new PresentationSnapshot(false, 3600, 100000, 80000, 20000, 500, 9000, 500, 2, 6, 1, "Offline", List.of(), 20000, 3000, "16.7%", 4, "Connected", "Healthy", "Ready", "Private blocker");
+        assert hidden.managedExposure == -1;
+        assert hidden.unresolved == -1;
+        assert hidden.utilization.equals(PresentationSnapshot.UNAVAILABLE);
+        assert hidden.journalStatus.equals(PresentationSnapshot.UNAVAILABLE);
+        assert hidden.recoveryStatus.equals(PresentationSnapshot.UNAVAILABLE);
+        assert hidden.blocker.equals("Awaiting verified account data");
         System.out.println("Presentation immutability, shared formatting and unavailable-account sanitization passed");
     }
 }

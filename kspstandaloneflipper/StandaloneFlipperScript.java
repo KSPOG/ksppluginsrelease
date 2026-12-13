@@ -498,7 +498,9 @@ public final class StandaloneFlipperScript extends Script {
                     + "\nRequested / bought / sold: " + trade.requested + " / " + trade.purchased + " / " + trade.sold);
         }
         presentation = new PresentationSnapshot(true, seconds, availableCoins, capital(), positions.reserved,
-                current.net, lifetime.net, current.perHour(seconds), occupiedSlots, freeSlots, positions.parked(), status, rows);
+                current.net, lifetime.net, current.perHour(seconds), occupiedSlots, freeSlots, positions.parked(), status, rows,
+                positions.managedExposure, positions.unresolved, positions.utilization(availableCoins),
+                marketAgeSeconds(), marketStatus(), journalStatus(), recoveryStatus(), entryBlocker());
     }
 
     private volatile boolean presentationVerified;
@@ -689,7 +691,7 @@ public final class StandaloneFlipperScript extends Script {
         showing = config.showHistory() || dashboardManuallyOpened;
         if (showing && running && !history.dismissed()) {
             history.update(trades.values(), ranking, book, () -> running);
-            history.rate(session, runtimeSeconds(), book, availableCoins, capital());
+            history.rate(presentation());
             history.dashboard(
                     trades.values(), session, lifetime, System.currentTimeMillis(), runtimeSeconds());
             nextDashboard = System.currentTimeMillis() + 30000;
@@ -1801,7 +1803,7 @@ public final class StandaloneFlipperScript extends Script {
             updateResearch(v, tickTime);
             updateEntryBlocker();
             publishPresentation();
-            if (showing) history.rate(session, runtimeSeconds(), book, availableCoins, capital());
+            if (showing) history.rate(presentation());
             if (Microbot.pauseAllScripts.get()) {
                 history.takeStock();
                 automaticReview.cancel();

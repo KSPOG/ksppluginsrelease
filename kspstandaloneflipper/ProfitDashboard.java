@@ -254,6 +254,14 @@ final class ProfitDashboard {
         label.setToolTipText(label.getText());
     }
 
+    void presentation(PresentationSnapshot data) {
+        balances(data.utilization, data.coins, data.committed, data.capital,
+                data.verified && data.managedExposure >= 0 ? data.coins + data.managedExposure : -1, data.unresolved);
+        amount(0, data.verified ? data.sessionNet : null, " GP");
+        amount(1, data.verified && data.seconds > 0 ? data.profitPerHour : null, "");
+        amount(2, data.verified ? data.lifetimeNet : null, " GP");
+    }
+
     void rate(History.Stats session, long seconds) {
         amount(1, seconds > 0 ? session.perHour(seconds) : null, "");
     }
@@ -263,11 +271,15 @@ final class ProfitDashboard {
     }
 
     void render(Snapshot data, long[] sessionSeries, History.Stats session, long seconds) {
-        sessionProfit.update(sessionSeries);
-        display(archived, data.archived);
+        renderHistory(data, sessionSeries, session);
         amount(0, session.net, " GP");
         rate(session, seconds);
         amount(2, data.profit[data.profit.length - 1], " GP");
+    }
+
+    void renderHistory(Snapshot data, long[] sessionSeries, History.Stats session) {
+        sessionProfit.update(sessionSeries);
+        display(archived, data.archived);
         values[3].setText(
                 session.count - session.unclassified == 0
                         ? "—"
