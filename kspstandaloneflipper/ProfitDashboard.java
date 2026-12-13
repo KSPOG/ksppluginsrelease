@@ -159,11 +159,12 @@ final class ProfitDashboard {
     }
 
     private final JLabel[] values = new JLabel[5];
-    private final Chart profit = new Chart("Cumulative realized profit", "No settled flips yet");
+    private final Chart profit = new Chart("Lifetime realized profit", "No settled flips yet");
+    private final Chart sessionProfit = new Chart("Current session profit", "No settled flips this session");
     private final Chart capital =
             new Chart("Realized capital growth", "Awaiting a recorded opening balance");
     final JPanel header = new JPanel(new GridLayout(1, 5, 8, 0));
-    final JPanel charts = new JPanel(new GridLayout(1, 2, 12, 0));
+    final JPanel charts = new JPanel(new GridLayout(1, 3, 12, 0));
 
     final JPanel balances = new JPanel(new GridLayout(2, 3, 16, 5));
     private final JLabel inventory = balance("Inventory GP", "Coins in inventory at the latest refresh");
@@ -229,6 +230,7 @@ final class ProfitDashboard {
             header.add(tile);
         }
         charts.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        charts.add(sessionProfit);
         charts.add(profit);
         charts.add(capital);
         capital.setToolTipText(
@@ -252,6 +254,11 @@ final class ProfitDashboard {
     }
 
     void render(Snapshot data, History.Stats session, long seconds) {
+        render(data, new long[] {0, session.net}, session, seconds);
+    }
+
+    void render(Snapshot data, long[] sessionSeries, History.Stats session, long seconds) {
+        sessionProfit.update(sessionSeries);
         display(archived, data.archived);
         amount(0, session.net, " GP");
         rate(session, seconds);

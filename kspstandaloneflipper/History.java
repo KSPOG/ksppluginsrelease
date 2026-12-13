@@ -222,10 +222,11 @@ final class History {
             periodData = periods(trades, session, lifetime, now);
         }
         Object[][] data = periodData;
+        long[] sessionSeries = Stats.sessionProfitSeries(trades);
         post(epoch, () -> {
             if (frame == null) return;
             refreshRows(periods, data);
-            profits.render(snapshot, session, seconds);
+            profits.render(snapshot, sessionSeries, session, seconds);
         });
     }
 
@@ -343,6 +344,38 @@ final class History {
 
         Stats(Collection<Trade> trades, long since) {
             this(trades, since, null);
+        }
+
+        static long[] sessionProfitSeries(Collection<Trade> trades) {
+            String identity = ClientSession.identity();
+            long start = ClientSession.startedAtMillis();
+            java.util.List<Trade> settled = new java.util.ArrayList<>();
+            for (Trade trade : trades) {
+                if (trade.phase != Trade.Phase.COMPLETE) continue;
+                if (trade.settlementSessionId != null
+                        ? identity.equals(trade.settlementSessionId)
+                        : trade.updated >= start) settled.add(trade);
+            }
+            settled.sort(Ranking.SETTLEMENT_ORDER);
+            long[] series = new long[settled.size() + 1];
+            for (int i = 0; i < settled.size(); i++) {
+                series[i + 1] = series[i] + settled.get(i).net();
+            }
+            return series;
+        }
+
+        static Stats currentSession(Collection<Trade> trades) {
+            String identity = ClientSession.identity();
+            long start = ClientSession.startedAtMillis();
+            java.util.List<Trade> current = new java.util.ArrayList<>();
+            for (Trade trade : trades) {
+                if (trade.phase == Trade.Phase.COMPLETE && trade.settlementSessionId != null) {
+                    if (identity.equals(trade.settlementSessionId)) current.add(trade);
+                } else if (trade.updated >= start) {
+                    current.add(trade);
+                }
+            }
+            return new Stats(current, 0);
         }
 
         Stats(Collection<Trade> trades, long since, String group) {
@@ -949,6 +982,10 @@ final class History {
 
     void dismiss() {
         dismissed = true;
+        invalidateWindow();
+    }
+
+    void suspendPresentation() {
         invalidateWindow();
     }
 

@@ -30,6 +30,7 @@ final class OfferRecovery {
         copy.updated = t.updated;
         copy.sessionStarted = t.sessionStarted;
         copy.elapsedSeconds = t.elapsedSeconds;
+        copy.settlementSessionId = t.settlementSessionId;
         copy.reviewSide = null;
         copy.offerWorld = 0;
         if (!copy.snapshot().equals(t.snapshot())) return t;

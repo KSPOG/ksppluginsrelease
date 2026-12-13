@@ -61,18 +61,21 @@ public final class StandaloneFlipperScript extends Script {
     volatile MarketScan scan = MarketScan.EMPTY;
     private final Map<String, OfferTiming.Comparison> comparisons = new HashMap<>();
     private long nextComparison;
-    private volatile long startedAt, recoveredSeconds;
+    private volatile long startedAt;
     private volatile int availableCoins, occupiedSlots;
     private long nextDashboard, nextTable, nextDecisions;
     private long nextStatusLog, nextScanLog, nextErrorLog;
     private String previousStatus = "";
 
     long runtimeSeconds() {
+        return ClientSession.elapsedSeconds();
+    }
+
+    long pluginInstanceSeconds() {
         long start = startedAt;
         return start == 0
                 ? 0
-                : recoveredSeconds
-                        + TimeUnit.NANOSECONDS.toSeconds(Math.max(0, System.nanoTime() - start));
+                : TimeUnit.NANOSECONDS.toSeconds(Math.max(0, System.nanoTime() - start));
     }
 
     int availableCoins() {
@@ -223,10 +226,10 @@ public final class StandaloneFlipperScript extends Script {
         entryBlocker = "";
         ticks = tickNanos = worstTick = cpuNanos = 0;
         scan = MarketScan.EMPTY;
-        recoveredSeconds = nextDashboard = nextTable = nextDecisions = 0;
+        nextDashboard = nextTable = nextDecisions = 0;
         transactionState = "Idle";
         marketState = "Starting";
-        sessionStart = System.currentTimeMillis();
+        sessionStart = ClientSession.startedAtMillis();
         journal = null;
         account = null;
         active = null;
@@ -589,9 +592,17 @@ public final class StandaloneFlipperScript extends Script {
         }
     }
 
+    private void authorizePresentation(View view) {
+        if (!blocked && journal != null && account != null && view != null && account.equals(view.name)) {
+            presentationVerified = true;
+        } else {
+            invalidatePresentation();
+        }
+    }
+
     private void invalidatePresentation() {
         presentationVerified = false;
-        if (showing) history.close();
+        if (showing) history.suspendPresentation();
         showing = false;
     }
 
@@ -631,12 +642,15 @@ public final class StandaloneFlipperScript extends Script {
             if (showing) history.clearOpportunities("Loss protection - new buys paused");
         }
         lifetime = new History.Stats(trades.values(), 0);
-        session = new History.Stats(trades.values(), sessionStart);
+        session = History.Stats.currentSession(trades.values());
         refreshDashboardVisibility();
     }
 
     private void refreshDashboardVisibility() {
-        if (!presentationVerified) return;
+        if (!presentationVerified) {
+            invalidatePresentation();
+            return;
+        }
         boolean requested = dashboardRequested.getAndSet(false);
         boolean previouslyShowing = showing;
         if (requested) {
@@ -683,16 +697,8 @@ public final class StandaloneFlipperScript extends Script {
         lateReceipt = restored.receipts;
         book = new SlotBook(trades.values(), automaticReview.isolated);
         boolean restoredGP = refunds.restore(last, book, view.world, view.coins);
-        long now = System.currentTimeMillis();
-        Trade recent =
-                book.open.stream()
-                        .filter(t -> t.resumable(now))
-                        .max(Comparator.comparingLong(t -> t.updated))
-                        .orElse(null);
-        if (recent != null) {
-            sessionStart = recent.sessionStarted;
-            recoveredSeconds = sessionSeconds(trades.values(), recent, now);
-        }
+        // Account journals restore transactions, not client-session timing.
+        sessionStart = ClientSession.startedAtMillis();
         if ("BANK_PENDING".equals(last.getProperty("state"))) {
             if (!book.open.isEmpty())
                 throw new java.io.IOException("Conflicting funding and offer receipts");
@@ -747,6 +753,11 @@ public final class StandaloneFlipperScript extends Script {
                         || previous.receiptPhase == Trade.Phase.COLLECT_BUY)))
             active.buySettledAt = active.updated;
         ExecutionModel.confirm(previous, active);
+        if (active.phase == Trade.Phase.COMPLETE
+                && (previous == null || previous.phase != Trade.Phase.COMPLETE)
+                && active.settlementSessionId == null) {
+            active.settlementSessionId = ClientSession.identity();
+        }
         active.sessionStarted = sessionStart;
         active.elapsedSeconds = runtimeSeconds();
         Properties next = active.snapshot();
@@ -1755,7 +1766,7 @@ public final class StandaloneFlipperScript extends Script {
             limits.expire(tickTime);
             retryAfter.values().removeIf(deadline -> deadline <= tickTime);
             ownedSlots = book.owned(v);
-            presentationVerified = !blocked && journal != null && account != null && account.equals(v.name);
+            authorizePresentation(v);
             if (presentationVerified && (dashboardRequested.get()
                     || showing != (config.showHistory() || dashboardManuallyOpened))) refreshDashboardVisibility();
             updateResearch(v, tickTime);

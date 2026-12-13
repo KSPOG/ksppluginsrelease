@@ -60,7 +60,27 @@ public final class ProfitDashboardTest {
         assert table.getValueAt(2, 0).equals(50L);
     }
 
+    private static void sessionIsolation() {
+        long start = ClientSession.startedAtMillis();
+        Trade historical = settled(start - 1000, 900);
+        Trade current = settled(start + 1, 200);
+        current.settlementSessionId = ClientSession.identity();
+        Trade previousProcess = settled(start + 2, 700);
+        previousProcess.settlementSessionId = "previous-process";
+        Trade legacy = settled(start + 3, -50);
+        List<Trade> trades = List.of(historical, current, previousProcess, legacy);
+        History.Stats session = History.Stats.currentSession(trades);
+        assert session.count == 2;
+        assert session.net == 150;
+        assert session.wins == 1 && session.losses == 1;
+        assert new History.Stats(trades, 0).net == 1750;
+        assert java.util.Arrays.equals(History.Stats.sessionProfitSeries(trades), new long[] {0, 200, 150});
+        assert java.util.Arrays.equals(History.Stats.sessionProfitSeries(List.of(historical, previousProcess)), new long[] {0});
+        assert ClientSession.identity().equals(Trade.read(current.snapshot()).settlementSessionId);
+    }
+
     public static void main(String[] args) throws Exception {
+        sessionIsolation();
         assert ProfitDashboard.compareDecision("900 GP", "10000 GP") < 0;
         assert ProfitDashboard.compareDecision("30 min", "Manual") < 0;
         Trade later = settled(200, 1200), earlier = settled(100, -100);
