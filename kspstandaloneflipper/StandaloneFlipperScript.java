@@ -1016,8 +1016,7 @@ public final class StandaloneFlipperScript extends Script {
             return true;
         }
         AdaptivePolicy fundingPolicy = policy(book);
-        if (fundingPolicy.capitalAuto && (fundingPolicy.protection.model.market.percent == 0
-                || (config.fundFromBank() && fundingPolicy.observedRisk == RiskModel.EMPTY))) {
+        if (fundingPolicy.fundingRiskBlocked(config.fundFromBank())) {
             report("Market risk - automatic funding and entries paused");
             return true;
         }

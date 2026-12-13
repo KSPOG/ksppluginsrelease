@@ -27,6 +27,20 @@ public final class CapitalRecoveryTest {
         var baseline = new AdaptivePolicy(disabled, book, 450762, RANKING, NOW, RiskModel.EMPTY);
         assert unrestricted.cash == baseline.cash && unrestricted.budget == baseline.budget;
         assert unrestricted.ceilingSource().contains("observed=pending applied=off");
+        // Missing initial evidence must not authorize automatic bank funding,
+        // even when optional adaptive market restrictions are disabled.
+        assert baseline.fundingRiskBlocked(true);
+        assert unrestricted.fundingRiskBlocked(true);
+        assert !baseline.fundingRiskBlocked(false);
+        assert !unrestricted.fundingRiskBlocked(false);
+        assert pending.fundingRiskBlocked(true);
+        assert pending.fundingRiskBlocked(false);
+        assert normal.fundingRiskBlocked(true);
+        assert !normal.fundingRiskBlocked(false);
+        var verified = new RiskModel(java.util.Map.of(), RiskModel.Gate.OPEN, NOW / 1000, "Verified");
+        var verifiedPolicy = new AdaptivePolicy(disabled, book, 450762, RANKING, NOW, verified);
+        assert !verifiedPolicy.fundingRiskBlocked(true);
+        assert !policyFor(verified, book, 450762).fundingRiskBlocked(true);
         var path = Files.createTempDirectory("staggered-risk");
         RiskStore.update(path, batch(NOW, 0), NOW, false);
         var paused = RiskStore.update(path, batch(NOW + STEP, 20), NOW + STEP, false);
