@@ -182,6 +182,11 @@ final class AdaptivePolicy {
         return flow < baseVolume() ? Math.min(quantity, flow / 100) : quantity;
     }
 
+    boolean fundingRiskBlocked(boolean fundFromBank) {
+        return capitalAuto && (protection.model.market.percent == 0
+                || (fundFromBank && (observedRisk == RiskModel.EMPTY || observedRisk == RiskModel.PENDING)));
+    }
+
     String ceilingSource() {
         String observed = observedRisk == RiskModel.PENDING ? "pending" : observedRisk.market.percent + "%";
         return "adaptiveRisk=" + intelligence.risk + " observed=" + observed

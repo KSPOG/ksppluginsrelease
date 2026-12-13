@@ -1,4 +1,10 @@
-# KSP Standalone GE Flipper 4.7.3
+# KSP Standalone GE Flipper 4.7.4
+
+## Changes in 4.7.4
+
+- Preserve the existing automatic bank-funding prerequisite when initial market risk evidence is pending, including when adaptive market risk is disabled.
+- Centralize the funding risk decision and extend regression coverage for unavailable and verified evidence.
+- Preserve inventory-only capital behavior, manual capital controls, all 37 configuration keys and existing persistence formats.
 
 ## Changes in 4.7.3
 
