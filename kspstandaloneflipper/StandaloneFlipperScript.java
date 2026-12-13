@@ -368,7 +368,11 @@ public final class StandaloneFlipperScript extends Script {
     private AdaptivePolicy policy(SlotBook positions) {
         StandaloneFlipperMarket feed = market;
         return new AdaptivePolicy(config, positions, availableCoins, ranking, System.currentTimeMillis(),
-                feed == null ? RiskModel.EMPTY : feed.risk);
+                feed == null ? RiskModel.EMPTY : activeRisk(feed));
+    }
+
+    private RiskModel activeRisk(StandaloneFlipperMarket feed) {
+        return feed.risk.forWorld(capacity == 8 && config.allowMembers());
     }
 
     private int staleMinutes(Trade t) {
@@ -410,7 +414,7 @@ public final class StandaloneFlipperScript extends Script {
             java.util.List<Trade> others = new ArrayList<>(book.open);
             others.remove(t);
             AdaptivePolicy hypothetical = new AdaptivePolicy(config, new SlotBook(others),
-                    availableCoins + released, ranking, now, market.risk);
+                    availableCoins + released, ranking, now, activeRisk(market));
             MarketScan.Entry alternative = choose(now, book, hypothetical, (int) released);
             ResearchSignal signal = ResearchSignal.evaluate(
                     market.automated.snapshot.profiles.get(q.id), q, now, hypothetical);
@@ -2681,7 +2685,7 @@ public final class StandaloneFlipperScript extends Script {
         StrategyBook strategies = market.tape.strategies;
         var candidates = market.quotes();
         // Never mix a new feed with an earlier capital decision during dispatch revalidation.
-        if (p.capitalAuto && p.protection.model != market.risk) return null;
+        if (p.capitalAuto && p.protection.model != market.risk.forWorld(members)) return null;
         int riskBlocked = 0;
         for (StandaloneFlipperMarket.Quote q : candidates) {
             scanned++;

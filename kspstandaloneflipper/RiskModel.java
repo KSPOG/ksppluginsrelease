@@ -45,8 +45,14 @@ final class RiskModel {
         final int reference, flow;
         final Gate gate;
         final String reason;
+        final long stressStart, stressLast;
 
-        Item(long lowTime, long highTime, int reference, int flow, Gate gate, String reason) {
+        Item(long lowTime, long highTime, int reference, int flow, Gate gate, String reason,
+                long stressStart, long stressLast) {
+            if (stressStart < 0 || stressLast < stressStart || (stressStart == 0) != (stressLast == 0))
+                throw new IllegalArgumentException("Invalid stress window");
+            this.stressStart = stressStart;
+            this.stressLast = stressLast;
             if (lowTime <= 0 || highTime <= 0 || reference <= 0 || flow <= 0 || reason.length() > 80)
                 throw new IllegalArgumentException("Invalid risk observation");
             this.lowTime = lowTime;
@@ -59,15 +65,63 @@ final class RiskModel {
     }
 
     final Map<Integer, Item> items;
-    final Gate market;
+    final Gate market, freeGate, memberGate;
     final long time;
-    final String status;
+    final String status, details;
+    private final RiskModel memberView;
 
     RiskModel(Map<Integer, Item> items, Gate market, long time, String status) {
+        this(items, market, market, time, status, status, "");
+    }
+
+    RiskModel(Map<Integer, Item> items, Gate free, Gate members, long time,
+            String freeStatus, String membersStatus, String details) {
         this.items = Map.copyOf(items);
-        this.market = market;
+        this.market = freeGate = free;
+        this.memberGate = members;
         this.time = time;
+        this.status = freeStatus;
+        this.details = details;
+        memberView = freeStatus.equals(membersStatus) && free == members
+                ? this : new RiskModel(this, membersStatus);
+    }
+
+    private RiskModel(RiskModel source, String status) {
+        items = source.items;
+        freeGate = source.freeGate;
+        market = memberGate = source.memberGate;
+        time = source.time;
         this.status = status;
+        details = source.details;
+        memberView = this;
+    }
+
+    RiskModel forWorld(boolean members) {
+        return members ? memberView : this;
+    }
+
+    private static final class Breadth {
+        final String name;
+        final Gate prior;
+        int liquid, distressed, independent, pending, totalWeight, stressWeight;
+
+        Breadth(String name, Gate prior) {
+            this.name = name;
+            this.prior = prior;
+        }
+
+        Gate step(long now) {
+            if (liquid < 20) return prior;
+            int share = 100 * stressWeight / totalWeight;
+            int target = share >= 40 ? 0 : share >= 20 ? 50 : share >= 10 ? 75 : 100;
+            return prior.marketStep(target, now, independent);
+        }
+
+        String summary() {
+            return name + " " + distressed + "/" + liquid + " liquid items under stress • "
+                    + (totalWeight == 0 ? "no weight" : (100 * stressWeight / totalWeight) + "% weighted")
+                    + " • " + pending + " pending • " + independent + " fresh healthy";
+        }
     }
 
     int percent(int id) {
@@ -84,9 +138,12 @@ final class RiskModel {
         if (seconds < time) throw new IllegalArgumentException("Risk clock reversed");
         Map<Integer, Item> next = new HashMap<>(items);
         next.values().removeIf(i -> seconds - Math.min(i.lowTime, i.highTime) > 30 * DAY);
-        int liquid = 0, distressed = 0, independent = 0;
+        Breadth free = new Breadth("F2P", freeGate);
+        Breadth members = new Breadth("Members", memberGate);
+        StringBuilder report = new StringBuilder();
+        Set<Integer> seen = new HashSet<>();
         for (Quote q : quotes) {
-            if (MarketTape.Point.fresh(q, now) == null) continue;
+            if (MarketTape.Point.fresh(q, now) == null || !seen.add(q.id)) continue;
             Item old = next.get(q.id);
             if (old != null && (q.lowTime < old.lowTime || q.highTime < old.highTime)) continue;
             long stamp = Math.min(q.lowTime, q.highTime);
@@ -97,7 +154,8 @@ final class RiskModel {
             Gate prior = old == null ? Gate.OPEN : old.gate;
             boolean advanced = old != null && q.lowTime > old.lowTime && q.highTime > old.highTime
                     && stamp - Math.min(old.lowTime, old.highTime) >= STEP;
-            long drop = Math.max(q.analysis.drawdownBps, 10000L * (price - q.low) / price);
+            int drop = Math.max(q.analysis.materialDropBps, MarketAnalysis.materialDecline(q.low, price));
+            boolean tickOnly = drop == 0 && (q.analysis.drawdownBps > 0 || price - q.low == 1);
             long lost = 100L * (flow - current) / flow;
             int target = 100;
             String reason = "Stable";
@@ -107,45 +165,70 @@ final class RiskModel {
             } else if (drop >= 500 || lost >= 50) {
                 target = 50;
                 reason = drop >= 500 ? "Price drop" : "Liquidity deterioration";
-            } else if (ExecutionModel.regime(q, now) == ExecutionModel.Regime.STRESSED
-                    || q.analysis.trend == MarketAnalysis.Trend.FALLING || lost >= 30) {
+            } else if (lost >= 30 || q.history.weak() || (!tickOnly && (ExecutionModel.regime(q, now) == ExecutionModel.Regime.STRESSED
+                    || q.analysis.trend == MarketAnalysis.Trend.FALLING))) {
                 target = 75;
                 reason = lost >= 30 ? "Thinning flow" : "Weak market";
             } else if (q.analysis.trend == MarketAnalysis.Trend.UNKNOWN) {
                 continue;
             }
+            // Item protection is immediate. Require repeated evidence before a transient
+            // volume dip or moderate price decline can restrict unrelated trades.
+            boolean volume = lost >= 50 && drop < 1000 && (lost >= 75 || drop < 500);
+            long observation = volume && q.analysis.flowStamp > 0 ? q.analysis.flowStamp : stamp;
+            long maxGap = volume && q.analysis.flowStamp > 0 && current == q.volume ? 3600 : 3 * STEP;
+            long start = 0, last = 0;
+            if (target <= 50) {
+                start = last = observation;
+                if (!reset && old.stressStart > 0 && volume == old.reason.startsWith("Liquidity")
+                        && observation >= old.stressLast && observation <= old.stressLast + maxGap) {
+                    start = old.stressStart;
+                    last = observation;
+                }
+            }
+            boolean confirmed = drop >= 1000 || last - start >= STEP;
+            Breadth side = q.members ? members : free;
             if (flow >= 500 && price >= 10) {
-                liquid++;
-                if (target <= 50) distressed++;
-                // Count fresh, two-sided observations since the last market step.
-                // Per-item clocks advance asynchronously across the minute polls.
-                // A clean observation remains evidence while its item ceiling recovers.
-                // Count it once per market step and only while both sides are still fresh.
-                if (old != null && target == 100 && stamp > market.stamp
-                        && (advanced || old.gate.stamp > market.stamp
+                int weight = Math.min(4, (int) Math.sqrt(flow / 500.0));
+                side.liquid++;
+                side.totalWeight += weight;
+                if (confirmed) {
+                    side.distressed++;
+                    side.stressWeight += weight;
+                } else if (target <= 50) side.pending++;
+                // Both quote clocks must have advanced past the previous market vote.
+                // Keep clean observations across staggered polls, never across steps.
+                if (!reset && target == 100 && stamp > side.prior.stamp
+                        && (advanced || old.gate.stamp > side.prior.stamp
                                 && old.gate.stamp == Math.min(old.lowTime, old.highTime)
                                 && (old.gate.percent == 100 || "Recovering".equals(old.reason))))
-                    independent++;
+                    side.independent++;
+                if (target <= 50) {
+                    report.append(side.name).append(" #").append(q.id).append(" ").append(q.name)
+                            .append(" • ").append(reason).append(confirmed ? " counted" : " pending")
+                            .append(" • drop ").append(drop).append(" bps • low ").append(price).append(" → ").append(q.low)
+                            .append(" • flow ").append(flow)
+                            .append(" → ").append(current).append(" • weight ").append(weight)
+                            .append(" • evidence ").append(last - start).append("s\n");
+                }
             }
             long evidence = target < 100 ? Math.max(q.lowTime, q.highTime) : stamp;
             Gate gate = prior.update(target, evidence, old == null || advanced);
             if (gate.percent < 100 && target == 100) reason = "Recovering";
             // Do not let a single plunge immediately redefine the normal price or flow.
-            if (advanced) {
+            if (advanced && (target > 50 || confirmed)) {
                 price = smooth(price, q.low);
                 flow = smooth(flow, current);
             }
-            if (old != null && !advanced && target == 100 && gate == prior) continue;
+            if (old != null && !advanced && target == 100 && gate == prior && old.stressStart == 0) continue;
             next.put(q.id, new Item(old == null || advanced ? q.lowTime : old.lowTime,
-                    old == null || advanced ? q.highTime : old.highTime, price, flow, gate, reason));
+                    old == null || advanced ? q.highTime : old.highTime, price, flow, gate, reason, start, last));
         }
         if (next.size() > LIMIT) throw new IllegalStateException("Risk archive full");
-        Gate breadth = market;
-        if (liquid >= 20) {
-            int target = distressed * 100 >= liquid * 40 ? 0
-                    : distressed * 100 >= liquid * 20 ? 50 : distressed * 100 >= liquid * 10 ? 75 : 100;
-            breadth = market.marketStep(target, seconds, independent);
-        }
-        return new RiskModel(next, breadth, seconds, distressed + "/" + liquid + " liquid items under stress • " + independent + " fresh healthy");
+        Gate f = free.step(seconds), m = members.step(seconds);
+        String fs = free.summary(), ms = members.summary();
+        return new RiskModel(next, f, m, seconds, fs, ms,
+                fs + " • ceiling " + f.percent + "%\n" + ms + " • ceiling " + m.percent
+                + "%\nWeighted thresholds 10/20/40% • recovery needs 20 fresh healthy items per step\n" + report);
     }
 }

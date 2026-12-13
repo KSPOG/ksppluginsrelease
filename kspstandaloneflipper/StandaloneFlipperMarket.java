@@ -598,7 +598,7 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                                         num(v, "lowPriceVolume"),
                                         num(v, "highPriceVolume"),
                                         num(shortTerm, "lowPriceVolume", -1),
-                                        num(shortTerm, "highPriceVolume", -1)), history));
+                                        num(shortTerm, "highPriceVolume", -1), cachedStamp, recentStamp), history));
             }
             if (degraded) {
                 long observed = clock.getAsLong() / 1000;

@@ -392,7 +392,27 @@ before intervening. Avoid moving GP during verification.
    If a balance or quantity differs, check GE history and bank stock before any manual
    action. The plugin keeps uncertain exposure reserved. Never archive solely to clear a slot.
 
-## Use Research in 4.6.3
+## Use Research in 4.6.4
+
+### Read a market pause
+
+1. Open **Research → Risk**. Check the active market and its ceiling. F2P worlds
+   and accounts with members items disabled use F2P data. On a members world
+   with members items enabled, check the members-only ceiling first. The F2P
+   ceiling still limits fallback buys.
+2. Read **pending** and **counted** separately. Pending items can already have
+   their own bids restricted. A temporary dip in volume needs another independent
+   reading to count against the wider market. A price drop of at least 10% and
+   more than one GP counts immediately.
+3. Find the item by name or ID. A drop of 500 basis points means 5%. Flow shows
+   the reference and current slower-side volumes. Each item contributes one to
+   four votes based on its reference liquidity. The weighted percentage controls
+   the ceiling, so the raw item count alone cannot explain a pause.
+4. Check **fresh healthy** and **recovery**. Each step needs 20 distinct healthy
+   items with fresh prices on both sides. Three qualifying steps at least five
+   minutes apart restore up to 25 percentage points. Repeated quotes cannot
+   accelerate recovery. An existing pause survives the upgrade. Keep the saved
+   risk file and let each market recover on fresh evidence.
 
 ### Watch automatic paper trades
 

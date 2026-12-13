@@ -58,6 +58,7 @@ final class CapitalRisk {
             s.append(t.name).append(" #").append(t.item).append(" • ")
                     .append(Math.max(SlotBook.exposure(t), t.invested())).append(" GP exposed • ")
                     .append(model.percent(t.item)).append("% item ceiling\n");
+        s.append("\n").append(model.details);
         s.append("\nRestricted items • ID / ceiling / clean samples / reason\n");
         model.items.entrySet().stream().filter(e -> e.getValue().gate.percent < 100)
                 .sorted(Comparator.<Map.Entry<Integer, RiskModel.Item>>comparingInt(e -> e.getValue().gate.percent)
