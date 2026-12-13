@@ -52,7 +52,9 @@ Suggested sequencing: M00 → M02–M05 → M01/M06–M08 → M09 → M10–M13 
 - Actual dependencies: Microbot 2.6.74 SHA-256 `5c9506001f64cba0f04ef51681a5ac43471f247bd66717824d286f58abc03122`, Source Loader 2.3.3 SHA-256 `e20197bab8fc48d3010b3d82cdafc8e8d173f5e7627cbcc87aea1c65a8c60d5c`. Java 11 class major 55 and 37 config keys verified. Reproduce with `python kspstandaloneflipper/tools/validate.py --microbot <jar> --loader <jar> --out <directory>`.
 - M05: classification reconciliation, eligible mean/weighted ROI, undefined ROI, win-rate denominator and UTC yearly reporting verified by CapitalDashboardTest, ReportingTest, DashboardTest and ProfitDashboardTest. Historical GP totals retained; real historical discrepancies and broader migration remain unverified.
 - Prior [PR #594](https://github.com/KSPOG/ksppluginsrelease/pull/594) v4.7.9 advanced M04/M05/M08/M10: process clock, settlement attribution, separate session/lifetime charts, account presentation invalidation and dismissal preservation. Live Observer connectivity confirmed; installed candidate version and live restart/account-switch behavior not verified.
-- No complete milestone claimed yet. Next M09 presentation architecture.
+- v4.7.11 merged via [PR #596](https://github.com/KSPOG/ksppluginsrelease/pull/596), merge `b38153c702e553c49d23953090aaca08ef5032d6`. Local validation: 136 suites plus ValidationIsolationProbe and DebugProbe passed; exit 0. All ten reconstructed blobs and complete tree `25d09f7a4e6ae3880c78a7f7438d389cd27e32d0` matched the validated local commit. Post-merge workflow 49159794643 skipped, not passed.
+- M09 partial: immutable sidebar/overlay snapshots, shared formatting, unavailable-account sanitization, dashboard balance capture before EDT rendering; PresentationSnapshotTest and SidebarLifecycleTest passed. Full dashboard snapshot integration, diagnostic consistency and live cross-interface checks remain outstanding.
+- No complete milestone claimed yet. Continue M09 and UI redesign.
 
 
 ## 3. Development and validation workflow
