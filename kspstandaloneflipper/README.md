@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 4.6.7
+# KSP Standalone GE Flipper 4.6.8
 
 [Illustrated user guide](docs/KSP_Standalone_GE_Flipper_Guide.md) · Setup, settings, overlay and dashboard screenshots
 
@@ -263,8 +263,12 @@ Timing settings are clamped to 1–1,440 minutes.
   under a minute, missing or old quotes, low liquidity and crash signals. The one-minute
   minimum only gates departure. An already scheduled countdown can finish normally.
   The status identifies the limiting slot and reason when a market check blocks logout.
-  Market checks
-  can shorten a rest while offline. A confirmed logout permits one
+  Once offline, quote expiry, feed gaps, liquidity changes and revised fill estimates
+  leave the scheduled return time intact. A recorded cancellation or terminal offer,
+  or a material price drop meeting the crash threshold on fresh two-sided quotes
+  with hourly data, can trigger earlier return. The log shows the decision, remaining
+  time, planned deadline and observation at departure confirmation, on the first
+  blocker, approximately once per minute and at return. A confirmed logout permits one
   return attempt through Microbot on the original profile and world. Profile changes, pause,
   shutdown or disabling execution while offline cancel the return. Restarting while offline
   requires manual login. Only the initial login screen or Jagex Play Now screen can
@@ -516,7 +520,7 @@ if the saved risk settings cannot be verified. Existing risk files and trade rec
 keep their formats.
 
 A separate checksummed account file stores valid item selections and manual Virtual GP.
-An inventory balance is never saved as an override. See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-467).
+An inventory balance is never saved as an override. See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-468).
 
 ## Inventory-based paper capital in 4.6.6
 
@@ -867,7 +871,7 @@ Members-first sorting and F2P fallback stay in effect.
 ## Automatic public research
 
 Start the plugin and open **Research → Automatic research** to see progress.
-[Read the illustrated walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-467).
+[Read the illustrated walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-468).
 
 - **Discovery** runs on the existing public market worker in scan and execution modes,
   even with the dashboard closed. A successful hourly-backed feed refresh supplies up
@@ -935,9 +939,9 @@ Closed history remains available for reporting and export.
 - The report worker caches chart ranges and up to 1,538 extrema-preserving indices per
   line. Tab repaints reuse those indices. Settlement totals retain full precision.
 
-## Research and portfolio controls (M6–M10, v4.6.7)
+## Research and portfolio controls (M6–M10, v4.6.8)
 
-See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-467).
+See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-468).
 The 32 existing config keys are unchanged. The optional profile field in a trade is absent
 in older journals. Analysis runs on demand outside the game thread.
 
@@ -1007,9 +1011,9 @@ to build on relevant pushes to dev. Manual dispatch also requires the dev ref.
 Pull requests never receive dependency URLs through this workflow.
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 115 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 117 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 4.6.7 is a development build
+profile return and hot unload require in-client validation. Version 4.6.8 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -1017,7 +1021,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 4.6.7 |
+| Area | Existing flipper | Standalone 4.6.8 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 32 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |
@@ -1183,7 +1187,7 @@ java -ea -cp "$out:$cp" net.runelite.client.plugins.microbot.kspstandaloneflippe
 - All 27 keys retained. Live client verification remains pending.
 
 **KSP Standalone GE Flipper 2.0.8–2.1.0 • dev**
-- Smart logout can shorten a break for market conditions, expected fills and stale checks.
+- Smart logout plans around expected fills and stale checks before departure. Quote expiry during a break preserves the countdown.
 - Resume session totals and saved runtime when recovering an unfinished order after login.
 - Open the dashboard for period results, the top 25 opportunities, item results and transaction CSV.
 - Updated the overlay and KSP Debug fields. All 27 configuration keys carry over.

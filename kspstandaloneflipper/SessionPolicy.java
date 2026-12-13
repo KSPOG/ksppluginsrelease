@@ -213,7 +213,14 @@ final class SessionPolicy {
         final long millis;
         final String reason;
 
+        final boolean urgent;
+
         Wait(long millis, String reason) {
+            this(millis, reason, false);
+        }
+
+        private Wait(long millis, String reason, boolean urgent) {
+            this.urgent = urgent;
             this.millis = millis;
             this.reason = reason;
         }
@@ -222,15 +229,29 @@ final class SessionPolicy {
             return new Wait(0, "Slot " + (t.slot + 1) + " - " + reason);
         }
 
+        static Wait urgent(Trade t, String reason) {
+            return new Wait(0, "Slot " + (t.slot + 1) + " - " + reason, true);
+        }
+
         static Wait shortest(SlotBook positions, java.util.function.Function<Trade, Wait> check) {
             Wait best = null;
             for (Trade t : positions.open) {
                 Wait candidate = check.apply(t);
-                if (candidate.millis == 0) return candidate;
+                // A departure blocker in one slot must not mask urgent evidence in another.
+                if (candidate.urgent) return candidate;
                 if (best == null || candidate.millis < best.millis) best = candidate;
             }
             return best == null ? new Wait(0, "No managed offers") : best;
         }
+    }
+
+    static Wait precheck(Trade t, StandaloneFlipperMarket.Quote q) {
+        if (t.abortAt != 0 || !t.terminal.isEmpty())
+            return Wait.urgent(t, "settlement or cancellation pending");
+        if (t.phase != Trade.Phase.BUYING && t.phase != Trade.Phase.SELLING)
+            return Wait.blocked(t, "offer not active");
+        if (q == null || q.id != t.item) return Wait.blocked(t, "no current quote");
+        return null;
     }
 
     /** Return before the stale check. Avoid logging out for a likely imminent fill. */
@@ -256,15 +277,18 @@ final class SessionPolicy {
     static Wait waitFor(Trade t, StandaloneFlipperMarket.Quote q, long now, int ageSeconds,
             int minVolume, int crashPercent, int staleMinutes, int restMinutes, boolean offline,
             boolean deviation, boolean protectedSale) {
-        if (q == null || q.id != t.item) return Wait.blocked(t, "no current quote");
+        Wait blocker = precheck(t, q);
+        if (blocker != null) return blocker;
         if (q.analysis.fiveMinuteOnly) return Wait.blocked(t, "hourly feed unavailable");
-        if (t.abortAt != 0 || !t.terminal.isEmpty()
-                || (t.phase != Trade.Phase.BUYING && t.phase != Trade.Phase.SELLING))
-            return Wait.blocked(t, "settlement or cancellation pending");
         if (!StandaloneFlipperStrategy.fresh(q.lowTime, now / 1000, ageSeconds)
                 || !StandaloneFlipperStrategy.fresh(q.highTime, now / 1000, ageSeconds))
             return Wait.blocked(t, "stale price");
-        if (q.analysis.blocked(crashPercent)) return Wait.blocked(t, "price drop");
+        if (q.analysis.blocked(crashPercent)) {
+            // Retain the strict departure check. A one-tick swing alone cannot recall a session.
+            int threshold = Math.max(1, Math.min(100, crashPercent)) * 100;
+            return q.analysis.materialDropBps >= threshold
+                    ? Wait.urgent(t, "material price drop") : Wait.blocked(t, "price drop");
+        }
         if (q.analysis.liquidity < Math.max(1, minVolume)) return Wait.blocked(t, "low liquidity");
         int left = t.buying() ? t.requested - t.purchased : t.outstanding();
         long fill = q.analysis.fillMillis(t.buying(), left);
@@ -318,6 +342,23 @@ final class SessionPolicy {
         int world;
 
         private long returnBy;
+        private long nextDiagnostic;
+        private boolean reportedBlocker;
+
+        // The departure deadline already includes the earliest fill and stale checks.
+        // Market estimates and absent data are not evidence of a changed GE position.
+        boolean monitor(long now, Wait observation) {
+            return observation.urgent && shorten(now, 0);
+        }
+
+        boolean diagnosticDue(long now, Wait observation) {
+            if (phase != Phase.OFFLINE) return false;
+            boolean blocked = observation.millis == 0;
+            if (now < nextDiagnostic && (!blocked || reportedBlocker) && now < deadline) return false;
+            reportedBlocker |= blocked;
+            nextDiagnostic = now + 60000;
+            return true;
+        }
 
         void start(Object profile, int world, long now) {
             start(profile, world, now, Long.MAX_VALUE);
@@ -326,6 +367,8 @@ final class SessionPolicy {
         void start(Object profile, int world, long now, long returnBy) {
             if (profile == null || world <= 0 || phase != Phase.ONLINE || returnBy <= now)
                 throw new IllegalStateException();
+            nextDiagnostic = 0;
+            reportedBlocker = false;
             this.returnBy = returnBy;
             this.profile = profile;
             this.world = world;

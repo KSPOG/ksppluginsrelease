@@ -308,6 +308,18 @@ Filters operate together. Raising one can eliminate candidates even when the oth
 
 Automatic configuration does not turn on any of these action switches. With automatic timing, Balanced uses a 15-minute base stale time, a two-minute online wait and a five-minute maximum rest. Check Decisions for effective per-offer timing. A loss limit is not a guarantee against losses.
 
+### Check the Smart Logout countdown
+
+The default maximum is five minutes. The plugin checks expected fills and upcoming offer
+reviews before leaving. Check the planned seconds in the **smart wait** log line.
+For a 300-second plan at 10:06:34, the scheduled return is 10:11:34. If a quote expires
+at 10:06:41, the countdown should still show **04:53**. The client title and session
+status use the same deadline. Look for `offline decision=keep deadline` in the log.
+
+A recorded cancellation, terminal offer or material crash signal with fresh prices
+and hourly data can still prompt an urgent return. A missing quote or revised fill
+estimate alone cannot. After returning, let the plugin reopen the GE and check offers.
+
 Smart logout requires a compatible active Microbot login profile for automatic return. Manual or unexpected logout does not trigger automatic return. If login or GE reopening cannot complete, log in or open the GE yourself as indicated by the status.
 
 ### Statistics
@@ -392,7 +404,7 @@ before intervening. Avoid moving GP during verification.
    If a balance or quantity differs, check GE history and bank stock before any manual
    action. The plugin keeps uncertain exposure reserved. Never archive solely to clear a slot.
 
-## Use Research in 4.6.7
+## Use Research in 4.6.8
 
 ### Save and check account settings
 
