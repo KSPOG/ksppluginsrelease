@@ -99,6 +99,9 @@ final class Trade {
     }
 
     String diagnostic() {
+        if (recoveryHold()) return "Hold & Recover • " + outstanding() + " units • minimum "
+                + HoldRecovery.floor(this) + " GP • slot released"
+                + (bankedStock ? " • verify withdrawal in Bank stock" : " • inventory");
         if (bankUnits > 0) return bankedStock ? "Bank sale - verify withdrawal of " + bankUnits
                 : "Bank sale - proceeds only, purchase cost unknown";
         if (bankedStock) return "Verified bank stock • withdraw " + outstanding() + " then reopen bank";
@@ -176,6 +179,15 @@ final class Trade {
     }
 
     long abortAt;
+    boolean recoveryRelisted;
+    long holdAt; // Zero on legacy rows and ordinary reprices.
+
+    boolean recoveryHold() {
+        return holdAt > 0 && abortSent && abortAt == holdAt && bankUnits == 0
+                && cost > 0 && outstanding() > 0 && "CANCELLED_SELL".equals(terminal)
+                && (phase == Phase.HELD || (phase == Phase.REVIEW && bankedStock));
+    }
+
     boolean dispatched, abortSent;
     int soldBefore, reprices;
     long valueBefore;
@@ -225,7 +237,9 @@ final class Trade {
     void beginSale(int nextSlot, int price) {
         if (phase != Phase.HELD || outstanding() <= 0 || price <= 0 || (bankUnits > 0 && price < sell))
             throw new IllegalStateException("Invalid sale");
+        if (recoveryHold()) recoveryRelisted = true;
         if (retrySale()) reprices++;
+        holdAt = 0;
         slot = nextSlot;
         sell = price;
         soldBefore = sold;
@@ -403,7 +417,7 @@ final class Trade {
                 if (abortSent
                         && abortAt > 0
                         && "CANCELLED_SELL".equals(terminal)
-                        && reprices < retryLimit) phase = Phase.HELD;
+                        && (reprices < retryLimit || (holdAt > 0 && holdAt == abortAt))) phase = Phase.HELD;
                 else review("Cancelled sale with returned stock");
                 return;
             }
@@ -461,6 +475,7 @@ final class Trade {
                 || t.valueBefore > t.saleValue
                 || t.buyReprices < 0
                 || t.buyReprices > 10
+                || t.holdAt < 0 || (t.holdAt > 0 && t.holdAt != t.abortAt)
                 || t.reprices < 0
                 || t.reprices > 10
                 || t.cost < 0

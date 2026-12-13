@@ -24,7 +24,7 @@ final class SlotBook {
         int collecting = 0;
         for (Trade t : latest) {
             if (t.finished()) continue;
-            if (positions.size() >= 8)
+            if (positions.size() >= 16)
                 throw new IllegalStateException("Too many open transactions");
             if (!ids.add(t.item)
                     || (t.phase != Trade.Phase.HELD
@@ -46,6 +46,11 @@ final class SlotBook {
                         ? Math.min(amount, t.cost) : amount);
         }
         isolated = Map.copyOf(checked);
+        // Eight active slots plus up to eight detached recovery records. A receipt
+        // dispute must remain loadable even if another offer has reused its slot.
+        if (positions.stream().filter(t -> t.holdAt == 0).count() > 8
+                || positions.stream().filter(Trade::recoveryHold).count() > 8)
+            throw new IllegalStateException("Too many active transactions");
         open = List.copyOf(positions);
         items = Set.copyOf(ids);
         reserved = gp;
@@ -124,11 +129,20 @@ final class SlotBook {
         return count;
     }
 
-    // Keep room for each verified inventory position to return to the GE.
+    boolean canPark() {
+        // Count unresolved cancellations too. Their stock may be confirmed later.
+        return open.stream().filter(t -> t.holdAt > 0).count() < 8;
+    }
+
+    int parked() {
+        return (int) open.stream().filter(Trade::recoveryHold).count();
+    }
+
+    // Ordinary stock needs a sale slot. Recovery stock competes again only when profitable.
     int entrySlots(int free, int capacity) {
         long held =
-                open.stream().filter(t -> t.phase == Trade.Phase.HELD || t.stockReview()).count();
-        return Math.max(0, Math.min(Math.min(8, capacity + isolated.size()) - open.size(),
+                open.stream().filter(t -> !t.recoveryHold() && (t.phase == Trade.Phase.HELD || t.stockReview())).count();
+        return Math.max(0, Math.min(Math.min(8, capacity + isolated.size()) - open.size() + parked(),
                 free - (int) held));
     }
 
@@ -136,6 +150,9 @@ final class SlotBook {
         for (Trade t : open) {
             if (isolated.containsKey(t.id) || t.bankedStock) {
                 if (v.inventory.containsKey(t.item) || AutomaticReview.matching(t, v)) return false;
+                if (t.recoveryHold() && v.freshBank && (t.bankStockBefore == null
+                        || v.bankItems.getOrDefault(t.item, 0L) != t.bankStockBefore + t.outstanding()))
+                    return false;
                 continue;
             }
             if (t.phase == Trade.Phase.HELD || t.stockReview()) {
@@ -159,7 +176,7 @@ final class SlotBook {
                 && !open.isEmpty()
                 && open.stream()
                         .noneMatch(
-                                t -> t.phase == Trade.Phase.HELD || t.phase == Trade.Phase.REVIEW)
+                                t -> !t.recoveryHold() && (t.phase == Trade.Phase.HELD || t.phase == Trade.Phase.REVIEW))
                 && safeForEntry(v);
     }
 
@@ -217,6 +234,12 @@ final class SlotBook {
     Trade next(StandaloneFlipperScript.View v, long now, java.util.function.ToIntFunction<Trade> stale,
             boolean cancel, int cursor, Map<String, Long> retryAfter,
             java.util.function.Predicate<Trade> protectedSale) {
+        return next(v, now, stale, cancel, cursor, retryAfter, protectedSale, t -> false);
+    }
+
+    Trade next(StandaloneFlipperScript.View v, long now, java.util.function.ToIntFunction<Trade> stale,
+            boolean cancel, int cursor, Map<String, Long> retryAfter,
+            java.util.function.Predicate<Trade> protectedSale, java.util.function.Predicate<Trade> relist) {
         Trade best = null;
         int priority = Integer.MAX_VALUE;
         for (int i = 0; i < open.size(); i++) {
@@ -225,6 +248,8 @@ final class SlotBook {
             if ((isolated.containsKey(t.id) || t.bankedStock) && !v.inventory.containsKey(t.item)
                     && !AutomaticReview.matching(t, v)) continue;
             if (t.slot >= v.capacity && t.phase != Trade.Phase.HELD) continue;
+            if (t.recoveryHold() && !t.bankedStock && v.inventory.getOrDefault(t.item, 0) == t.outstanding()
+                    && !AutomaticReview.matching(t, v) && !relist.test(t)) continue;
             int p =
                     priority(
                             t,

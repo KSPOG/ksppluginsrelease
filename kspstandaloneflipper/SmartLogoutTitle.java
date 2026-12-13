@@ -38,7 +38,7 @@ final class SmartLogoutTitle {
             if (t.phase == Trade.Phase.BUYING) buys++;
             if (t.phase == Trade.Phase.SELLING) sells++;
         }
-        if (buys + sells == 0) return null;
+        if (buys + sells == 0) return positions.parked() > 0 ? "Waiting for price recovery" : null;
         return "Waiting for "
                 + (buys > 0 && sells > 0 ? "buy and sell" : buys > 0 ? "buy" : "sell")
                 + " offers";

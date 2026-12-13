@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 4.6.8
+# KSP Standalone GE Flipper 4.6.9
 
 [Illustrated user guide](docs/KSP_Standalone_GE_Flipper_Guide.md) · Setup, settings, overlay and dashboard screenshots
 
@@ -82,6 +82,24 @@ sales, collections and reviews still run. Manual capital settings bypass the por
 pause, drawdown limits and extra market reduction. Item ranking, exclusion and the
 per-trade loss limit still apply.
 
+## Hold & Recover in 4.6.9
+
+With stale cancellation and repricing enabled and a replacement remaining, the
+worker checks a stale managed sale for a crash signal, sufficient hourly liquidity,
+and fresh two-sided prices newer than this sale. The high price must be below the
+ask and fail to beat the weighted purchase cost after tax. The worker verifies
+ownership twice around the journal write. Only a confirmed cancellation and
+verified stock and GP receipt release the slot. Manual orders and bank sales with
+unknown cost are excluded.
+
+Up to eight recovery positions can wait outside the active slot allocation. They
+exclude duplicate purchases and retain net committed GP and remaining cost exposure.
+A recovered price must clear both the average unit cost and the remaining transaction
+cost after tax. The original ask is no longer a ceiling. Replacements use the existing
+retry budget, a one-minute minimum after cancellation request and newer quotes.
+A pending receipt or stock mismatch still requires reconciliation. Verified holds
+allow Smart Logout even when there are no other managed offers.
+
 ## Concurrent offers
 
 The worker tracks each transaction by ID. One item can have one managed position.
@@ -89,7 +107,7 @@ Manual offers occupy their slots and exclude their items from purchases. Multipl
 can fill together. The worker serializes GE actions and verifies each collection against
 inventory and GP before another collection or purchase. A sale may use a different free
 slot from the original buy. Ready collections take priority after pending receipts and
-submission checks. Equal-priority work rotates by transaction. A blocked resale reserves
+submission checks. Equal-priority work rotates by transaction. An ordinary blocked resale reserves
 one free slot for the stock. After a four-second deferral it retries the checks. Other
 slots may buy while the held quantity matches exactly and spare slots remain.
 A failed pre-dispatch sale check restores the held position and its retry count.
@@ -473,7 +491,7 @@ A visible history item never authorizes settlement.
 When no purchased stock is in inventory, eligible full-price buys can stay in REVIEW
 with their exposure reserved and item excluded. **Managed slots** shows isolated
 reviews and the bank quantity observed. Unrelated trades may use the remaining budget
-and free slots, up to eight total tracked positions. A matching offer, returning stock,
+and free slots, up to eight active positions plus eight recovery holds. A matching offer, returning stock,
 world change or logout invalidates isolation. No missing purchase is marked sold.
 Use the manual process below only for independently resolved transactions.
 
@@ -520,7 +538,7 @@ if the saved risk settings cannot be verified. Existing risk files and trade rec
 keep their formats.
 
 A separate checksummed account file stores valid item selections and manual Virtual GP.
-An inventory balance is never saved as an override. See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-468).
+An inventory balance is never saved as an override. See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-469).
 
 ## Inventory-based paper capital in 4.6.6
 
@@ -871,7 +889,7 @@ Members-first sorting and F2P fallback stay in effect.
 ## Automatic public research
 
 Start the plugin and open **Research → Automatic research** to see progress.
-[Read the illustrated walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-468).
+[Read the illustrated walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-469).
 
 - **Discovery** runs on the existing public market worker in scan and execution modes,
   even with the dashboard closed. A successful hourly-backed feed refresh supplies up
@@ -939,9 +957,9 @@ Closed history remains available for reporting and export.
 - The report worker caches chart ranges and up to 1,538 extrema-preserving indices per
   line. Tab repaints reuse those indices. Settlement totals retain full precision.
 
-## Research and portfolio controls (M6–M10, v4.6.8)
+## Research and portfolio controls (M6–M10, v4.6.9)
 
-See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-468).
+See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-469).
 The 32 existing config keys are unchanged. The optional profile field in a trade is absent
 in older journals. Analysis runs on demand outside the game thread.
 
@@ -1011,9 +1029,9 @@ to build on relevant pushes to dev. Manual dispatch also requires the dev ref.
 Pull requests never receive dependency URLs through this workflow.
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 117 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 120 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 4.6.8 is a development build
+profile return and hot unload require in-client validation. Version 4.6.9 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -1021,7 +1039,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 4.6.8 |
+| Area | Existing flipper | Standalone 4.6.9 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 32 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |

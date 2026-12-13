@@ -1124,7 +1124,7 @@ public final class StandaloneFlipperScript extends Script {
         return true;
     }
 
-    private void abort(Trade t, long now) throws java.io.IOException {
+    private void abort(Trade t, long now, boolean park) throws java.io.IOException {
         if (unsafeInterface() || Rs2Bank.isOpen() || !open() || !ready()) return;
         // Microbot's high-level abort helpers also collect unrelated offers.
         java.awt.Rectangle bounds =
@@ -1153,11 +1153,14 @@ public final class StandaloneFlipperScript extends Script {
             return;
         }
         if (!stillOwned(t) || !ready() || !config.abortStale()) return;
+        if (park && !shouldPark(t, System.currentTimeMillis())) return;
+        t.holdAt = park ? now : 0;
         t.abortAt = now;
         persist();
-        if (!stillOwned(t) || !ready() || !config.abortStale()) {
+        if (!stillOwned(t) || !ready() || !config.abortStale()
+                || (park && !shouldPark(t, System.currentTimeMillis()))) {
             // Nothing was dispatched. Reconcile any fill instead of timing out an unsent abort.
-            t.abortAt = 0;
+            t.holdAt = t.abortAt = 0;
             persist();
             report("Abort skipped - rechecking offer");
             return;
@@ -1179,14 +1182,41 @@ public final class StandaloneFlipperScript extends Script {
         nextAction = now + 2000;
     }
 
+    private boolean shouldPark(Trade t, long now) {
+        if (t.phase != Trade.Phase.SELLING || t.reprices >= retryLimit() || (t.holdAt == 0 && !book.canPark())
+                || SessionPolicy.effectiveInvalid(config) != null) return false;
+        var q = market.quote(t.item);
+        if (q == null) return false;
+        var rules = policy(book).rules(q);
+        return HoldRecovery.drop(t, q, now, rules.age, rules.volume, rules.crash, retryLimit());
+    }
+
+    private int recoveryPrice(Trade t, StandaloneFlipperMarket.Quote q, View v, long now) {
+        if (!t.recoveryHold() || t.bankedStock || freeSlots <= 0
+                || q == null || !t.name.equals(q.name) || !freshSale(q)
+                || q.members && (v.capacity != 8 || !config.allowMembers())
+                || excludedItems().contains(t.item) || SessionPolicy.effectiveInvalid(config) != null)
+            return 0;
+        var p = policy(book);
+        if (p.crashBlocked(q, p.rules(q).crash, now)) return 0;
+        int sell = resaleTarget(t, q);
+        if (sell <= 0) return 0;
+        int target = Math.max(HoldRecovery.floor(t), sell);
+        return HoldRecovery.ready(t, q, target, now, retryLimit(), v.coins) ? target : 0;
+    }
+
     private boolean protectedSale(Trade t) {
         return t.phase == Trade.Phase.SELLING && t.bankUnits == 0 && t.abortAt == 0
-                && t.terminal.isEmpty() && t.outstanding() > 0 && t.reprices < retryLimit()
-                && !OfferTiming.canLower(t, resaleTarget(t, market.quote(t.item)), config.maxLossGp());
+                && t.terminal.isEmpty() && t.outstanding() > 0
+                && (t.reprices >= retryLimit() ? t.recoveryRelisted
+                    : !shouldPark(t, System.currentTimeMillis())
+                        && !OfferTiming.canLower(t, resaleTarget(t, market.quote(t.item)), config.maxLossGp()));
     }
 
     private SessionPolicy.Wait marketWait(long now) {
         AdaptivePolicy p = policy(book);
+        if (!book.open.isEmpty() && book.parked() == book.open.size())
+            return new SessionPolicy.Wait(SessionPolicy.minutes(p.restMinutes), "Waiting for price recovery");
         return SessionPolicy.Wait.shortest(book, t -> {
             StandaloneFlipperMarket.Quote q = market.quote(t.item);
             if (q == null) return SessionPolicy.precheck(t, null);
@@ -1217,6 +1247,11 @@ public final class StandaloneFlipperScript extends Script {
         long checkAt = SessionPolicy.checkAt(book, onlineSince, delay);
         SessionPolicy.Action action =
                 SessionPolicy.decideAt(t, now, config.abortStale(), staleMinutes(t), smart, checkAt);
+        if (t.recoveryHold() && action == SessionPolicy.Action.MONITOR) {
+            sessionAction = "Hold & Recover";
+            report("Waiting for price recovery - " + t.name, smart ? checkAt : 0);
+            return;
+        }
         if (action == SessionPolicy.Action.ABORT && protectedSale(t)) {
             if (!smart || now < checkAt) {
                 sessionAction = "Monitoring";
@@ -1242,8 +1277,9 @@ public final class StandaloneFlipperScript extends Script {
                     report("Keeping sale - no verified lower price within loss limit");
                     return;
                 }
-                report("Stale offer - checking slot");
-                abort(t, now);
+                boolean park = shouldPark(t, now);
+                report(park ? "Price drop - verifying recovery cancellation" : "Stale offer - checking slot");
+                abort(t, now, park);
                 return;
             case STALE:
                 report("Stale - inspect " + t.name);
@@ -1694,6 +1730,18 @@ public final class StandaloneFlipperScript extends Script {
                         (book.reserved - book.managedExposure) + " GP",
                         "Pending submissions, missing zero-fill bids and isolated reviews"});
                 for (Trade t : book.open) {
+                    if (t.recoveryHold()) {
+                        var quote = market.quote(t.item);
+                        int price = recoveryPrice(t, quote, v, now);
+                        rows.add(new Object[] {t.name, "Hold & Recover", t.diagnostic()
+                                + " / committed " + SlotBook.exposure(t) + " GP"
+                                + (quote == null ? " / no quote" : " / high " + quote.high + " GP")
+                                + (t.bankedStock ? " / awaiting withdrawal"
+                                    : t.reprices >= retryLimit() ? " / repricing disabled or exhausted"
+                                    : freeSlots <= 0 ? " / waiting for slot"
+                                    : price == 0 ? " / waiting for verified recovery" : " / relist " + price + " GP")});
+                        continue;
+                    }
                     OfferTiming.Comparison c = comparison(t, now);
                     long age = OfferTiming.exposure(t, now);
                     rows.add(new Object[] {t.name, threshold(p, t, now) + " min stale",
@@ -1880,7 +1928,9 @@ public final class StandaloneFlipperScript extends Script {
         }
         if (valid) compareOpportunity(v, now);
         Trade next =
-                positions.next(v, now, this::staleMinutes, config.abortStale(), cursor, retryAfter, this::protectedSale);
+                positions.next(v, now, this::staleMinutes, config.abortStale(), cursor, retryAfter,
+                        this::protectedSale, t -> valid && positions.open.size() - positions.parked() < 8
+                                && recoveryPrice(t, market.quote(t.item), v, now) > 0);
         if (next != null && next.phase == Trade.Phase.REVIEW && !Rs2Bank.isOpen()) {
             // Pin a potential match across scheduler rotations, without preempting collections.
             Trade restored = returningOffer.observe(next, positions, v, now);
@@ -2001,7 +2051,8 @@ public final class StandaloneFlipperScript extends Script {
             return;
         }
         Trade latest =
-                positions.open.stream().max(Comparator.comparingLong(t -> t.updated)).orElseThrow();
+                positions.open.stream().filter(t -> !t.recoveryHold())
+                        .max(Comparator.comparingLong(t -> t.updated)).orElse(positions.open.get(0));
         select(latest);
         monitor(active, now);
     }
@@ -2487,10 +2538,18 @@ public final class StandaloneFlipperScript extends Script {
                 report("Waiting for verified sale slot");
                 return;
             }
+            boolean recovery = t.recoveryHold();
             boolean retry = t.retrySale();
             StandaloneFlipperMarket.Quote quote = null;
             int price = t.sell;
-            if (retry) {
+            if (recovery) {
+                quote = market.quote(t.item);
+                price = recoveryPrice(t, quote, v, now);
+                if (price <= 0) {
+                    report("Waiting for price recovery - " + t.name);
+                    return;
+                }
+            } else if (retry) {
                 if (SessionPolicy.effectiveInvalid(config) != null) {
                     report("Check settings before repricing");
                     return;
@@ -2533,6 +2592,7 @@ public final class StandaloneFlipperScript extends Script {
             persist();
             if (!unchanged(v, t, t.outstanding(), prior)
                     || !t.permits(price, config.maxLossGp())
+                    || (recovery && recoveryPrice(checkpoint, quote, v, System.currentTimeMillis()) != price)
                     || (retry && (t.reprices > retryLimit() || !freshSale(quote)))) {
                 active = t.restoreUnsentSale(checkpoint);
                 persist();

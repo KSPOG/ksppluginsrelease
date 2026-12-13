@@ -189,6 +189,7 @@ final class SessionPolicy {
 
     static Action decideAt(Trade t, long now, boolean cancel, int staleMinutes,
             boolean smart, long checkAt) {
+        if (t.recoveryHold()) return smart && now >= checkAt ? Action.LOGOUT : Action.MONITOR;
         if ((t.phase != Trade.Phase.BUYING && t.phase != Trade.Phase.SELLING)
                 || !t.terminal.isEmpty()) return Action.MONITOR;
         if (t.abortAt > 0) return now - t.abortAt >= 15000 ? Action.REVIEW : Action.CONFIRM_ABORT;
@@ -236,6 +237,7 @@ final class SessionPolicy {
         static Wait shortest(SlotBook positions, java.util.function.Function<Trade, Wait> check) {
             Wait best = null;
             for (Trade t : positions.open) {
+                if (t.recoveryHold()) continue;
                 Wait candidate = check.apply(t);
                 // A departure blocker in one slot must not mask urgent evidence in another.
                 if (candidate.urgent) return candidate;
