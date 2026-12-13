@@ -4,6 +4,8 @@ A practical guide to setting up, running and monitoring the standalone Grand Exc
 
 The screenshots illustrate the interface; their prices, profits and saved settings are examples, not required values or guaranteed results.
 
+**Startup market risk (4.7.3):** When adaptive market risk and automatic capital are enabled, the initial capital ceiling remains restricted until verified risk evidence becomes available. The Decisions diagnostics report pending evidence rather than an unrestricted market. Existing persisted restrictions are restored through market refresh; startup does not advance recovery counters. Existing positions and user settings are preserved.
+
 **Validation isolation (4.7.2):** Development regression tests use temporary JVM homes and console-only logging. Synthetic validation output is separate from live client diagnostics and must not be interpreted as actual trading activity.
 
 ## Contents

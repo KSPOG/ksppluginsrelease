@@ -183,8 +183,9 @@ final class AdaptivePolicy {
     }
 
     String ceilingSource() {
-        return "adaptiveRisk=" + intelligence.risk + " observed=" + observedRisk.market.percent
-                + "% applied=" + (capitalAuto && intelligence.risk ? protection.model.market.percent + "%" : "off")
+        String observed = observedRisk == RiskModel.PENDING ? "pending" : observedRisk.market.percent + "%";
+        return "adaptiveRisk=" + intelligence.risk + " observed=" + observed
+                + " applied=" + (capitalAuto && intelligence.risk ? protection.model.market.percent + "%" : "off")
                 + " realizedLimit=" + realizedLimit + "% effective=" + exposurePercent + "%";
     }
 
@@ -278,6 +279,8 @@ final class AdaptivePolicy {
 
     String capitalReason() {
         if (pauseSeconds > 0) return "Loss pause " + pauseSeconds + "s";
+        if (capitalAuto && protection.model == RiskModel.PENDING)
+            return "Awaiting verified market risk evidence";
         if (capitalAuto && protection.model.market.percent == 0)
             return "Market pause • " + protection.model.status + " • recovery "
                     + protection.model.market.clean + "/3";

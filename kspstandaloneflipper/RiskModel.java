@@ -8,6 +8,9 @@ final class RiskModel {
     static final int LIMIT = 20000;
     static final long STEP = 300, DAY = 86400;
     static final RiskModel EMPTY = new RiskModel(Map.of(), Gate.OPEN, 0, "Waiting for evidence");
+    // Runtime startup state only: never persist this as a market observation.
+    static final RiskModel PENDING = new RiskModel(Map.of(), new Gate(0, 0, 0), 0,
+            "Awaiting verified market risk evidence");
 
     /** Restrictions apply immediately. Each upward step requires three clean observations. */
     static final class Gate {

@@ -1,4 +1,12 @@
-# KSP Standalone GE Flipper 4.7.2
+# KSP Standalone GE Flipper 4.7.3
+
+## Changes in 4.7.3
+
+- Automatic adaptive capital starts in a restrictive pending-evidence state instead of temporarily reporting an unrestricted 100% market ceiling.
+- Failed initial downloads and degraded snapshots without persisted risk evidence retain the pending restriction.
+- Market refresh restores persisted risk restrictions without counting startup as an independent recovery observation.
+- Capital diagnostics distinguish pending evidence from an observed market restriction.
+- Disabled adaptive risk and manual capital settings retain their existing behavior. All 37 configuration keys and existing journal and risk archive formats are preserved.
 
 ## Changes in 4.7.2
 
