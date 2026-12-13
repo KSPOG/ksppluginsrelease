@@ -59,11 +59,24 @@ def validate(args, work):
     passed = []
 
     def test(stem):
-        run("java", "-ea", "-Xmx256m", "-Djava.awt.headless=true", "-cp",
-            os.pathsep.join([str(tests), *deps]), PACKAGE + stem)
+        # Never allow regression fixtures to share the live client's home or logs.
+        with TemporaryDirectory(prefix="suite-", dir=work) as sandbox:
+            home = Path(sandbox) / "home"
+            home.mkdir()
+            logging = Path(sandbox) / "logback-test.xml"
+            logging.write_text(
+                '<configuration><appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">'
+                '<encoder><pattern>[VALIDATION] %level %logger - %msg%n</pattern></encoder>'
+                '</appender><root level="INFO"><appender-ref ref="CONSOLE"/></root></configuration>',
+                encoding="utf-8")
+            run("java", "-ea", "-Xmx256m", "-Djava.awt.headless=true",
+                f"-Duser.home={home}", f"-Djava.io.tmpdir={sandbox}",
+                f"-Dlogback.configurationFile={logging}", "-cp",
+                os.pathsep.join([str(tests), *deps]), PACKAGE + stem)
         passed.append(stem)
         print("PASS", stem, flush=True)
 
+    test("ValidationIsolationProbe")
     suites = sorted((ROOT / "tests").glob("*Test.java"))
     if len(suites) < 133:
         raise ValueError("Incomplete regression checkout")
@@ -90,7 +103,7 @@ def validate(args, work):
             if archive.testzip() is not None:
                 raise ValueError(f"Damaged archive {artifact}")
         (args.out / artifact.name).write_bytes(artifact.read_bytes())
-    print(f"{len(suites)} suites and DebugProbe passed for {name}")
+    print(f"{len(suites)} suites, ValidationIsolationProbe and DebugProbe passed for {name}")
 
 
 if __name__ == "__main__":

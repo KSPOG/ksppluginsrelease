@@ -4,6 +4,8 @@ A practical guide to setting up, running and monitoring the standalone Grand Exc
 
 The screenshots illustrate the interface; their prices, profits and saved settings are examples, not required values or guaranteed results.
 
+**Validation isolation (4.7.2):** Development regression tests use temporary JVM homes and console-only logging. Synthetic validation output is separate from live client diagnostics and must not be interpreted as actual trading activity.
+
 ## Contents
 
 - [1. Before you start](#1-before-you-start)
