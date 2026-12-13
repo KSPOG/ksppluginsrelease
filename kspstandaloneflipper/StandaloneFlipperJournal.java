@@ -136,7 +136,7 @@ final class StandaloneFlipperJournal {
         return side(".auto-paper-v1");
     }
 
-    enum Extra { PAPER, CAPITAL, CAPS }
+    enum Extra { PAPER, CAPITAL, CAPS, INPUTS }
 
     // Account-local research data has no write path to the live transaction ledger.
     String extra(Extra kind) throws IOException {
@@ -174,6 +174,17 @@ final class StandaloneFlipperJournal {
             if (!replace && !java.util.Objects.equals(expected, extra(kind)))
                 throw new IOException("Research checkpoint changed");
             extra(kind, data);
+        }
+    }
+
+    interface RiskWrite { void save() throws IOException; }
+
+    void withRiskLock(RiskWrite operation) throws IOException {
+        Files.createDirectories(file.getParent());
+        try (FileChannel channel = FileChannel.open(side(".settings.lock"), StandardOpenOption.CREATE,
+                StandardOpenOption.WRITE); var lock = channel.tryLock()) {
+            if (lock == null) throw new IOException("Account settings busy");
+            operation.save();
         }
     }
 
@@ -645,6 +656,7 @@ final class StandaloneFlipperJournal {
     }
 
     private static void atomicWrite(Path target, Properties p) throws IOException {
+        Files.createDirectories(target.getParent());
         Path tmp = Files.createTempFile(target.getParent(), "journal-", ".tmp");
         try {
             try (OutputStream out = Files.newOutputStream(tmp)) {
