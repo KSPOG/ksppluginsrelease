@@ -23,8 +23,7 @@ final class RiskModel {
             this.stamp = stamp;
         }
 
-        // A broad pause can recover towards a still-restricted ceiling. Never lift an
-        // individual item restriction on partial recovery or exceed current breadth.
+        // Recover in 25-point steps without exceeding the current evidence ceiling.
         Gate marketStep(int target, long now, boolean enough) {
             if (target <= percent) return update(target, now, false);
             Gate progress = update(100, now, enough);
@@ -223,6 +222,10 @@ final class RiskModel {
             } else if (q.analysis.trend == MarketAnalysis.Trend.UNKNOWN) {
                 continue;
             }
+            // Keep liquid quotes in the segment denominator. Missing price evidence
+            // alone cannot tighten the item gate or vote for reopening the market.
+            boolean uncertain = target == 100
+                    && ExecutionModel.regime(q, now) == ExecutionModel.Regime.UNKNOWN;
             // Item protection is immediate. Require repeated evidence before a transient
             // volume dip or moderate price decline can restrict unrelated trades.
             boolean volume = lost >= 50 && drop < 1000 && (lost >= 75 || drop < 500);
@@ -238,6 +241,15 @@ final class RiskModel {
                 }
             }
             boolean confirmed = drop >= 1000 || last - start >= STEP;
+            // A few trades in a single short bucket can look like a collapse on a
+            // thin market. Keep the primary flow check and require a second bucket
+            // for a full block when the hourly volume and prices are still sound.
+            if (volume && target == 0 && !confirmed && drop == 0 && flow < 240
+                    && current < q.volume && q.analysis.flowStamp > 0 && q.volume >= flow
+                    && q.analysis.trend == MarketAnalysis.Trend.FLAT && !q.history.weak()) {
+                target = 50;
+                reason = "Liquidity pending";
+            }
             Breadth side = q.members ? members : free;
             if (flow >= 500 && price >= 10) {
                 int weight = Math.min(4, (int) Math.sqrt(flow / 500.0));
@@ -249,7 +261,7 @@ final class RiskModel {
                 } else if (target <= 50) side.pending++;
                 // Both quote clocks must have advanced past the previous market vote.
                 // Keep clean observations across staggered polls, never across steps.
-                if (!reset && target == 100 && stamp > side.prior.stamp
+                if (!reset && !uncertain && target == 100 && stamp > side.prior.stamp
                         && (advanced || old.gate.stamp > side.prior.stamp
                                 && old.gate.stamp == Math.min(old.lowTime, old.highTime)
                                 && (old.gate.percent == 100 || "Recovering".equals(old.reason))))
@@ -263,13 +275,23 @@ final class RiskModel {
                             .append(" • evidence ").append(last - start).append("s\n");
                 }
             }
+            if (uncertain) continue;
             long evidence = target < 100 ? Math.max(q.lowTime, q.highTime) : stamp;
-            Gate gate = prior.update(target, evidence, old == null || advanced);
+            // A 30–49% flow shortfall used to pin even a recovered price at zero.
+            // Require advancing prices AND a new completed short bucket per step.
+            boolean rebuilding = target == 75 && lost >= 30 && lost < 50 && prior.percent < target
+                    && drop == 0 && q.analysis.trend == MarketAnalysis.Trend.FLAT
+                    && !q.history.weak() && q.deviation <= 5 && q.fastMargin > 0
+                    && current < q.volume && q.analysis.flowStamp > 0
+                    && q.analysis.flowStamp == StandaloneFlipperMarket.completedStart(seconds, 300);
+            Gate gate = rebuilding
+                    ? prior.marketStep(target, q.analysis.flowStamp + STEP, advanced)
+                    : prior.update(target, evidence, old == null || advanced);
             if (gate.percent < 100 && target == 100) reason = "Recovering";
             // Do not let a single plunge immediately redefine the normal price or flow.
             if (advanced && (target > 50 || confirmed)) {
                 price = smooth(price, q.low);
-                flow = smooth(flow, current);
+                if (!rebuilding) flow = smooth(flow, current);
             }
             if (old != null && !advanced && target == 100 && gate == prior && old.stressStart == 0) continue;
             next.put(q.id, new Item(old == null || advanced ? q.lowTime : old.lowTime,

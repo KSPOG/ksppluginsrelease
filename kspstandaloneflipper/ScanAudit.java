@@ -21,6 +21,29 @@ final class ScanAudit {
     private final int[] checked = new int[2];
     private int pass;
     int capped;
+    private int considered;
+    private final Map<String, Integer> risk = new TreeMap<>();
+    private final Map<String, Integer> retryBlocks = new TreeMap<>();
+    private String retryStatus = "no qualifying liquidity near misses";
+    private String flowExample;
+
+    void riskBlock(RiskModel.Item item) {
+        risk.merge(item.reason, 1, Integer::sum);
+    }
+
+    void flow(Quote q, int required, int floor, String reason) {
+        if (reason != null) retryBlocks.merge(reason, 1, Integer::sum);
+        if (flowExample == null)
+            flowExample = "Flow #" + q.id + " observed=" + q.analysis.liquidity
+                    + " required=" + required + " retryFloor=" + floor;
+    }
+
+    void skipped(int eligible, int slots, int cash, boolean automatic) {
+        if (eligible > 0) retryStatus = "primary eligible";
+        else if (slots <= 0) retryStatus = "no entry slots";
+        else if (cash <= 0) retryStatus = "no available cash";
+        else if (!automatic) retryStatus = "manual market settings";
+    }
 
     void visit() { checked[pass]++; }
 
@@ -30,6 +53,7 @@ final class ScanAudit {
     }
 
     void consider(Quote q) {
+        considered++;
         retry.add(q);
         if (retry.size() > LIMIT) retry.remove();
     }
@@ -41,7 +65,6 @@ final class ScanAudit {
         quotes.sort(ORDER);
         return quotes;
     }
-
 
     int scanned() { return checked[0]; }
 
@@ -58,6 +81,11 @@ final class ScanAudit {
                         + " (example #" + examples[p][i] + ")");
             }
         }
+        if (!risk.isEmpty()) rows.add("Item risk reasons " + risk);
+        if (!retryBlocks.isEmpty()) rows.add("Retry exclusions " + retryBlocks);
+        if (flowExample != null) rows.add(flowExample);
+        rows.add(pass == 0 ? "Retry skipped • " + retryStatus
+                : "Retry candidates=" + considered + " limit=" + LIMIT);
         if (capped > 0) rows.add("Concentration reduced quantity=" + capped);
         return List.copyOf(rows);
     }

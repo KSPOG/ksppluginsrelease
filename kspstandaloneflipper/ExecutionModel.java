@@ -16,7 +16,10 @@ final class ExecutionModel {
         if (q == null || q.analysis.fiveMinuteOnly || q.analysis.liquidity <= 0
                 || !fresh(q.lowTime, now / 1000, 300) || !fresh(q.highTime, now / 1000, 300)
                 || q.analysis.trend == MarketAnalysis.Trend.UNKNOWN) return Regime.UNKNOWN;
-        if (q.history.weak() || q.analysis.drawdownBps >= 300 || q.confidence < 50)
+        if (q.analysis.materialDropBps >= 300) return Regime.STRESSED;
+        // A missing short-term quote is uncertainty, not a directional signal.
+        if (q.deviation == Integer.MAX_VALUE && q.history.samples < 3) return Regime.UNKNOWN;
+        if (q.history.weak() || (q.confidence < 50 && q.analysis.drawdownBps == 0))
             return Regime.STRESSED;
         switch (q.analysis.trend) {
             case FALLING: return Regime.FALLING;
@@ -205,8 +208,13 @@ final class ExecutionModel {
             if (t.phase != BUYING && t.phase != SELLING) continue;
             Forecast f = t.phase == BUYING ? t.buyForecast : t.sellForecast;
             if (f == null || !f.valid() || f.verified != 0 || !t.dispatched) continue;
-            text.append(String.format(Locale.ROOT, "%s #%d %s • %s • %.1f%% full (n=%d) • %d%% target%n",
-                    t.name, t.item, t.phase, f.regime, f.probabilityBps / 100.0, f.samples, f.target));
+            String forecast = f.samples == 0 ? "No verified samples (n=0)"
+                    : String.format(Locale.ROOT, "%.1f%% estimated full fill (n=%d)",
+                            f.probabilityBps / 100.0, f.samples);
+            text.append(t.name).append(" #").append(t.item).append(" ").append(t.phase)
+                    .append(" • ").append(f.regime).append(" • ").append(forecast)
+                    .append(f.samples < MIN ? " • informational only" : "")
+                    .append(" • ").append(f.target).append("% target\n");
         }
         return text.toString();
     }

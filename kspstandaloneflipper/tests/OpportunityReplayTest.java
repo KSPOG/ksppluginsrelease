@@ -24,6 +24,11 @@ public final class OpportunityReplayTest {
 
     static MarketScan scan(StandaloneFlipperConfig config, Map<Integer, Quote> quotes, int slots,
             RiskModel risk, Research research) throws Exception {
+        return scan(config, quotes, slots, risk, research, earth(), 479632);
+    }
+
+    static MarketScan scan(StandaloneFlipperConfig config, Map<Integer, Quote> quotes, int slots,
+            RiskModel risk, Research research, SlotBook book, int coins) throws Exception {
         var script = new StandaloneFlipperScript(null, config);
         try (var feed = new StandaloneFlipperMarket(path -> { throw new AssertionError(); }, () -> NOW)) {
             set(feed, "updated", NOW);
@@ -32,11 +37,11 @@ public final class OpportunityReplayTest {
             feed.risk = risk;
             set(script, "research", research);
             set(script, "market", feed);
-            set(script, "availableCoins", 479632);
+            set(script, "availableCoins", coins);
             set(script, "freeSlots", slots);
             set(script, "inventoryIds", Set.of(557, 995));
             script.capacity = 3;
-            script.book = earth();
+            script.book = book;
             var choose = script.getClass().getDeclaredMethod("choose", long.class);
             choose.setAccessible(true);
             choose.invoke(script, NOW);

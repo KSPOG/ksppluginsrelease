@@ -441,10 +441,12 @@ The 1,200 GP in stock remains invested. It cannot fund orders until collected as
 
 1. Open **Decisions** and find **Capital ceiling**. With **Adaptive Market Risk** off, an observed market restriction can still appear with `applied=off`. Realized losses, reserves, committed costs and manual budgets can still limit cash.
 2. Read **Primary** for the number of items checked and each first rejection. For example, `FLOW` means insufficient liquidity, `STALE_LOW` or `STALE_HIGH` means an expired quote, and `MIN_NET` means the affordable quantity earns too little after costs. The example number is an item ID.
-3. If automatic market selection finds nothing, **Secondary** shows up to 64 retries when cash and slots are available and only extra liquidity requirements can be relaxed. These are repeat checks of the same quotes. Manual market thresholds stay in force.
+3. If automatic market selection finds nothing, **Secondary** shows up to 64 retries when cash and slots are available and a quote qualifies. Check **Retry exclusions** and **Item risk reasons** for the breakdown. A stable item with three consecutive completed five-minute samples can qualify at half the usual volume floor with a bid capped at 1% of measured flow. These are repeat checks of the same quotes. Manual market thresholds stay in force.
 4. Check recovery holdings separately. A held item such as Earth rune stays reserved against duplicate purchases and keeps its cost committed. Other items can trade while its price recovers. A free slot stays empty if no offer passes.
 
-## Use Research in 4.6.11
+In **Research → Execution**, “No verified samples” means there is no matching receipt for that side, market regime, profile and target. Estimates with fewer than eight samples are informational. Use **Managed slots** for actual fills.
+
+## Use Research in 4.6.12
 
 ### Save and check account settings
 

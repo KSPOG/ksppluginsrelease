@@ -62,6 +62,14 @@ final class PriceHistory {
         return new PriceHistory(next);
     }
 
+    boolean recentRun(long now) {
+        if (samples < 3) return false;
+        long end = StandaloneFlipperMarket.completedStart(now, 300);
+        for (int i = 0; i < 3; i++)
+            if (points.get(samples - 1 - i).stamp != end - 300L * i) return false;
+        return true;
+    }
+
     boolean weak() {
         return samples >= 3 && (stability < 50 || trend == MarketAnalysis.Trend.FALLING);
     }

@@ -148,13 +148,31 @@ final class AdaptivePolicy {
         return risk == 0 ? 1000 : risk == 1 ? 500 : 250;
     }
 
-    // A second look may drop the historical and caution premiums on liquidity.
-    // Keep the full profile floor, even for expensive items. Never relax manual
-    // limits, degraded quotes, weak history or loss-related restrictions.
-    boolean secondaryFlow(StandaloneFlipperMarket.Quote q) {
-        return marketAuto && !defensive && !q.analysis.fiveMinuteOnly && !q.history.weak()
-                && q.analysis.trend != MarketAnalysis.Trend.FALLING && ranking.performance(q.id) >= 75
-                && q.analysis.liquidity >= baseVolume();
+    // Only completed, consecutive two-sided observations can support smaller orders.
+    int retryFloor(StandaloneFlipperMarket.Quote q, long now) {
+        boolean stable = q.history.recentRun(now / 1000)
+                && q.analysis.trend == MarketAnalysis.Trend.FLAT && q.history.stability >= 75
+                && q.history.trend == MarketAnalysis.Trend.FLAT && q.history.typicalFlow * 12L >= baseVolume() / 2
+                && q.fastMargin > 0 && q.hourMargin > 0 && q.deviation <= 5
+                && q.analysis.materialDropBps == 0 && q.confidence >= 60
+                && protection.model.percent(q.id) == 100;
+        return stable ? baseVolume() / 2 : baseVolume();
+    }
+
+    // Never relax manual limits, degraded quotes, weak history or loss restrictions.
+    String retryBlock(StandaloneFlipperMarket.Quote q, int floor) {
+        if (!marketAuto) return "manual";
+        if (defensive) return "defensive";
+        if (q.analysis.fiveMinuteOnly) return "degraded";
+        if (q.history.weak()) return "weak history";
+        if (q.analysis.trend == MarketAnalysis.Trend.FALLING) return "falling";
+        if (ranking.performance(q.id) < 75) return "performance";
+        return q.analysis.liquidity < floor ? "below floor" : null;
+    }
+
+    int retryQuantity(StandaloneFlipperMarket.Quote q, int quantity) {
+        int flow = q.analysis.liquidity;
+        return flow < baseVolume() ? Math.min(quantity, flow / 100) : quantity;
     }
 
     String ceilingSource() {
@@ -371,7 +389,7 @@ final class AdaptivePolicy {
                         "Net per unit / ROI",
                         r.margin + " GP / " + r.roi + " bps",
                         market + (q.analysis.fiveMinuteOnly ? " / minimum 5m count " : " / minimum hourly volume ")
-                                + (q.analysis.liquidity < r.volume ? baseVolume() + " (secondary)" : r.volume)
+                                + (q.analysis.liquidity < r.volume ? retryFloor(q, scan.time) + " (secondary)" : r.volume)
                     });
             rows.add(
                     new Object[] {
