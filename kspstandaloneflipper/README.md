@@ -1,4 +1,11 @@
-# KSP Standalone GE Flipper 4.7.1
+# KSP Standalone GE Flipper 4.7.2
+
+## Changes in 4.7.2
+
+- Each validation JVM receives a separate temporary home and temporary directory.
+- Explicit console-only logging separates synthetic regression output from live Microbot diagnostics.
+- ValidationIsolationProbe verifies the isolated environment and active logging appenders before the existing regression suites run.
+- Existing trading behavior, all 37 configuration keys and journal compatibility remain unchanged.
 
 ## Changes in 4.7.1
 
