@@ -55,7 +55,9 @@ final class AutoResearch {
             return samples < 3 ? null : 100 * Math.sqrt(m2 / (samples - 2));
         }
 
-        void check(long saved) {
+        void check(long saved) { check(saved, false); }
+
+        void check(long saved, boolean shared) {
             PaperStrategy w = wallet;
             if (id <= 0 || name == null || name.isBlank() || name.length() > 128
                     || samples <= 0 || positive < 0 || positive > samples || first <= 0
@@ -66,7 +68,9 @@ final class AutoResearch {
                     || !Double.isFinite(meanMargin) || !Double.isFinite(meanFlow) || meanFlow < 1
                     || !Double.isFinite(meanReturn) || !Double.isFinite(m2) || m2 < 0
                     || !Double.isFinite(lastMid) || lastMid <= 0 || lastMid > Integer.MAX_VALUE
-                    || w.initial != CAPITAL || w.profile != Pricing.BALANCED || !w.validState()
+                    || (!shared && w.initial != CAPITAL)
+                    || (shared && w.initial != CAPITAL && w.held == 0 && w.cash != (long) w.requested * w.bid)
+                    || w.profile != Pricing.BALANCED || !w.validState()
                     || w.cash < 0 || w.held < 0 || w.requested < 0 || w.used < 0 || w.fees < 0
                     || w.count < w.wins || w.wins < 0 || w.count > samples / 3
                     || w.held > 0 && w.requested > 0 || (long) w.requested * w.bid > w.cash
@@ -80,14 +84,16 @@ final class AutoResearch {
         long saved, observations;
         final Map<Integer, Profile> profiles = new TreeMap<>();
 
-        void check() {
+        void check() { check(false); }
+
+        void check(boolean shared) {
             if (version != 1 || cursor < 0 || saved <= 0 || profiles.size() > LIMIT)
                 throw new IllegalArgumentException("Invalid research dataset");
             long count = 0;
             for (var entry : profiles.entrySet()) {
                 Profile p = entry.getValue();
                 if (p.id != entry.getKey()) throw new IllegalArgumentException("Mismatched item");
-                p.check(saved);
+                p.check(saved, shared);
                 count = Math.addExact(count, p.samples);
             }
             if (count > observations) throw new IllegalArgumentException("Missing observations");
@@ -98,8 +104,13 @@ final class AutoResearch {
         }
 
         int sample(Collection<Quote> quotes, long now, boolean simulate) {
+            return sample(quotes, now, simulate, null);
+        }
+
+        int sample(Collection<Quote> quotes, long now, boolean simulate, PaperBudget budget) {
             if (now < saved || now - saved < INTERVAL) return 0;
-            profiles.values().removeIf(p -> now - p.lastObservation() >= RETENTION);
+            profiles.values().removeIf(p -> now - p.lastObservation() >= RETENTION
+                    && (budget == null || !PaperBudget.active(p)));
             TreeMap<Integer, Quote> candidates = new TreeMap<>();
             for (Quote q : quotes) {
                 if (q.id <= 0 || q.name == null || q.name.isBlank() || q.name.length() > 128
@@ -122,7 +133,14 @@ final class AutoResearch {
                 }
                 top.add(q);
             }
-            top.stream().sorted(best).forEach(q -> selected.add(q.id));
+            // Reconcile active account positions before reserving GP for fresh candidates.
+            if (budget != null) {
+                candidates.values().stream().filter(q -> profiles.containsKey(q.id)
+                        && PaperBudget.active(profiles.get(q.id)))
+                        .sorted(Comparator.comparingLong(q -> profiles.get(q.id).lastObservation()))
+                        .limit(BATCH).forEach(q -> selected.add(q.id));
+            }
+            top.stream().sorted(best).limit(BATCH - selected.size()).forEach(q -> selected.add(q.id));
             int start = cursor;
             for (var ids : List.of(candidates.tailMap(start, false).keySet(),
                     candidates.headMap(start, true).keySet())) {
@@ -133,14 +151,17 @@ final class AutoResearch {
             }
             for (int id : selected) {
                 Quote q = candidates.get(id);
-                profiles.computeIfAbsent(id, Profile::new).observe(q, Point.fresh(q, now), simulate);
+                Profile profile = profiles.computeIfAbsent(id, Profile::new);
+                Point point = Point.fresh(q, now);
+                if (budget == null) profile.observe(q, point, simulate);
+                else budget.observe(profile, q, point);
             }
             if (profiles.size() > LIMIT) {
                 List<Profile> oldest = new ArrayList<>(profiles.values());
                 oldest.sort(Comparator.comparingLong(p -> p.lastObservation()));
                 for (Profile p : oldest) {
                     if (profiles.size() <= LIMIT) break;
-                    profiles.remove(p.id);
+                    if (budget == null || !PaperBudget.active(p)) profiles.remove(p.id);
                 }
             }
             observations = Math.addExact(observations, selected.size());
@@ -197,11 +218,15 @@ final class AutoResearch {
     }
 
     void accept(Collection<Quote> quotes, long now, boolean simulate) {
+        accept(quotes, now, simulate, PaperBudget.Balance.UNKNOWN);
+    }
+
+    void accept(Collection<Quote> quotes, long now, boolean simulate, PaperBudget.Balance balance) {
         if (now < next && next - now <= INTERVAL) return;
         next = now + INTERVAL;
         if (started == 0) started = now;
         try {
-            snapshot = store.update(quotes, now, started, simulate);
+            snapshot = store.update(quotes, now, started, simulate, balance);
         } catch (java.io.IOException | RuntimeException e) {
             snapshot = new Snapshot("Automatic research paused • " + e.getClass().getSimpleName()
                     + " • files preserved, retry next refresh", new Dataset());

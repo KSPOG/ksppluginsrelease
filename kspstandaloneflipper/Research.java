@@ -17,6 +17,11 @@ final class Research {
     private static final Gson JSON = new Gson();
     private PaperPortfolio paper;
     private volatile AutoResearch automatic;
+    private volatile PaperBudget.Balance inventory = PaperBudget.Balance.UNKNOWN;
+
+    void inventory(long coins, int slots) {
+        inventory = new PaperBudget.Balance(coins, slots, System.nanoTime());
+    }
 
     AutoResearch.Snapshot automaticSnapshot() {
         AutoResearch service = automatic;
@@ -34,7 +39,7 @@ final class Research {
                 continue;
             eligible.add(q);
         }
-        service.accept(eligible, now);
+        service.accept(eligible, now, true, inventory.fresh(System.nanoTime()));
     }
     private String savedPaper, savedCapital;
     private StandaloneFlipperJournal storage;
@@ -43,6 +48,7 @@ final class Research {
     Concentration caps = Concentration.OFF;
 
     synchronized void restore(StandaloneFlipperJournal journal) {
+        inventory = PaperBudget.Balance.UNKNOWN;
         storage = journal;
         automatic = new AutoResearch(journal.automaticPaperDirectory(), true);
         lossLimit = journal.dailyLimit();

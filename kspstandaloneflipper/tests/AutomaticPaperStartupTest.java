@@ -30,6 +30,7 @@ public final class AutomaticPaperStartupTest {
         };
         Research account = new Research();
         account.restore(a);
+        account.inventory(450762, 3);
         try (var feed = new StandaloneFlipperMarket(source, () -> time[0], new MarketTape(dir))) {
             feed.bindPaper(account, false, Set.of(44));
             feed.refresh();
@@ -49,6 +50,7 @@ public final class AutomaticPaperStartupTest {
         time[0] += 60000;
         var restored = new Research();
         restored.restore(a);
+        restored.inventory(450762, 3);
         try (var feed = new StandaloneFlipperMarket(source, () -> time[0], new MarketTape(dir))) {
             feed.refresh();
             assert feed.automated.snapshot.profiles.size() == 3;
@@ -62,6 +64,7 @@ public final class AutomaticPaperStartupTest {
             assert restored.paperStatus().contains("Stopped");
             var other = new Research();
             other.restore(b);
+            other.inventory(450762, 3);
             feed.bindPaper(other, true);
             long deadline = System.nanoTime() + 5000000000L;
             while (other.automaticSnapshot().profiles.isEmpty() && System.nanoTime() < deadline)
