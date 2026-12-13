@@ -26,7 +26,7 @@ final class ResearchStore {
         previous = directory.resolve("previous.gz");
     }
 
-    private static Dataset read(Path file) throws IOException {
+    private Dataset read(Path file) throws IOException {
         if (Files.size(file) > MAX_BYTES) throw new IOException("Oversized snapshot");
         try (InputStream rawFile = Files.newInputStream(file);
                 InputStream input = new GZIPInputStream(rawFile)) {
@@ -34,7 +34,7 @@ final class ResearchStore {
             if (raw.length > MAX_BYTES) throw new IOException("Oversized dataset");
             String json = new String(raw, StandardCharsets.UTF_8);
             Dataset data = JSON.fromJson(json, Dataset.class);
-            data.check();
+            data.check(accountPaper);
             // Require every field, including zero-valued balances and clocks.
             if (!JSON.toJson(data).equals(json)) throw new IOException("Unexpected dataset schema");
             return data;
@@ -42,7 +42,7 @@ final class ResearchStore {
     }
 
     private void save(Dataset data, boolean backup) throws IOException {
-        data.check();
+        data.check(accountPaper);
         byte[] raw = JSON.toJson(data).getBytes(StandardCharsets.UTF_8);
         if (raw.length > MAX_BYTES) throw new IOException("Dataset exceeds limit");
         Path temp = directory.resolve("profiles.tmp");
@@ -65,6 +65,11 @@ final class ResearchStore {
 
     Snapshot update(Collection<StandaloneFlipperMarket.Quote> quotes, long now, long started,
             boolean simulate) throws IOException {
+        return update(quotes, now, started, simulate, PaperBudget.Balance.UNKNOWN);
+    }
+
+    Snapshot update(Collection<StandaloneFlipperMarket.Quote> quotes, long now, long started,
+            boolean simulate, PaperBudget.Balance balance) throws IOException {
         Files.createDirectories(directory);
         try (FileChannel channel = FileChannel.open(directory.resolve("writer.lock"),
                 StandardOpenOption.CREATE, StandardOpenOption.WRITE);
@@ -83,6 +88,7 @@ final class ResearchStore {
                 }
             }
             if (data.saved > now) throw new IOException("Clock precedes snapshot");
+            PaperBudget budget = accountPaper ? new PaperBudget(balance, data.profiles.values()) : null;
             int count = 0;
             if (now - data.saved >= INTERVAL) {
                 int priorSize = data.profiles.size();
@@ -92,12 +98,12 @@ final class ResearchStore {
                     for (var q : quotes) {
                         if (data.profiles.containsKey(q.id)
                                 || StandaloneFlipperStrategy.margin(q.low, q.high) > 0
-                                && q.analysis.liquidity >= 20 && q.low <= CAPITAL * 40L / 100)
+                                && q.analysis.liquidity >= 20 && q.low <= balance.coins * 40L / 100)
                             eligible.add(q);
                     }
                     quotes = eligible;
                 }
-                count = data.sample(quotes, now, simulate);
+                count = data.sample(quotes, now, simulate, budget);
                 if (count > 0 || data.profiles.size() != priorSize || recovered || Files.notExists(current))
                     save(data, !recovered && Files.exists(current));
             }
@@ -110,7 +116,7 @@ final class ResearchStore {
                     if (p.wallet.requested > 0) pending++;
                     if (p.wallet.held > 0) held++;
                 }
-                activity = "Auto paper • " + pending + " bids • " + held + " held • ";
+                activity = "Auto paper • " + budget.describe() + " • " + pending + " bids • " + held + " held • ";
             }
             return new Snapshot(activity + (recovered ? "Recovered previous snapshot • " : "")
                     + quotes.size() + " discovered • " + data.profiles.size() + " profiles • "

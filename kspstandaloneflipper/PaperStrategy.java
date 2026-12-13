@@ -6,7 +6,9 @@ import net.runelite.client.plugins.microbot.kspstandaloneflipper.StandaloneFlipp
 /** Single-item virtual wallet. No client, journal, or GE action references. */
 final class PaperStrategy {
     final Pricing profile;
-    final long initial;
+    // Fixed seed for standalone trials. For pooled wallets this tracks net transfers
+    // from the shared balance, preserving cash + held cost = transfers + realized.
+    long initial;
     long cash, fees, realized, forecast, peak, drawdown, last, bought, pending, limitStart;
     int count, wins, held, requested, bid, ask, used;
     private double participation;
@@ -24,6 +26,21 @@ final class PaperStrategy {
     // Only the walk-forward replay varies this percentage. Preserve the existing
     // profile's wallet, participation, fees, four-hour limit and fill rules.
     void step(MarketTape.Point p, int offsetPercent) {
+        step(p, offsetPercent, -1);
+    }
+
+    void stepShared(MarketTape.Point point, long allowance) {
+        step(point, 100, allowance);
+        if (held == 0) {
+            // Return idle funds to the pool. Only the posted bid needs local backing.
+            cash = (long) requested * bid;
+            initial = Math.subtractExact(cash, realized);
+        }
+    }
+
+    // Shared account budgets constrain new orders only. Outstanding bids were
+    // already funded at submission and fills must retain their original price.
+    private void step(MarketTape.Point p, int offsetPercent, long allowance) {
         if (offsetPercent != 75 && offsetPercent != 100 && offsetPercent != 125)
             throw new IllegalArgumentException("Invalid strategy offset");
         if (p.time <= last) return;
@@ -75,8 +92,9 @@ final class PaperStrategy {
         bid = p.low + step;
         ask = p.high - step;
         pending = p.time;
+        long spend = allowance < 0 ? cash * (30 + risk * 10) / 100 : allowance;
         requested = margin(bid, ask) <= 0 ? 0 : (int) Math.max(0, Math.min(p.limit - used,
-                Math.min(p.flow / 20, cash * (30 + risk * 10) / 100 / bid)));
+                Math.min(p.flow / 20, spend / bid)));
     }
 
     private long before;

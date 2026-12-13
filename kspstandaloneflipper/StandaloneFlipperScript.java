@@ -1437,6 +1437,16 @@ public final class StandaloneFlipperScript extends Script {
         else logoutTitle.clear();
     }
 
+    private void paperInventory(View view) {
+        boolean verified = view != null && account != null && account.equals(view.name)
+                && view.coins >= 0 && view.coins <= Integer.MAX_VALUE
+                && (view.capacity == 3 || view.capacity == 8);
+        long coins = verified ? view.coins : -1;
+        research.inventory(coins, verified ? view.capacity : 0);
+        ResearchPanel panel = history.research;
+        if (panel != null) panel.publishInventory(coins);
+    }
+
     private void updateResearch(View v, long now) {
         research.refresh(trades.values(), now, false);
         research.sample(now, v.coins, v.freshBank ? v.bank : -1, book.managedExposure);
@@ -1482,6 +1492,10 @@ public final class StandaloneFlipperScript extends Script {
                     panel.status(research.paperStatus());
                     break;
                 case START:
+                    if (request.followsInventory && request.cash != v.coins) {
+                        panel.status("Inventory changed. Check Virtual GP and start again.");
+                        break;
+                    }
                     research.startPaper(request.items, request.cash);
                     panel.status(research.paperStatus());
                     break;
@@ -1522,6 +1536,7 @@ public final class StandaloneFlipperScript extends Script {
                 nextComparison = nextDecisions = nextTable = 0;
             }
             if (!Microbot.isLoggedIn()) {
+                paperInventory(null);
                 history.takeStock();
                 withdrawing = null;
                 closedBankEpoch = -1;
@@ -1577,6 +1592,7 @@ public final class StandaloneFlipperScript extends Script {
             View v = snapshot();
             if (!running) return;
             if (v == null) {
+                paperInventory(null);
                 if (exchangeReturn.pending()) sessionAction = "Returning to GE";
                 returningOffer.clear();
                 bankReceipts.clear();
@@ -1587,6 +1603,7 @@ public final class StandaloneFlipperScript extends Script {
                 return;
             }
             if (account != null && !account.equals(v.name)) {
+                paperInventory(null);
                 market.bindPaper(null, false);
                 history.close();
                 blocked = true;
@@ -1610,6 +1627,7 @@ public final class StandaloneFlipperScript extends Script {
                         config.smartWaiting(), book.open.size(), status);
             nearIdle = v.nearIdle;
             if (journal == null && !blocked) load(v);
+            paperInventory(v);
             if (account != null && account.equals(v.name))
                 market.bindPaper(research, v.capacity == 8 && config.allowMembers(), excludedItems());
             if (v.freshBank) v.freshBank = v.bankEpoch == Rs2Bank.getBankLiveEpoch()
@@ -1748,6 +1766,7 @@ public final class StandaloneFlipperScript extends Script {
             if (exchangeReturn.pending() && returning(v, now)) return;
             drive(v, now, invalid == null);
         } catch (Exception ex) {
+            paperInventory(null);
             logoutTitle.clear();
             rest.clear();
             blocked = true;

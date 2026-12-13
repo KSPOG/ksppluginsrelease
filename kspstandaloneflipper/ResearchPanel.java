@@ -15,7 +15,9 @@ final class ResearchPanel extends JPanel {
         final int[] items;
         final int cash, limit;
         final Concentration caps;
-        Request(Action action, int[] items, int cash, int limit, Concentration caps) {
+        final boolean followsInventory;
+        Request(Action action, int[] items, int cash, int limit, Concentration caps, boolean followsInventory) {
+            this.followsInventory = followsInventory;
             this.caps = caps;
             this.action = action;
             this.items = items;
@@ -39,6 +41,51 @@ final class ResearchPanel extends JPanel {
     private RiskModel lastRisk;
     private int lastSwitches = -1;
     private SlotBook lastBook;
+
+    final JTextField cash = new JTextField(10);
+    private boolean override, updating;
+    private int displayedCoins = -1;
+    private volatile int published = -1;
+
+    void publishInventory(long coins) {
+        int value = coins >= 0 && coins <= Integer.MAX_VALUE ? (int) coins : -1;
+        if (published == value) return;
+        published = value;
+        SwingUtilities.invokeLater(() -> {
+            if (closed) return;
+            displayedCoins = published;
+            if (!override) followInventory();
+        });
+    }
+
+    private void followInventory() {
+        updating = true;
+        try {
+            override = false;
+            cash.setText(displayedCoins < 0 ? "" : Integer.toString(displayedCoins));
+            cash.setToolTipText("Tracks inventory GP. Type a custom amount or press Escape to follow inventory.");
+        } finally {
+            updating = false;
+        }
+    }
+
+    private void configureCash() {
+        followInventory();
+        cash.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            private void edited() {
+                if (updating) return;
+                override = true;
+                cash.setToolTipText("Manual amount. Press Escape to follow inventory GP again.");
+            }
+            public void insertUpdate(javax.swing.event.DocumentEvent e) { edited(); }
+            public void removeUpdate(javax.swing.event.DocumentEvent e) { edited(); }
+            public void changedUpdate(javax.swing.event.DocumentEvent e) { edited(); }
+        });
+        cash.getInputMap().put(KeyStroke.getKeyStroke("ESCAPE"), "inventory");
+        cash.getActionMap().put("inventory", new AbstractAction() {
+            public void actionPerformed(java.awt.event.ActionEvent event) { followInventory(); }
+        });
+    }
 
     final JTextField limit = new JTextField(9), perItem = new JTextField(3), perGroup = new JTextField(3);
     final JLabel saved = new JLabel("Reading account limits");
@@ -113,7 +160,8 @@ final class ResearchPanel extends JPanel {
         super(new BorderLayout());
         JPanel controls = new JPanel(new GridLayout(0, 1));
         JPanel top = new JPanel(), risk = new JPanel();
-        JTextField item = new JTextField("558", 15), cash = new JTextField("100000", 9);
+        JTextField item = new JTextField("558", 15);
+        configureCash();
         JButton start = new JButton("Start paper"), stop = new JButton("Stop paper");
         JButton resume = new JButton("Resume paper"), caps = new JButton("Apply caps");
         JButton apply = new JButton("Apply daily limit");
@@ -159,6 +207,10 @@ final class ResearchPanel extends JPanel {
                         : button == resume ? Action.RESUME : button == caps ? Action.CAPS
                         : button == stop ? Action.STOP : Action.LIMIT;
                 boolean useItem = a == Action.START || a == Action.UPDATE;
+                if (useItem && !override && (displayedCoins < 0 || displayedCoins != published)) {
+                    state.setText("Waiting for inventory GP. You can enter a manual amount.");
+                    return;
+                }
                 int gp = useItem ? Integer.parseInt(cash.getText().trim()) : 1;
                 int cap = a == Action.LIMIT ? Integer.parseInt(limit.getText().trim()) : 0;
                 int[] ids = useItem ? parse(item.getText(), gp) : new int[0];
@@ -173,7 +225,7 @@ final class ResearchPanel extends JPanel {
                 if (a == Action.LIMIT && JOptionPane.showConfirmDialog(this,
                         cap == 0 ? "Disable the account loss limit?" : "Pause new bids and funding at a daily loss of " + cap + " GP?",
                         "Account risk", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return;
-                if (!closed && pending.compareAndSet(null, new Request(a, ids, gp, cap, settings))) {
+                if (!closed && pending.compareAndSet(null, new Request(a, ids, gp, cap, settings, !override))) {
                     state.setText("Waiting for next client sample");
                     if (a == Action.UPDATE) {
                         views.setSelectedIndex(0);

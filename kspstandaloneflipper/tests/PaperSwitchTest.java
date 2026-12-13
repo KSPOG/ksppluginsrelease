@@ -16,6 +16,7 @@ public final class PaperSwitchTest {
         var journal = new StandaloneFlipperJournal(dir, "Player");
         var account = new Research();
         account.restore(journal);
+        account.inventory(450762, 3);
         account.startPaper(42, 100000);
         long[] time = {NOW};
         var c = new IntelligenceTest.Settings();
@@ -54,6 +55,7 @@ public final class PaperSwitchTest {
         }
         var restored = new Research();
         restored.restore(journal);
+        restored.inventory(450762, 3);
         try (var feed = new StandaloneFlipperMarket(source, () -> time[0], new MarketTape(dir))) {
             feed.bindPaper(restored, false);
             time[0] += 60000;

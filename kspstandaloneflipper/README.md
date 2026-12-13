@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 4.6.5
+# KSP Standalone GE Flipper 4.6.6
 
 [Illustrated user guide](docs/KSP_Standalone_GE_Flipper_Guide.md) · Setup, settings, overlay and dashboard screenshots
 
@@ -507,6 +507,35 @@ Invalid active capital, quantity, pricing, loss and exclusion settings pause new
 funding. Correct the setting shown in the status. Pending transfers and owned offers
 continue to reconcile. The scanner rechecks eligibility after saving an intent.
 
+## Inventory-based paper capital in 4.6.6
+
+### Set Virtual GP
+
+1. Open **Research** after login. **Virtual GP** follows the latest verified
+   inventory coin stack. With 450,762 coins and 18,290 GP already committed at
+   the GE, the field shows `450762`. Bank GP and GE commitments are excluded.
+   The plugin does not deduct committed GP a second time.
+2. Type a different amount for a manual experiment or backtest. The field keeps
+   your edits until you press **Escape** in it to follow inventory again.
+   Changing the field or inventory leaves a running experiment alone.
+   **Start paper** starts a new manual experiment. Use **Resume paper** to
+   continue an existing one.
+3. A blank automatic field means the inventory is unavailable. A verified empty
+   stack shows zero. Wait for a positive balance or enter a manual amount.
+4. Open **Auto paper** for the separate account simulation. The progress line
+   shows the last sampled inventory, free and reserved GP. Pending bids and
+   held items reserve their cost across all items. The simulation shares free GP
+   across up to three F2P or eight members positions, with a 40% per-item ceiling
+   for new bids. A manual field override does not change this pool.
+5. On upgrade, the simulation retains existing positions. If they exceed the
+   current balance or slot count, new positions wait until enough capital and
+   slots are free. Only fresh market evidence can record a fill.
+
+Account paper orders use a verified coin snapshot no more than 15 seconds old.
+Without a positive balance, new bids pause and existing holdings can still sell.
+The account simulation rebuilds reservations from the saved virtual positions
+before each batch. No inventory amounts enter the public comparison store.
+
 ## Research controls in 4.6.5
 
 ### Choose which research affects live trades
@@ -827,7 +856,7 @@ Members-first sorting and F2P fallback stay in effect.
 ## Automatic public research
 
 Start the plugin and open **Research → Automatic research** to see progress.
-[Read the illustrated walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-465).
+[Read the illustrated walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-466).
 
 - **Discovery** runs on the existing public market worker in scan and execution modes,
   even with the dashboard closed. A successful hourly-backed feed refresh supplies up
@@ -841,7 +870,7 @@ Start the plugin and open **Research → Automatic research** to see progress.
 - **Profiles** track average after-tax spread, frequency of positive spreads, mean
   slower-side flow and sample standard deviation of log midpoint returns. Intervals
   vary between observations. These statistics describe the retained sample.
-- Each item receives an independent 100 million virtual GP Balanced wallet. The existing
+- The public benchmark uses an independent 100 million GP Balanced wallet per item. The existing
   simulator applies tax, volume participation, buy limits and delayed fills. Its net
   excludes unsold stock. Account settlements and fill evidence come from the journal
   and remain separate. The hourly comparison below the Research tab uses separate virtual wallets.
@@ -895,9 +924,9 @@ Closed history remains available for reporting and export.
 - The report worker caches chart ranges and up to 1,538 extrema-preserving indices per
   line. Tab repaints reuse those indices. Settlement totals retain full precision.
 
-## Research and portfolio controls (M6–M10, v4.6.5)
+## Research and portfolio controls (M6–M10, v4.6.6)
 
-See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-465).
+See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-466).
 The 32 existing config keys are unchanged. The optional profile field in a trade is absent
 in older journals. Analysis runs on demand outside the game thread.
 
@@ -967,9 +996,9 @@ to build on relevant pushes to dev. Manual dispatch also requires the dev ref.
 Pull requests never receive dependency URLs through this workflow.
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 109 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 112 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 4.6.5 is a development build
+profile return and hot unload require in-client validation. Version 4.6.6 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -977,7 +1006,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 4.6.5 |
+| Area | Existing flipper | Standalone 4.6.6 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 32 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |

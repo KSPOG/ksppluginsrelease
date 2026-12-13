@@ -392,7 +392,30 @@ before intervening. Avoid moving GP during verification.
    If a balance or quantity differs, check GE history and bank stock before any manual
    action. The plugin keeps uncertain exposure reserved. Never archive solely to clear a slot.
 
-## Use Research in 4.6.5
+## Use Research in 4.6.6
+
+### Set Virtual GP
+
+1. Open **Research** after login. **Virtual GP** follows the latest verified
+   inventory coin stack. With 450,762 coins and 18,290 GP already committed at
+   the GE, the field shows `450762`. Bank GP and GE commitments are excluded.
+   The plugin does not deduct committed GP a second time.
+2. Type a different amount for a manual experiment or backtest. The field keeps
+   your edits until you press **Escape** in it to follow inventory again.
+   Changing the field or inventory leaves a running experiment alone.
+   **Start paper** starts a new manual experiment. Use **Resume paper** to
+   continue an existing one.
+3. A blank automatic field means the inventory is unavailable. A verified empty
+   stack shows zero. Wait for a positive balance or enter a manual amount.
+4. Open **Auto paper** for the separate account simulation. The progress line
+   shows the last sampled inventory, free and reserved GP. Pending bids and
+   held items reserve their cost across all items. The simulation shares free GP
+   across up to three F2P or eight members positions, with a 40% per-item ceiling
+   for new bids. A manual field override does not change this pool.
+5. On upgrade, the simulation retains existing positions. If they exceed the
+   current balance or slot count, new positions wait until enough capital and
+   slots are free. Only fresh market evidence can record a fill.
+
 
 ### Choose which research affects live trades
 
@@ -449,8 +472,8 @@ recovery remain in force. No switch authorizes live offers.
    discovery automatically, even with **Execute offers** off. If the feed is
    degraded, wait for fresh prices and hourly liquidity to return.
 2. Check the bid quantity. A bid is pending until later market evidence supports
-   a simulated fill. Each item has its own 100 million virtual GP budget. These
-   balances never add to your available trading GP. Membership settings, excluded
+   a simulated fill. Bids share one inventory-based budget. Simulated profits
+   never add to your real inventory GP. Membership settings, excluded
    IDs, freshness, liquidity and after-tax margins affect new bids.
 3. Close the dashboard if you like. Automatic evaluation continues. The four-hour
    strategy validation window does not delay bids. Use **Start paper**, **Stop paper**
@@ -617,8 +640,8 @@ public market worker continues during Smart Logout and transaction review.
    profiles retained, items sampled this pass, total observations, compressed storage,
    session minutes and the latest dataset timestamp.
 3. Click **Virtual GP** to sort by simulated net. Check **Closed**, **Held** and
-   **Samples** before comparing items. Each item starts with its own 100 million
-   virtual GP Balanced wallet. **Live flips** and **Live GP** come from completed
+   **Samples** before comparing items. The public benchmark uses independent 100 million
+   GP wallets for comparison. Account allocations appear in **Auto paper**. **Live flips** and **Live GP** come from completed
    trades on your account. A blank Live GP means there are no recorded completions.
 4. Select a row, click **Use selected ID**, then **Refresh report**. Read the item's
    summary, historical prices and reconciled fill evidence. **Export report** saves
