@@ -10,7 +10,7 @@ final class AdaptivePolicy {
     final RiskModel observedRisk;
     final CapitalRisk protection;
     final long pauseSeconds;
-    final int exposurePercent;
+    final int exposurePercent, realizedLimit;
     final int total, budget, reserve, cap, cash, minTotal, baseStale, waitMinutes, restMinutes;
     private final int manualQty,
             manualMargin,
@@ -60,7 +60,7 @@ final class AdaptivePolicy {
         int trigger = 2 + 2 * risk;
         double drop = ranking.drawdownPct();
         protection = new CapitalRisk(model, positions, total, risk);
-        int realizedLimit = !capitalAuto ? 100 : pauseSeconds > 0 ? 0
+        realizedLimit = !capitalAuto ? 100 : pauseSeconds > 0 ? 0
                 : drop >= 2 * trigger ? 50 : drop >= trigger ? 75 : 100;
         exposurePercent = capitalAuto ? Math.min(realizedLimit, model.market.percent) : 100;
         int baseBudget = capitalAuto ? total - reserve : c.budget();
@@ -146,6 +146,21 @@ final class AdaptivePolicy {
 
     private int baseVolume() {
         return risk == 0 ? 1000 : risk == 1 ? 500 : 250;
+    }
+
+    // A second look may drop the historical and caution premiums on liquidity.
+    // Keep the full profile floor, even for expensive items. Never relax manual
+    // limits, degraded quotes, weak history or loss-related restrictions.
+    boolean secondaryFlow(StandaloneFlipperMarket.Quote q) {
+        return marketAuto && !defensive && !q.analysis.fiveMinuteOnly && !q.history.weak()
+                && q.analysis.trend != MarketAnalysis.Trend.FALLING && ranking.performance(q.id) >= 75
+                && q.analysis.liquidity >= baseVolume();
+    }
+
+    String ceilingSource() {
+        return "adaptiveRisk=" + intelligence.risk + " observed=" + observedRisk.market.percent
+                + "% applied=" + (capitalAuto && intelligence.risk ? protection.model.market.percent + "%" : "off")
+                + " realizedLimit=" + realizedLimit + "% effective=" + exposurePercent + "%";
     }
 
     private int baseRoi() {
@@ -292,6 +307,9 @@ final class AdaptivePolicy {
                 new Object[] {
                     "Last scan", scan.eligible + " of " + scan.scanned + " eligible", scan.filters
                 });
+        rows.add(new Object[] {"Capital ceiling", exposurePercent + "%", ceilingSource()});
+        for (String line : scan.diagnostics)
+            rows.add(new Object[] {"Scanner", "First rejection per pass", line});
         MarketScan.Entry e = scan.best();
         if (e != null) {
             StandaloneFlipperMarket.Quote q = e.quote;
@@ -352,7 +370,8 @@ final class AdaptivePolicy {
                     new Object[] {
                         "Net per unit / ROI",
                         r.margin + " GP / " + r.roi + " bps",
-                        market + (q.analysis.fiveMinuteOnly ? " / minimum 5m count " : " / minimum hourly volume ") + r.volume
+                        market + (q.analysis.fiveMinuteOnly ? " / minimum 5m count " : " / minimum hourly volume ")
+                                + (q.analysis.liquidity < r.volume ? baseVolume() + " (secondary)" : r.volume)
                     });
             rows.add(
                     new Object[] {

@@ -651,7 +651,7 @@ public final class StandaloneFlipperScript extends Script {
                         ? "Legacy record requires review"
                         : book.open.isEmpty()
                                 ? "Ledger ready"
-                                : "Restoring "
+                                : "Restored "
                                         + book.open.size()
                                         + " transactions"
                                         + (restoredGP ? " - GP verified" : "");
@@ -1254,8 +1254,11 @@ public final class StandaloneFlipperScript extends Script {
         SessionPolicy.Action action =
                 SessionPolicy.decideAt(t, now, config.abortStale(), staleMinutes(t), smart, checkAt);
         if (t.recoveryHold() && action == SessionPolicy.Action.MONITOR) {
-            sessionAction = "Hold & Recover";
-            report("Waiting for price recovery - " + t.name, smart ? checkAt : 0);
+            boolean looking = book.entrySlots(freeSlots, capacity) > 0 && freeInventory >= 2
+                    && !research.paused() && capital() > 0 && !Rs2Bank.isOpen();
+            sessionAction = looking ? "Scanning" : "Hold & Recover";
+            report(looking ? "Waiting for opportunities" : "Waiting for price recovery - " + t.name,
+                    smart ? checkAt : 0);
             return;
         }
         if (action == SessionPolicy.Action.ABORT && protectedSale(t)) {
@@ -2756,152 +2759,143 @@ public final class StandaloneFlipperScript extends Script {
         MarketScan.Top top = new MarketScan.Top();
         Concentration.Remaining caps = new Concentration.Remaining(research.caps,
                 Math.min(p.budget, p.total), positions);
-        int concentration = 0;
-        int lowFlow = 0, volatilePrice = 0;
-        int crashes = 0, limited = 0, underperforming = 0;
-
-        int scanned = 0,
-                eligible = 0,
-                filtered = 0,
-                stale = 0,
-                marginRejected = 0,
-                unaffordable = 0;
+        ScanAudit audit = new ScanAudit();
+        int eligible = 0;
+        int slots = positions.entrySlots(freeSlots, capacity);
         AutoResearch.Snapshot observations = market.automated.snapshot;
         StrategyBook strategies = market.tape.strategies;
         var candidates = market.quotes();
         // Never mix a new feed with an earlier capital decision during dispatch revalidation.
         if (p.capitalAuto && p.observedRisk != market.risk.forWorld(members)) return null;
-        int riskBlocked = 0;
-        for (StandaloneFlipperMarket.Quote q : candidates) {
-            scanned++;
-            AdaptivePolicy.Rules r = p.rules(q);
-            if (positions.items.contains(q.id)
-                    || inventoryIds.contains(q.id)
-                    || occupiedItemIds.contains(q.id)
-                    || (q.members && !members)
-                    || excluded.contains(q.id)) {
-                filtered++;
-                continue;
+        for (int pass = 0; pass < 2; pass++) {
+            for (StandaloneFlipperMarket.Quote q : candidates) {
+                audit.visit();
+                ScanAudit.Reason blocked = positions.items.contains(q.id) ? ScanAudit.Reason.MANAGED
+                        : inventoryIds.contains(q.id) ? ScanAudit.Reason.INVENTORY
+                        : occupiedItemIds.contains(q.id) ? ScanAudit.Reason.OCCUPIED
+                        : q.members && !members ? ScanAudit.Reason.MEMBERS
+                        : excluded.contains(q.id) ? ScanAudit.Reason.EXCLUDED
+                        : p.capitalAuto && p.protection.model.percent(q.id) == 0 ? ScanAudit.Reason.ITEM_RISK : null;
+                if (blocked != null) {
+                    audit.reject(blocked, q);
+                    continue;
+                }
+                AdaptivePolicy.Rules r = p.rules(q);
+                if (q.analysis.liquidity < Math.max(1, r.volume) && pass == 0) {
+                    audit.reject(ScanAudit.Reason.FLOW, q);
+                    if (!simulate && slots > 0 && cash > 0 && p.secondaryFlow(q)) audit.consider(q);
+                    continue;
+                }
+                if (r.deviation > 0 && p.observedDeviation(q) > r.deviation) {
+                    audit.reject(ScanAudit.Reason.DEVIATION, q);
+                    continue;
+                }
+                if (!StandaloneFlipperStrategy.fresh(q.lowTime, now / 1000, r.age)) {
+                    audit.reject(ScanAudit.Reason.STALE_LOW, q);
+                    continue;
+                }
+                if (!StandaloneFlipperStrategy.fresh(q.highTime, now / 1000, r.age)) {
+                    audit.reject(ScanAudit.Reason.STALE_HIGH, q);
+                    continue;
+                }
+                if (p.crashBlocked(q, r.crash, now)) {
+                    audit.reject(ScanAudit.Reason.CRASH, q);
+                    continue;
+                }
+                int remaining = limits.remaining(q.id, q.limit, now);
+                if (remaining == 0) {
+                    audit.reject(ScanAudit.Reason.BUY_LIMIT, q);
+                    continue;
+                }
+                if (ranking.excluded(q.id, now)) {
+                    audit.reject(ScanAudit.Reason.PERFORMANCE, q);
+                    continue;
+                }
+                MarketAnalysis.Prices base = q.analysis.prices(q.low, q.high, r.pricing);
+                Intelligence switches = p.intelligence;
+                ResearchSignal raw = switches.data || switches.pricing || switches.timing
+                        ? ResearchSignal.evaluate(observations.profiles.get(q.id), q, now, p) : ResearchSignal.NONE;
+                ResearchSignal normal = raw.live(switches);
+                MarketAnalysis.Prices prior = normal.prices(q, base);
+                Trade refunded = refunds.get(q.id);
+                boolean rebid = refunded != null;
+                // Keep repricing and exits independent of simulated strategy results.
+                ResearchSignal adapted = switches.pricing
+                        ? raw.forEntry(strategies, execution, q, now, p, r.pricing, rebid) : raw;
+                ResearchSignal signal = adapted == raw ? normal : adapted.live(switches);
+                MarketAnalysis.Prices prices = signal == normal ? prior : signal.prices(q, base);
+                if (rebid
+                        ? refunded.buyReprices >= retryLimit()
+                                || !refunded.matchesRebid(q, base.buy, now)
+                                || !refunded.matchesRebid(q, prices.buy, now)
+                        : cooldown.containsKey(q.id)) {
+                    audit.reject(rebid ? ScanAudit.Reason.REBID : ScanAudit.Reason.COOLDOWN, q);
+                    continue;
+                }
+                long margin = StandaloneFlipperStrategy.margin(prices.buy, prices.sell);
+                long baseline = StandaloneFlipperStrategy.margin(base.buy, base.sell);
+                long priorMargin = StandaloneFlipperStrategy.margin(prior.buy, prior.sell);
+                if (Math.min(priorMargin, Math.min(baseline, margin)) < Math.max(1, r.margin)) {
+                    audit.reject(ScanAudit.Reason.MARGIN, q);
+                    continue;
+                }
+                int qty =
+                        StandaloneFlipperStrategy.quantity(
+                                Math.min(cash, signal.allocation(r.allocation)),
+                                Math.max(0, p.budget),
+                                prices.buy,
+                                remaining,
+                                Math.max(1, r.quantity),
+                                q.analysis.liquidity);
+                if (rebid) qty = Math.min(qty, refunded.requested);
+                int categoryCash = caps.cash(q.name);
+                int ceiling = categoryCash / prices.buy;
+                if (signal != normal) {
+                    // A wider spread may not rescue an ineligible order or increase its quantity.
+                    int priorCash = Math.min(categoryCash, Math.min(cash, normal.allocation(r.allocation)));
+                    qty = Math.min(qty, priorCash / prior.buy);
+                }
+                if (qty > ceiling) {
+                    if (ceiling > 0) audit.capped++;
+                    qty = ceiling;
+                }
+                long profit = margin * qty;
+                if (qty <= 0) {
+                    audit.reject(cash < prices.buy ? ScanAudit.Reason.CASH
+                            : ceiling == 0 ? ScanAudit.Reason.CONCENTRATION : ScanAudit.Reason.ALLOCATION, q);
+                    continue;
+                }
+                if (margin * 10000L < (long) r.roi * prices.buy
+                        || priorMargin * 10000L < (long) r.roi * prior.buy
+                        || baseline * 10000L < (long) r.roi * base.buy) {
+                    audit.reject(ScanAudit.Reason.ROI, q);
+                    continue;
+                }
+                if (profit < p.minTotal || priorMargin * qty < p.minTotal
+                        || baseline * Math.min(qty, Math.min(categoryCash, Math.min(cash, r.allocation))
+                                / base.buy) < p.minTotal) {
+                    audit.reject(ScanAudit.Reason.MIN_NET, q);
+                    continue;
+                }
+                eligible++;
+                double rank = ranking.hourly(q, margin, qty);
+                top.add(new MarketScan.Entry(q, prices, qty, remaining, profit, rank,
+                        ranking.cycleFactor(q.id), signal, PortfolioPlan.Factors.NEUTRAL,
+                        Math.min(baseline, priorMargin)));
             }
-            if (p.capitalAuto && p.protection.model.percent(q.id) == 0) {
-                riskBlocked++;
-                continue;
-            }
-            if (q.analysis.liquidity < Math.max(1, r.volume)) {
-                lowFlow++;
-                continue;
-            }
-            if (r.deviation > 0 && p.observedDeviation(q) > r.deviation) {
-                volatilePrice++;
-                continue;
-            }
-            if (!StandaloneFlipperStrategy.fresh(q.lowTime, now / 1000, r.age)
-                    || !StandaloneFlipperStrategy.fresh(q.highTime, now / 1000, r.age)) {
-                stale++;
-                continue;
-            }
-            if (p.crashBlocked(q, r.crash, now)) {
-                crashes++;
-                continue;
-            }
-            int remaining = limits.remaining(q.id, q.limit, now);
-            if (remaining == 0) {
-                limited++;
-                continue;
-            }
-            if (ranking.excluded(q.id, now)) {
-                underperforming++;
-                continue;
-            }
-            MarketAnalysis.Prices base = q.analysis.prices(q.low, q.high, r.pricing);
-            Intelligence switches = p.intelligence;
-            ResearchSignal raw = switches.data || switches.pricing || switches.timing
-                    ? ResearchSignal.evaluate(observations.profiles.get(q.id), q, now, p) : ResearchSignal.NONE;
-            ResearchSignal normal = raw.live(switches);
-            MarketAnalysis.Prices prior = normal.prices(q, base);
-            Trade refunded = refunds.get(q.id);
-            boolean rebid = refunded != null;
-            // Keep repricing and exits independent of simulated strategy results.
-            ResearchSignal adapted = switches.pricing
-                    ? raw.forEntry(strategies, execution, q, now, p, r.pricing, rebid) : raw;
-            ResearchSignal signal = adapted == raw ? normal : adapted.live(switches);
-            MarketAnalysis.Prices prices = signal == normal ? prior : signal.prices(q, base);
-            if (rebid
-                    ? refunded.buyReprices >= retryLimit()
-                            || !refunded.matchesRebid(q, base.buy, now)
-                            || !refunded.matchesRebid(q, prices.buy, now)
-                    : cooldown.containsKey(q.id)) {
-                filtered++;
-                continue;
-            }
-            long margin = StandaloneFlipperStrategy.margin(prices.buy, prices.sell);
-            long baseline = StandaloneFlipperStrategy.margin(base.buy, base.sell);
-            long priorMargin = StandaloneFlipperStrategy.margin(prior.buy, prior.sell);
-            if (Math.min(priorMargin, Math.min(baseline, margin)) < Math.max(1, r.margin)) {
-                marginRejected++;
-                continue;
-            }
-            int qty =
-                    StandaloneFlipperStrategy.quantity(
-                            Math.min(cash, signal.allocation(r.allocation)),
-                            Math.max(0, p.budget),
-                            prices.buy,
-                            remaining,
-                            Math.max(1, r.quantity),
-                            q.analysis.liquidity);
-            if (rebid) qty = Math.min(qty, refunded.requested);
-            int categoryCash = caps.cash(q.name);
-            int ceiling = categoryCash / prices.buy;
-            if (signal != normal) {
-                // A wider spread may not rescue an ineligible order or increase its quantity.
-                int priorCash = Math.min(categoryCash, Math.min(cash, normal.allocation(r.allocation)));
-                qty = Math.min(qty, priorCash / prior.buy);
-            }
-            if (qty > ceiling) {
-                concentration++;
-                qty = ceiling;
-            }
-            long profit = margin * qty;
-            if (qty <= 0 || profit < p.minTotal || margin * 10000L < (long) r.roi * prices.buy
-                    || priorMargin * qty < p.minTotal || priorMargin * 10000L < (long) r.roi * prior.buy
-                    || baseline * 10000L < (long) r.roi * base.buy
-                    || baseline * Math.min(qty, Math.min(categoryCash, Math.min(cash, r.allocation))
-                            / base.buy) < p.minTotal) {
-                unaffordable++;
-                continue;
-            }
-            eligible++;
-            double rank = ranking.hourly(q, margin, qty);
-            top.add(new MarketScan.Entry(q, prices, qty, remaining, profit, rank,
-                    ranking.cycleFactor(q.id), signal, PortfolioPlan.Factors.NEUTRAL,
-                    signal == normal ? margin : Math.min(baseline, priorMargin)));
+            if (pass != 0 || simulate || eligible > 0) break;
+            candidates = audit.secondary();
+            if (candidates.isEmpty()) break;
         }
+        int scanned = audit.scanned();
         if (simulate) return top.snapshot(now, scanned, eligible, "").best();
-        String filters =
-                (cash == 0 ? p.capitalReason() + " | " : "") + "Low flow "
-                        + lowFlow
-                        + " | deviation "
-                        + volatilePrice
-                        + " | limit "
-                        + limited
-                        + " | cooling "
-                        + underperforming
-                        + " | crash "
-                        + crashes
-                        + " | filtered "
-                        + filtered
-                        + " | stale "
-                        + stale
-                        + " | margin "
-                        + marginRejected
-                        + " | risk blocked " + riskBlocked
-                        + " | concentration capped " + concentration
-                        + " | capital/ROI "
-                        + unaffordable;
+        List<String> details = audit.details();
+        String filters = (cash == 0 ? p.capitalReason() + " | " : "") + String.join(" | ", details);
         MarketScan result =
                 new PortfolioPlan(top.snapshot(now, scanned, eligible, filters), cash,
-                        positions.entrySlots(freeSlots, capacity), p.minTotal, ranking, positions, caps,
-                        p.intelligence.portfolio(market.tape.portfolio), p.capitalAuto, p.protection).build();
+                        slots, p.minTotal, ranking, positions, caps,
+                        p.intelligence.portfolio(market.tape.portfolio), p.capitalAuto, p.protection)
+                        .build().audited(details);
         StandaloneFlipperConfig.Pricing strategy =
                 result.best() == null
                         ? (p.marketAuto ? p.profile : config.pricingStrategy())
@@ -2920,30 +2914,18 @@ public final class StandaloneFlipperScript extends Script {
         if (now >= nextScanLog) {
             nextScanLog = now + 30000;
             LOG.info(
-                    "Standalone Flipper | scan market={} scanned={} eligible={} filtered={}"
-                        + " stale={} marginRejected={} unaffordable={} coins={} members={}"
-                        + " candidate={} buy={} sell={} qty={} net={} crashBlocked={}"
-                        + " estimatedGpHour={} strategy={} limitBlocked={} performanceBlocked={}"
-                        + " inventory={} budget={} exposure={} capitalReason={}",
-                    market.status(),
-                    scanned,
-                    eligible,
-                    filtered,
-                    stale,
-                    marginRejected,
-                    unaffordable,
-                    cash,
-                    members,
+                    "Standalone Flipper | scan market={} scanned={} eligible={} coins={} members={}"
+                        + " candidate={} buy={} sell={} qty={} net={} estimatedGpHour={} strategy={}"
+                        + " inventory={} budget={} exposure={} capitalReason={} {} slots={} holds={} filters={}",
+                    market.status(), scanned, eligible, cash, members,
                     best == null ? "-" : best.quote.name,
                     best == null ? 0 : best.prices.buy,
                     best == null ? 0 : best.prices.sell,
                     best == null ? 0 : best.quantity,
                     best == null ? 0 : best.profit,
-                    crashes,
                     best == null ? 0 : Math.round(best.hourly),
-                    strategy,
-                    limited,
-                    underperforming, availableCoins, p.budget, positions.riskExposure, p.capitalReason());
+                    strategy, availableCoins, p.budget, positions.riskExposure, p.capitalReason(),
+                    p.ceilingSource(), slots, positions.parked(), result.filters);
         }
         return best;
     }
