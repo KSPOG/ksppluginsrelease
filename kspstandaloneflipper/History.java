@@ -163,11 +163,13 @@ final class History {
             stats.count,
             stats.wins,
             stats.losses,
+            stats.breakEven,
+            stats.unclassified,
             stats.cost,
             stats.proceeds,
             stats.net,
             stats.count == 0 ? 0L : stats.net / stats.count,
-            Math.round(stats.roi * 100.0) / 100.0,
+            stats.roiSamples == 0 ? null : Math.round(stats.roi * 100.0) / 100.0,
             stats.weightedRoi(),
             stats.buys == 0 ? null : stats.buyTime / stats.buys,
             stats.sells == 0 ? null : stats.sellTime / stats.sells,
@@ -198,6 +200,7 @@ final class History {
         var date = Instant.ofEpochMilli(now).atZone(java.time.ZoneOffset.UTC).toLocalDate();
         if (period == 1) date = date.with(java.time.DayOfWeek.MONDAY);
         if (period == 2) date = date.withDayOfMonth(1);
+        if (period == 3) date = date.withDayOfYear(1);
         return date.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli();
     }
 
@@ -242,6 +245,7 @@ final class History {
             metrics("Today UTC", new Stats(trades, start(now, 0))),
             metrics("Week UTC", new Stats(trades, start(now, 1))),
             metrics("Month UTC", new Stats(trades, start(now, 2))),
+            metrics("Year UTC", new Stats(trades, start(now, 3))),
             metrics("Lifetime", lifetime),
             metrics("Members", new Stats(trades, 0, "Members")),
             metrics("F2P", new Stats(trades, 0, "F2P")),
@@ -293,7 +297,7 @@ final class History {
                         return Double.class;
                     case "Avg buy s": case "Avg sell s": case "Recovered": case "In review":
                     case "Forecast GP": case "Matched GP": case "Bank sale GP": case "Bank qty":
-                    case "Flips": case "Wins": case "Losses": case "Purchases GP":
+                    case "Flips": case "Wins": case "Losses": case "Break-even": case "Unclassified": case "Purchases GP":
                     case "Proceeds GP": case "Realized GP": case "Mean GP":
                     case "Est. net GP": case "Est. GP/h": case "Committed GP":
                     case "Est. profit (GP)": case "Est. minutes":
@@ -337,6 +341,8 @@ final class History {
     }
 
     static final class Stats {
+        int roiSamples;
+        long roiCost, roiNet, breakEven, unclassified;
         long net, cost, proceeds, wins, losses, count;
         double roi;
         long buys, sells, buyTime, sellTime, recovered, reviews, forecasts, predicted, matched, bankSales;
@@ -402,11 +408,19 @@ final class History {
                 cost += t.cost;
                 proceeds += t.proceeds;
                 count++;
-                if (t.net() > 0) wins++;
-                if (t.net() < 0) losses++;
-                roi += 100.0 * t.net() / t.cost;
+                if (t.cost <= 0 || t.purchased <= 0 || t.sold != t.purchased || t.proceeds < 0) {
+                    unclassified++;
+                } else {
+                    if (t.net() > 0) wins++;
+                    else if (t.net() < 0) losses++;
+                    else breakEven++;
+                    roi += 100.0 * t.net() / t.cost;
+                    roiSamples++;
+                    roiCost += t.cost;
+                    roiNet += t.net();
+                }
             }
-            if (count > 0) roi /= count;
+            if (roiSamples > 0) roi /= roiSamples;
             long max = Long.MIN_VALUE, min = Long.MAX_VALUE;
             for (var entry : totals.entrySet()) {
                 long n = entry.getValue();
@@ -417,7 +431,7 @@ final class History {
         }
 
         Double weightedRoi() {
-            return cost > 0 ? 100.0 * net / cost : null;
+            return roiCost > 0 ? 100.0 * roiNet / roiCost : null;
         }
 
         long perHour(long seconds) {
@@ -442,7 +456,7 @@ final class History {
             t.proceeds,
             t.tax < 0 ? null : t.tax,
             done ? t.net() : null,
-            done ? 100.0 * t.net() / t.cost : null,
+            done && t.cost > 0 && t.purchased > 0 && t.sold == t.purchased && t.proceeds >= 0 ? 100.0 * t.net() / t.cost : null,
             t.outstanding(),
             t.phase.name(),
             t.reason,
@@ -835,6 +849,8 @@ final class History {
                         "Flips",
                         "Wins",
                         "Losses",
+                        "Break-even",
+                        "Unclassified",
                         "Purchases GP",
                         "Proceeds GP",
                         "Realized GP",
@@ -843,16 +859,16 @@ final class History {
                         "Weighted ROI %", "Avg buy s", "Avg sell s", "Best item", "Worst item",
                         "Recovered", "In review", "Forecast GP", "Matched GP", "Bank sale GP");
         JTable dashboard = new JTable(periods);
-        ProfitDashboard.format(dashboard, 6, 7, 8, 9);
+        ProfitDashboard.format(dashboard, 8, 9, 10, 11);
         dashboard.setRowHeight(28);
-        int[] widths = {92, 56, 56, 68, 144, 144, 134, 105, 108, 141};
+        int[] widths = {105, 56, 56, 68, 90, 100, 144, 144, 134, 105, 108, 141};
         for (int i = 0; i < widths.length; i++) {
             javax.swing.table.TableColumn column = dashboard.getColumnModel().getColumn(i);
             column.setPreferredWidth(widths[i]);
             column.setMinWidth(widths[i] - 8);
         }
         for (int i = widths.length; i < periods.getColumnCount(); i++)
-            dashboard.getColumnModel().getColumn(i).setPreferredWidth(i == 12 || i == 13 ? 255 : 140);
+            dashboard.getColumnModel().getColumn(i).setPreferredWidth(i == 14 || i == 15 ? 255 : 140);
         dashboard.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         dashboard.setPreferredScrollableViewportSize(new java.awt.Dimension(960, 140));
         opportunities =

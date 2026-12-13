@@ -22,7 +22,34 @@ public final class CapitalDashboardTest {
         return ((JLabel) cell.getComponent(1)).getText();
     }
 
+    private static void statisticsIntegrity() {
+        Trade win = trade(1, Trade.Phase.COMPLETE, 1, 100, 0);
+        win.sold = 1; win.proceeds = 120;
+        Trade loss = trade(2, Trade.Phase.COMPLETE, 1, 200, 1);
+        loss.sold = 1; loss.proceeds = 180;
+        Trade even = trade(3, Trade.Phase.COMPLETE, 1, 100, 2);
+        even.sold = 1; even.proceeds = 100;
+        Trade unknown = trade(4, Trade.Phase.COMPLETE, 1, 100, 3);
+        unknown.cost = 0; unknown.sold = 1; unknown.proceeds = 50;
+        History.Stats stats = new History.Stats(List.of(win, loss, even, unknown), 0);
+        assert stats.count == 4 && stats.wins == 1 && stats.losses == 1;
+        assert stats.breakEven == 1 && stats.unclassified == 1;
+        assert stats.count == stats.wins + stats.losses + stats.breakEven + stats.unclassified;
+        assert stats.net == 50 && stats.cost == 400 && stats.proceeds == 450;
+        assert stats.roiSamples == 3 && Math.abs(stats.roi - 10.0 / 3.0) < 0.000001;
+        assert stats.weightedRoi() == 0.0;
+        History.Stats unavailable = new History.Stats(List.of(unknown), 0);
+        assert unavailable.roiSamples == 0 && unavailable.weightedRoi() == null;
+        assert History.metrics("Unknown", unavailable)[10] == null;
+        long now = java.time.Instant.parse("2026-12-13T23:59:59Z").toEpochMilli();
+        assert History.start(now, 0) == java.time.Instant.parse("2026-12-13T00:00:00Z").toEpochMilli();
+        assert History.start(now, 1) == java.time.Instant.parse("2026-12-07T00:00:00Z").toEpochMilli();
+        assert History.start(now, 2) == java.time.Instant.parse("2026-12-01T00:00:00Z").toEpochMilli();
+        assert History.start(now, 3) == java.time.Instant.parse("2026-01-01T00:00:00Z").toEpochMilli();
+    }
+
     public static void main(String[] args) throws Exception {
+        statisticsIntegrity();
         List<Trade> trades = new ArrayList<>();
         // Two settlements with very different cost weights.
         Trade small = trade(1, Trade.Phase.COMPLETE, 1, 100, 0);

@@ -47,7 +47,9 @@ public final class ReportingTest {
         assert new History.Stats(trades, 0, "Members").net == 60;
         assert new History.Stats(trades, 0, "F2P").net == -15;
         var metrics = History.metrics("Month", s);
-        assert metrics[10].equals(30L) && metrics[11].equals(60L);
+        assert metrics[12].equals(30L) && metrics[13].equals(60L);
+        assert metrics[2].equals(1L) && metrics[3].equals(1L);
+        assert metrics[4].equals(0L) && metrics[5].equals(0L);
         assert History.row(old)[26] == null && History.row(old)[27] == null;
         assert History.row(first)[30].equals(-40L);
         SwingUtilities.invokeAndWait(() -> {
