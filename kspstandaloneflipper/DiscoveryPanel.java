@@ -17,7 +17,7 @@ final class DiscoveryPanel extends JPanel {
         private static final long serialVersionUID = 1L;
         private static final String[] COLUMNS = {"Item", "ID", "Market", "Samples", "Spread GP",
                 "Positive %", "Flow/h", "Volatility %", "Virtual GP", "Closed", "Held",
-                "Live flips", "Live GP", "Last UTC"};
+                "Live flips", "Live GP", "Last UTC", "Virtual bid qty"};
         AutoResearch.Snapshot snapshot;
         Ranking ranking;
 
@@ -27,7 +27,7 @@ final class DiscoveryPanel extends JPanel {
         public Class<?> getColumnClass(int col) {
             switch (col) {
                 case 0: case 2: case 13: return String.class;
-                case 1: case 9: case 10: return Integer.class;
+                case 1: case 9: case 10: case 14: return Integer.class;
                 case 4: case 5: case 6: case 7: return Double.class;
                 default: return Long.class;
             }
@@ -50,6 +50,7 @@ final class DiscoveryPanel extends JPanel {
                 case 11: return ranking.settlements(p.id);
                 case 12: return ranking.settledProfit(p.id);
                 case 13: return java.time.Instant.ofEpochMilli(p.wallet.last).toString().substring(0, 19).replace('T', ' ');
+                case 14: return p.wallet.requested;
                 default: throw new IndexOutOfBoundsException();
             }
         }
@@ -68,7 +69,7 @@ final class DiscoveryPanel extends JPanel {
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         table.setFillsViewportHeight(true);
-        int[] widths = {148, 64, 78, 70, 85, 83, 86, 91, 95, 64, 62, 76, 91, 150};
+        int[] widths = {148, 64, 78, 70, 85, 83, 86, 91, 95, 64, 62, 76, 91, 150, 112};
         for (int i = 0; i < table.getColumnCount(); i++)
             table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
         table.setDefaultRenderer(Double.class, new DefaultTableCellRenderer() {

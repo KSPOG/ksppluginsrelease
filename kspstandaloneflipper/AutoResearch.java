@@ -171,7 +171,11 @@ final class AutoResearch {
     private long next, started;
     volatile Snapshot snapshot = new Snapshot("Waiting for fresh public prices", new Dataset());
 
-    AutoResearch(java.nio.file.Path directory) { store = new ResearchStore(directory); }
+    AutoResearch(java.nio.file.Path directory) { this(directory, false); }
+
+    AutoResearch(java.nio.file.Path directory, boolean accountPaper) {
+        store = new ResearchStore(directory, accountPaper);
+    }
 
     void accept(Collection<Quote> quotes, long now) {
         if (now < next && next - now <= INTERVAL) return;

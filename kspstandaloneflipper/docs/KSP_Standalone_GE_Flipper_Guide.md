@@ -392,11 +392,28 @@ before intervening. Avoid moving GP during verification.
    If a balance or quantity differs, check GE history and bank stock before any manual
    action. The plugin keeps uncertain exposure reserved. Never archive solely to clear a slot.
 
-## Use Research in 4.6.2
+## Use Research in 4.6.3
+
+### Watch automatic paper trades
+
+1. Start the plugin and log in. Open **Research → Auto paper**. Saved virtual
+   wallets resume for this account. The first healthy market snapshot starts
+   discovery automatically, even with **Execute offers** off. If the feed is
+   degraded, wait for fresh prices and hourly liquidity to return.
+2. Check the bid quantity. A bid is pending until later market evidence supports
+   a simulated fill. Each item has its own 100 million virtual GP budget. These
+   balances never add to your available trading GP. Membership settings, excluded
+   IDs, freshness, liquidity and after-tax margins affect new bids.
+3. Close the dashboard if you like. Automatic evaluation continues. The four-hour
+   strategy validation window does not delay bids. Use **Start paper**, **Stop paper**
+   and **Resume paper** only for your separate manual experiment.
 
 ### Check why trading GP is zero
 
 Open **Decisions** and read **Budget / committed** and **Portfolio stress**.
+Check the overlay for the entry restriction. A free slot only means there
+is room for an offer. The budget must also cover the order. Market recovery
+can count healthy items that refresh in different minutes, once per step.
 Inventory GP is your cash stack. Available GP also accounts for reserves, open
 positions and the current risk ceiling. For a market pause, check **Research →
 Risk** for recovery progress. Keep the saved risk data intact. A protected sale

@@ -32,19 +32,45 @@ final class StandaloneFlipperMarket implements AutoCloseable {
     private final Object paperLock = new Object();
     private Research experiment;
     private boolean allowPaperMembers;
+    private Set<Integer> paperExclusions = Set.of();
 
     // Keep the last verified account and membership during Smart Logout. Never hold
     // the live quote monitor while checkpointing the account's virtual portfolio.
     void bindPaper(Research account, boolean members) {
+        bindPaper(account, members, Set.of());
+    }
+
+    void bindPaper(Research account, boolean members, Set<Integer> excluded) {
         synchronized (paperLock) {
+            if (experiment == account && allowPaperMembers == members && paperExclusions.equals(excluded)) return;
             experiment = executor.isShutdown() ? null : account;
             allowPaperMembers = members;
+            paperExclusions = Set.copyOf(excluded);
+            if (experiment == null) return;
+        }
+        // Login may finish after the first refresh. Consume the published snapshot
+        // on the feed pool without waiting for another HTTP cycle or blocking the script.
+        synchronized (this) {
+            if (executor.isShutdown() || !usable() || fiveMinuteSnapshot) return;
+            Map<Integer, Quote> batch = quotes;
+            long time = updated;
+            executor.execute(() -> {
+                synchronized (paperLock) {
+                    if (experiment == account && !executor.isShutdown() && batch == quotes)
+                        account.sampleAutomatic(batch.values(), allowPaperMembers, paperExclusions, time);
+                }
+            });
         }
     }
 
     private void samplePaper(Map<Integer, Quote> batch, long now) {
         synchronized (paperLock) {
             if (experiment == null || executor.isShutdown()) return;
+            try {
+                experiment.sampleAutomatic(batch.values(), allowPaperMembers, paperExclusions, now);
+            } catch (RuntimeException failure) {
+                LOG.warn("Standalone Flipper | automatic paper observation failed", failure);
+            }
             try {
                 experiment.tickPaper(batch, allowPaperMembers, now);
             } catch (RuntimeException failure) {
@@ -615,8 +641,8 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                     updated - now);
             if (!degraded) samplePaper(next, updated);
             if (archive && !degraded && !executor.isShutdown()) {
-                tape.recordLive(next.values(), updated);
-                if (!executor.isShutdown()) automated.accept(next.values(), updated);
+                automated.accept(next.values(), updated);
+                if (!executor.isShutdown()) tape.recordLive(next.values(), updated);
             }
         } catch (Exception ex) {
             failures++;

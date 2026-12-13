@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 4.6.2
+# KSP Standalone GE Flipper 4.6.3
 
 [Illustrated user guide](docs/KSP_Standalone_GE_Flipper_Guide.md) · Setup, settings, overlay and dashboard screenshots
 
@@ -507,6 +507,18 @@ Invalid active capital, quantity, pricing, loss and exclusion settings pause new
 funding. Correct the setting shown in the status. Pending transfers and owned offers
 continue to reconcile. The scanner rechecks eligibility after saving an intent.
 
+## Capital recovery and automatic paper trading in 4.6.3
+
+Market recovery counts fresh two-sided observations across staggered polls, once per
+recovery step. The overlay reports entry restrictions. A protected sale retains its
+reservation while new buys check each available slot and revalidate it before submission.
+Hard stops, exposure ceilings and loss limits remain in force.
+
+**Research → Auto paper** restores account-specific virtual wallets and discovers
+eligible items on the first healthy snapshot. It runs with the dashboard closed and
+with live offers enabled or disabled. The manual experiment and four-hour strategy
+validation remain independent. No automatic paper order reaches the GE.
+
 ## Live regression fixes in 4.6.2
 
 - **Decisions** and scan logs distinguish inventory GP from spendable GP.
@@ -768,7 +780,7 @@ Members-first sorting and F2P fallback stay in effect.
 ## Automatic public research
 
 Start the plugin and open **Research → Automatic research** to see progress.
-[Read the illustrated walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-462).
+[Read the illustrated walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-463).
 
 - **Discovery** runs on the existing public market worker in scan and execution modes,
   even with the dashboard closed. A successful hourly-backed feed refresh supplies up
@@ -836,9 +848,9 @@ Closed history remains available for reporting and export.
 - The report worker caches chart ranges and up to 1,538 extrema-preserving indices per
   line. Tab repaints reuse those indices. Settlement totals retain full precision.
 
-## Research and portfolio controls (M6–M10, v4.6.2)
+## Research and portfolio controls (M6–M10, v4.6.3)
 
-See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-462).
+See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-463).
 The 32 existing config keys are unchanged. The optional profile field in a trade is absent
 in older journals. Analysis runs on demand outside the game thread.
 
@@ -908,9 +920,9 @@ to build on relevant pushes to dev. Manual dispatch also requires the dev ref.
 Pull requests never receive dependency URLs through this workflow.
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 99 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 102 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 4.6.2 is a development build
+profile return and hot unload require in-client validation. Version 4.6.3 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -918,7 +930,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 4.6.2 |
+| Area | Existing flipper | Standalone 4.6.3 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 32 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |

@@ -15,7 +15,12 @@ final class ResearchStore {
     private static final int MAX_BYTES = 4 * 1024 * 1024;
     private final Path directory, current, previous;
 
-    ResearchStore(Path directory) {
+    private final boolean accountPaper;
+
+    ResearchStore(Path directory) { this(directory, false); }
+
+    ResearchStore(Path directory, boolean accountPaper) {
+        this.accountPaper = accountPaper;
         this.directory = directory;
         current = directory.resolve("profiles.gz");
         previous = directory.resolve("previous.gz");
@@ -76,13 +81,33 @@ final class ResearchStore {
             int count = 0;
             if (now - data.saved >= INTERVAL) {
                 int priorSize = data.profiles.size();
+                // Decide after restoration so even a newly unprofitable holding can exit.
+                if (accountPaper) {
+                    var eligible = new java.util.ArrayList<StandaloneFlipperMarket.Quote>();
+                    for (var q : quotes) {
+                        if (data.profiles.containsKey(q.id)
+                                || StandaloneFlipperStrategy.margin(q.low, q.high) > 0
+                                && q.analysis.liquidity >= 20 && q.low <= CAPITAL * 40L / 100)
+                            eligible.add(q);
+                    }
+                    quotes = eligible;
+                }
                 count = data.sample(quotes, now);
                 if (count > 0 || data.profiles.size() != priorSize || recovered || Files.notExists(current))
                     save(data, !recovered && Files.exists(current));
             }
             long bytes = Files.exists(current) ? Files.size(current) : 0;
             if (Files.exists(previous)) bytes += Files.size(previous);
-            return new Snapshot((recovered ? "Recovered previous snapshot • " : "")
+            String activity = "";
+            if (accountPaper) {
+                int pending = 0, held = 0;
+                for (Profile p : data.profiles.values()) {
+                    if (p.wallet.requested > 0) pending++;
+                    if (p.wallet.held > 0) held++;
+                }
+                activity = "Auto paper • " + pending + " bids • " + held + " held • ";
+            }
+            return new Snapshot(activity + (recovered ? "Recovered previous snapshot • " : "")
                     + quotes.size() + " discovered • " + data.profiles.size() + " profiles • "
                     + count + " sampled • " + data.observations + " observations • "
                     + (bytes + 1023) / 1024 + " KiB • " + (now - started) / INTERVAL

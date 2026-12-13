@@ -220,6 +220,7 @@ public final class StandaloneFlipperScript extends Script {
     private void initialize() {
         running = true;
         research = new Research();
+        entryBlocker = "";
         ticks = tickNanos = worstTick = cpuNanos = 0;
         scan = MarketScan.EMPTY;
         recoveredSeconds = nextDashboard = nextTable = nextDecisions = 0;
@@ -345,6 +346,23 @@ public final class StandaloneFlipperScript extends Script {
 
     int capital() {
         return policy(book).cash;
+    }
+
+    String entryBlocker() {
+        return entryBlocker;
+    }
+
+    private volatile String entryBlocker = "";
+
+    private void updateEntryBlocker() {
+        AdaptivePolicy p = policy(book);
+        String reason = research.paused() ? research.limitStatus() : p.cash == 0 ? p.capitalReason() : "";
+        if (!reason.equals(entryBlocker)) {
+            LOG.info("Standalone Flipper | capital={} inventory={} reserve={} budget={} exposure={} slots={} reason={}",
+                    p.cash, availableCoins, p.reserve, p.budget, book.riskExposure, freeSlots,
+                    reason.isEmpty() ? "Capital available" : reason);
+            entryBlocker = reason;
+        }
     }
 
     private AdaptivePolicy policy(SlotBook positions) {
@@ -1419,6 +1437,8 @@ public final class StandaloneFlipperScript extends Script {
         ResearchPanel panel = history.research;
         if (showing && panel != null && !history.dismissed()) {
             panel.discovery.publish(market.automated.snapshot, ranking, market.status());
+            var auto = research.automaticSnapshot();
+            if (auto != null) panel.paper.publish(auto, ranking, market.status());
             panel.strategies.publish(market.tape.strategies);
             panel.publishExecution(execution, now, ExecutionModel.active(book.open));
             panel.publishSettings(research.lossLimit, research.caps, research.limitStatus());
@@ -1575,7 +1595,7 @@ public final class StandaloneFlipperScript extends Script {
             nearIdle = v.nearIdle;
             if (journal == null && !blocked) load(v);
             if (account != null && account.equals(v.name))
-                market.bindPaper(research, v.capacity == 8 && config.allowMembers());
+                market.bindPaper(research, v.capacity == 8 && config.allowMembers(), excludedItems());
             if (v.freshBank) v.freshBank = v.bankEpoch == Rs2Bank.getBankLiveEpoch()
                     && Rs2Bank.isOpen() && Rs2Bank.verifyBankMirrorAfterOpen(false, closedBankEpoch);
             if (Rs2Bank.isOpen()) access.arrived(ExchangeAccess.Target.BANK);
@@ -1599,6 +1619,7 @@ public final class StandaloneFlipperScript extends Script {
             retryAfter.values().removeIf(deadline -> deadline <= tickTime);
             ownedSlots = book.owned(v);
             updateResearch(v, tickTime);
+            updateEntryBlocker();
             if (showing) history.rate(session, runtimeSeconds(), book, availableCoins, capital());
             if (Microbot.pauseAllScripts.get()) {
                 history.takeStock();
@@ -1973,6 +1994,19 @@ public final class StandaloneFlipperScript extends Script {
                 && !Rs2GrandExchange.isOfferScreenOpen();
     }
 
+    static GrandExchangeSlots buySlot(SlotBook positions, View view, int item, GrandExchangeSlots[] slots) {
+        if (slots != null) for (GrandExchangeSlots slot : slots)
+            if (slot != null && positions.canOpen(view, slot.ordinal(), item)) return slot;
+        return null;
+    }
+
+    private static boolean stillAvailable(int slot) {
+        GrandExchangeSlots[] free = Rs2GrandExchange.getAvailableSlots();
+        if (free != null) for (GrandExchangeSlots candidate : free)
+            if (candidate != null && candidate.ordinal() == slot) return true;
+        return false;
+    }
+
     private boolean unchanged(View before, Trade trade, int held, SlotBook prior) {
         View after = snapshot();
         return ready()
@@ -1982,9 +2016,10 @@ public final class StandaloneFlipperScript extends Script {
                 && before.coins == after.coins
                 && after.capacity == before.capacity
                 && after.spaces == before.spaces
-                && (trade.phase != Trade.Phase.SELL_INTENT
-                        || Rs2GrandExchange.getAvailableSlot()
-                                == GrandExchangeSlots.values()[trade.slot])
+                // Microbot sells through inventory and chooses the first free slot itself.
+                && (trade.phase == Trade.Phase.SELL_INTENT
+                        ? Rs2GrandExchange.getAvailableSlot() == GrandExchangeSlots.values()[trade.slot]
+                        : stillAvailable(trade.slot))
                 && prior.vacant(after, trade.slot)
                 && (held != 0 || prior.canOpen(after, trade.slot, trade.item))
                 && !after.occupied.contains(trade.item)
@@ -2003,8 +2038,11 @@ public final class StandaloneFlipperScript extends Script {
         SlotBook before = book;
         StandaloneFlipperMarket.Quote q = pick.quote;
         if (!open() || !ready()) return;
-        GrandExchangeSlots slot = Rs2GrandExchange.getAvailableSlot();
-        if (slot == null || !before.canOpen(v, slot.ordinal(), q.id)) return;
+        GrandExchangeSlots slot = buySlot(before, v, q.id, Rs2GrandExchange.getAvailableSlots());
+        if (slot == null) {
+            report("No verified vacant buy slot - refreshing offers");
+            return;
+        }
         active =
                 new Trade(
                         q.id,

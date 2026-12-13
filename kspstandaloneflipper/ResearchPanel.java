@@ -25,10 +25,10 @@ final class ResearchPanel extends JPanel {
     }
     final AtomicReference<Request> pending = new AtomicReference<>();
     private final JTextArea text = new JTextArea("Enter up to eight comma-separated item IDs and refresh to inspect the account and compare virtual strategies.");
-    final DiscoveryPanel discovery;
+    final DiscoveryPanel discovery, paper;
     final StrategyPanel strategies = new StrategyPanel();
     final Charts charts = new Charts();
-    final JLabel state = new JLabel("Automatic research runs independently. Start paper controls a separate manual experiment.");
+    final JLabel state = new JLabel("Auto paper starts on fresh prices. Start, Resume and Stop control only the manual experiment.");
     private final JButton refresh = new JButton("Refresh report");
     private final JButton export = new JButton("Export report");
     private SwingWorker<Research.Report, Void> worker;
@@ -139,13 +139,16 @@ final class ResearchPanel extends JPanel {
         charts.setPreferredSize(new Dimension(900, 600));
         views.addTab("Charts", new JScrollPane(charts));
         discovery = new DiscoveryPanel(item);
+        paper = new DiscoveryPanel(item);
+        paper.table.moveColumn(14, 4);
+        views.addTab("Auto paper", paper);
         views.addTab("Automatic research", discovery);
         views.addTab("Strategy evaluation", strategies);
         executionText.setEditable(false);
         views.addTab("Execution", new JScrollPane(executionText));
         riskText.setEditable(false);
         views.addTab("Risk", new JScrollPane(riskText));
-        views.setSelectedComponent(discovery);
+        views.setSelectedComponent(paper);
         add(views);
         for (JButton button : List.of(refresh, start, resume, stop, apply, caps)) button.addActionListener(e -> {
             try {
@@ -230,6 +233,7 @@ final class ResearchPanel extends JPanel {
     void close() {
         closed = true;
         discovery.close();
+        paper.close();
         strategies.close();
         pending.set(null);
         if (worker != null) worker.cancel(true);

@@ -63,6 +63,8 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
                 "Available to trade",
                 script.availableCoins() < 0 ? "-" : gp(script.capital()),
                 Color.WHITE);
+        String blocker = script.entryBlocker();
+        if (!blocker.isEmpty()) wrapped(blocker, Color.ORANGE);
         line(
                 "Bank coins",
                 script.bankCoins < 0 ? "Unavailable" : gp(script.bankCoins),
