@@ -92,7 +92,7 @@ final class StandaloneFlipperPanel extends PluginPanel {
         boolean verified = coins >= 0 && script.presentationVerified();
         set(activity, "Runtime: " + String.format(Locale.ROOT, "%02d:%02d:%02d", seconds / 3600,
                 seconds / 60 % 60, seconds % 60) + "\nMode: "
-                + (script.executionEnabled() ? "Automatic" : "Scan only") + "\n" + script.status());
+                + (script.executionEnabled() ? "Automatic" : "Scan only") + "\n" + script.presentationStatus());
         StringBuilder finances = new StringBuilder();
         finances.append("Inventory: ").append(verified ? gp(coins) : "Unavailable");
         finances.append("\nAvailable to trade: ").append(verified ? gp(script.capital()) : "Unavailable");
@@ -118,7 +118,7 @@ final class StandaloneFlipperPanel extends PluginPanel {
         set(positions, rows.toString());
         long age = script.marketAgeSeconds();
         String blocker = script.entryBlocker();
-        set(diagnostics, "Client: " + (verified ? "Snapshot available" : script.status())
+        set(diagnostics, "Client: " + (verified ? "Snapshot available" : script.presentationStatus())
                 + "\nMarket: " + script.marketStatus()
                 + "\nQuote age: " + (age < 0 ? "Unavailable" : age + "s")
                 + "\nJournal: " + (verified ? script.journalStatus() : "Unavailable")

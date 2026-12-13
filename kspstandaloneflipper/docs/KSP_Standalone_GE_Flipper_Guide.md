@@ -1,6 +1,8 @@
 # KSP Standalone GE Flipper — How to Use
 
-## Native Microbot sidebar (v4.7.6)
+## Native Microbot sidebar (v4.7.7)
+
+Successful same-account transaction checks preserve dashboard visibility. Missing or mismatched account data invalidates financial presentation until the main worker verifies the account again. Unverified activity text displays client-data diagnostics instead of previous transaction details.
 
 Select the KSP Standalone GE Flipper icon in the Microbot sidebar to inspect runtime, inventory GP, available trading capital, committed capital, realized profit, managed offers and recovery holdings.
 

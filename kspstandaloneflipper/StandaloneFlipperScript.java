@@ -473,6 +473,11 @@ public final class StandaloneFlipperScript extends Script {
 
     private volatile boolean presentationVerified;
     boolean presentationVerified() { return presentationVerified; }
+    String presentationStatus() {
+        if (presentationVerified) return status;
+        String failure = snapshotFailure();
+        return failure.isEmpty() ? "Awaiting verified account data" : failure;
+    }
     private volatile String snapshotFailure = "Client snapshot not yet requested";
 
     String snapshotFailure() {
@@ -480,9 +485,8 @@ public final class StandaloneFlipperScript extends Script {
     }
 
     private View snapshot() {
-        presentationVerified = false;
         snapshotFailure = "Client-thread snapshot unavailable";
-        return Microbot.getClientThread()
+        View result = Microbot.getClientThread()
                 .runOnClientThreadOptional(
                         () -> {
                             View v = new View();
@@ -575,6 +579,20 @@ public final class StandaloneFlipperScript extends Script {
                             return v;
                         })
                 .orElse(null);
+        verifyPresentationSnapshot(result);
+        return result;
+    }
+
+    private void verifyPresentationSnapshot(View result) {
+        if (result == null || (account != null && !account.equals(result.name))) {
+            invalidatePresentation();
+        }
+    }
+
+    private void invalidatePresentation() {
+        presentationVerified = false;
+        if (showing) history.close();
+        showing = false;
     }
 
     private ExecutionModel execution = new ExecutionModel(Collections.emptyList(), 0);
@@ -618,11 +636,7 @@ public final class StandaloneFlipperScript extends Script {
     }
 
     private void refreshDashboardVisibility() {
-        if (!presentationVerified) {
-            if (showing) history.close();
-            showing = false;
-            return;
-        }
+        if (!presentationVerified) return;
         boolean requested = dashboardRequested.getAndSet(false);
         boolean previouslyShowing = showing;
         if (requested) {
@@ -1035,6 +1049,7 @@ public final class StandaloneFlipperScript extends Script {
             boolean unchanged = v.coins == transfer.inventory && v.bank == transfer.bank;
             if (receipt == SessionPolicy.Receipt.MISMATCH && !unchanged) {
                 blocked = true;
+                invalidatePresentation();
                 recoveryStatus = "Unconfirmed GP transfer";
                 return true;
             }
@@ -1678,7 +1693,6 @@ public final class StandaloneFlipperScript extends Script {
             View v = snapshot();
             if (!running) return;
             if (v == null) {
-                refreshDashboardVisibility();
                 paperInventory(null);
                 if (exchangeReturn.pending()) sessionAction = "Returning to GE";
                 returningOffer.clear();
@@ -1882,8 +1896,7 @@ public final class StandaloneFlipperScript extends Script {
                         ? journal.integrity() : "Journal I/O failed - inspect log";
                 recoveryStatus = journalStatus;
             } else recoveryStatus = "Client or ledger failure";
-            presentationVerified = false;
-            refreshDashboardVisibility();
+            invalidatePresentation();
             report("Trading stopped - check log");
             if (System.currentTimeMillis() >= nextErrorLog) {
                 nextErrorLog = System.currentTimeMillis() + 30000;
