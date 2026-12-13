@@ -1,4 +1,14 @@
-# KSP Standalone GE Flipper 4.7.5
+# KSP Standalone GE Flipper 4.7.6
+
+## Changes in 4.7.6
+
+- Defer account-specific dashboard publication until account identity and client data have been verified.
+- Mask unavailable account balances, profits, committed capital and managed positions.
+- Retain pending dashboard requests during temporary client-data failures.
+- Respect existing session and lifetime profit visibility settings in the sidebar.
+- Invalidate presentation after client or ledger failures.
+- Extend sidebar lifecycle regression coverage.
+- Preserve all 37 configuration keys and existing journal formats.
 
 ## Changes in 4.7.5
 

@@ -255,6 +255,7 @@ public final class StandaloneFlipperScript extends Script {
         inspectedStock.clear();
         funded = closingBank = showing = dashboardManuallyOpened = false;
         dashboardRequested.set(false);
+        presentationVerified = false;
         snapshotFailure = "Client snapshot not yet requested";
         access = new ExchangeAccess();
         withdrawing = null;
@@ -470,6 +471,8 @@ public final class StandaloneFlipperScript extends Script {
         }
     }
 
+    private volatile boolean presentationVerified;
+    boolean presentationVerified() { return presentationVerified; }
     private volatile String snapshotFailure = "Client snapshot not yet requested";
 
     String snapshotFailure() {
@@ -477,6 +480,7 @@ public final class StandaloneFlipperScript extends Script {
     }
 
     private View snapshot() {
+        presentationVerified = false;
         snapshotFailure = "Client-thread snapshot unavailable";
         return Microbot.getClientThread()
                 .runOnClientThreadOptional(
@@ -614,6 +618,11 @@ public final class StandaloneFlipperScript extends Script {
     }
 
     private void refreshDashboardVisibility() {
+        if (!presentationVerified) {
+            if (showing) history.close();
+            showing = false;
+            return;
+        }
         boolean requested = dashboardRequested.getAndSet(false);
         boolean previouslyShowing = showing;
         if (requested) {
@@ -1601,10 +1610,7 @@ public final class StandaloneFlipperScript extends Script {
         try {
             marketState = market.status();
             if (history.dismissed()) dashboardManuallyOpened = false;
-            if (Microbot.isLoggedIn() && (dashboardRequested.get()
-                    || showing != (config.showHistory() || dashboardManuallyOpened))) {
-                refreshDashboardVisibility();
-            }
+
             int mask = new Intelligence(config).mask;
             if (mask != intelligenceMask) {
                 intelligenceMask = mask;
@@ -1613,6 +1619,7 @@ public final class StandaloneFlipperScript extends Script {
                 nextComparison = nextDecisions = nextTable = 0;
             }
             if (!Microbot.isLoggedIn()) {
+                presentationVerified = false;
                 snapshotFailure = "Waiting for login";
                 dashboardManuallyOpened = false;
                 paperInventory(null);
@@ -1671,7 +1678,7 @@ public final class StandaloneFlipperScript extends Script {
             View v = snapshot();
             if (!running) return;
             if (v == null) {
-                if (showing != (config.showHistory() || dashboardManuallyOpened)) refreshDashboardVisibility();
+                refreshDashboardVisibility();
                 paperInventory(null);
                 if (exchangeReturn.pending()) sessionAction = "Returning to GE";
                 returningOffer.clear();
@@ -1734,6 +1741,9 @@ public final class StandaloneFlipperScript extends Script {
             limits.expire(tickTime);
             retryAfter.values().removeIf(deadline -> deadline <= tickTime);
             ownedSlots = book.owned(v);
+            presentationVerified = !blocked && journal != null && account != null && account.equals(v.name);
+            if (presentationVerified && (dashboardRequested.get()
+                    || showing != (config.showHistory() || dashboardManuallyOpened))) refreshDashboardVisibility();
             updateResearch(v, tickTime);
             updateEntryBlocker();
             if (showing) history.rate(session, runtimeSeconds(), book, availableCoins, capital());
@@ -1872,7 +1882,8 @@ public final class StandaloneFlipperScript extends Script {
                         ? journal.integrity() : "Journal I/O failed - inspect log";
                 recoveryStatus = journalStatus;
             } else recoveryStatus = "Client or ledger failure";
-            if (showing) history.feedback(recoveryStatus);
+            presentationVerified = false;
+            refreshDashboardVisibility();
             report("Trading stopped - check log");
             if (System.currentTimeMillis() >= nextErrorLog) {
                 nextErrorLog = System.currentTimeMillis() + 30000;
@@ -3009,6 +3020,7 @@ public final class StandaloneFlipperScript extends Script {
         currentTicket = 0;
         running = false;
         dashboardRequested.set(false);
+        presentationVerified = false;
         snapshotFailure = "Plugin stopped";
         try {
             logoutTitle.clear();

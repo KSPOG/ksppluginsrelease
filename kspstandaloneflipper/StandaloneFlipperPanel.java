@@ -71,7 +71,7 @@ final class StandaloneFlipperPanel extends PluginPanel {
         area.setWrapStyleWord(true);
         area.setOpaque(false);
         area.setFont(label.getFont().deriveFont(Font.PLAIN));
-        area.setForeground(label.getForeground().brighter());
+        area.setForeground(javax.swing.UIManager.getColor("Label.foreground"));
         area.setBorder(BorderFactory.createEmptyBorder(5, 0, 0, 0));
         area.setAlignmentX(LEFT_ALIGNMENT);
         section.add(area);
@@ -89,25 +89,31 @@ final class StandaloneFlipperPanel extends PluginPanel {
         SlotBook book = script.book;
         History.Stats session = script.session;
         History.Stats lifetime = script.lifetime;
-        boolean verified = coins >= 0 && script.snapshotFailure().isEmpty();
+        boolean verified = coins >= 0 && script.presentationVerified();
         set(activity, "Runtime: " + String.format(Locale.ROOT, "%02d:%02d:%02d", seconds / 3600,
                 seconds / 60 % 60, seconds % 60) + "\nMode: "
                 + (script.executionEnabled() ? "Automatic" : "Scan only") + "\n" + script.status());
-        set(accounting, "Inventory: " + (verified ? gp(coins) : "Unavailable")
-                + "\nAvailable to trade: " + (verified ? gp(script.capital()) : "Unavailable")
-                + "\nCommitted: " + gp(book.reserved)
-                + "\nSession realized: " + gp(session.net)
-                + "\nProfit/hour: " + gp(session.perHour(seconds))
-                + "\nLifetime realized: " + gp(lifetime.net));
+        StringBuilder finances = new StringBuilder();
+        finances.append("Inventory: ").append(verified ? gp(coins) : "Unavailable");
+        finances.append("\nAvailable to trade: ").append(verified ? gp(script.capital()) : "Unavailable");
+        finances.append("\nCommitted: ").append(verified ? gp(book.reserved) : "Unavailable");
+        if (script.showSession()) {
+            finances.append("\nSession realized: ").append(verified ? gp(session.net) : "Unavailable");
+            finances.append("\nProfit/hour: ").append(verified ? gp(session.perHour(seconds)) : "Unavailable");
+        }
+        if (script.showLifetime())
+            finances.append("\nLifetime realized: ").append(verified ? gp(lifetime.net) : "Unavailable");
+        set(accounting, finances.toString());
         StringBuilder rows = new StringBuilder();
-        rows.append("Occupied / free: ").append(verified
-                ? script.occupiedSlots() + " / " + script.freeSlots() : "Unavailable");
-        rows.append("\nRecovery holds: ").append(book.parked());
-        for (Trade trade : book.open) {
-            rows.append("\n\n").append(trade.name).append(" - ")
-                    .append(trade.recoveryHold() ? "HOLD" : trade.phase.name())
-                    .append("\nRequested / bought / sold: ").append(trade.requested)
-                    .append(" / ").append(trade.purchased).append(" / ").append(trade.sold);
+        rows.append("Occupied / free: ").append(verified ? script.occupiedSlots() + " / " + script.freeSlots() : "Unavailable");
+        rows.append("\nRecovery holds: ").append(verified ? Integer.toString(book.parked()) : "Unavailable");
+        if (verified) {
+            for (Trade trade : book.open) {
+                rows.append("\n\n").append(trade.name).append(" - ")
+                        .append(trade.recoveryHold() ? "HOLD" : trade.phase.name())
+                        .append("\nRequested / bought / sold: ").append(trade.requested)
+                        .append(" / ").append(trade.purchased).append(" / ").append(trade.sold);
+            }
         }
         set(positions, rows.toString());
         long age = script.marketAgeSeconds();
@@ -115,9 +121,9 @@ final class StandaloneFlipperPanel extends PluginPanel {
         set(diagnostics, "Client: " + (verified ? "Snapshot available" : script.status())
                 + "\nMarket: " + script.marketStatus()
                 + "\nQuote age: " + (age < 0 ? "Unavailable" : age + "s")
-                + "\nJournal: " + script.journalStatus()
-                + "\nRecovery: " + script.recoveryStatus()
-                + "\nBlocker: " + (blocker.isEmpty() ? "None reported" : blocker));
+                + "\nJournal: " + (verified ? script.journalStatus() : "Unavailable")
+                + "\nRecovery: " + (verified ? script.recoveryStatus() : "Unavailable")
+                + "\nBlocker: " + (!verified ? "Awaiting verified account data" : blocker.isEmpty() ? "None reported" : blocker));
     }
 
     private static void set(JTextArea target, String value) {
