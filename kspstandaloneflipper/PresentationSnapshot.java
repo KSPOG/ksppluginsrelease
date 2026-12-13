@@ -10,11 +10,28 @@ final class PresentationSnapshot {
     final long seconds, coins, capital, committed, sessionNet, lifetimeNet, profitPerHour;
     final int occupied, free, holds;
     final String status;
+    final String utilization, marketStatus, journalStatus, recoveryStatus, blocker;
+    final long managedExposure, unresolved, marketAge;
     final List<String> positions;
 
     PresentationSnapshot(boolean verified, long seconds, long coins, long capital, long committed,
             long sessionNet, long lifetimeNet, long profitPerHour, int occupied, int free, int holds,
             String status, List<String> positions) {
+        this(verified, seconds, coins, capital, committed, sessionNet, lifetimeNet, profitPerHour, occupied, free, holds, status, positions, -1, -1, "Unavailable", -1, "Unavailable", "Unavailable", "Unavailable", "Unavailable");
+    }
+
+    PresentationSnapshot(boolean verified, long seconds, long coins, long capital, long committed,
+            long sessionNet, long lifetimeNet, long profitPerHour, int occupied, int free, int holds,
+            String status, List<String> positions, long managedExposure, long unresolved, String utilization,
+            long marketAge, String marketStatus, String journalStatus, String recoveryStatus, String blocker) {
+        this.managedExposure = verified ? managedExposure : -1;
+        this.unresolved = verified ? unresolved : -1;
+        this.utilization = verified ? utilization : UNAVAILABLE;
+        this.marketAge = marketAge;
+        this.marketStatus = marketStatus;
+        this.journalStatus = verified ? journalStatus : UNAVAILABLE;
+        this.recoveryStatus = verified ? recoveryStatus : UNAVAILABLE;
+        this.blocker = verified ? blocker : "Awaiting verified account data";
         this.verified = verified;
         this.seconds = Math.max(0, seconds);
         this.coins = verified ? coins : -1;

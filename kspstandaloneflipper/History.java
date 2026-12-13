@@ -201,6 +201,13 @@ final class History {
         });
     }
 
+    void rate(PresentationSnapshot data) {
+        if (dismissed || GraphicsEnvironment.isHeadless()) return;
+        post(() -> {
+            if (profits != null) profits.presentation(data);
+        });
+    }
+
     static long start(long now, int period) {
         var date = Instant.ofEpochMilli(now).atZone(java.time.ZoneOffset.UTC).toLocalDate();
         if (period == 1) date = date.with(java.time.DayOfWeek.MONDAY);
@@ -234,7 +241,7 @@ final class History {
         post(epoch, () -> {
             if (frame == null) return;
             refreshRows(periods, data);
-            profits.render(snapshot, sessionSeries, session, seconds);
+            profits.renderHistory(snapshot, sessionSeries, session);
         });
     }
 

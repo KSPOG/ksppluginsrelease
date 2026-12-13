@@ -102,13 +102,13 @@ final class StandaloneFlipperPanel extends PluginPanel {
         rows.append("\nRecovery holds: ").append(data.recoveryHolds());
         for (String position : data.positions) rows.append("\n\n").append(position);
         set(positions, rows.toString());
-        long age = script.marketAgeSeconds();
-        String blocker = script.entryBlocker();
+        long age = data.marketAge;
+        String blocker = data.blocker;
         set(diagnostics, "Client: " + (verified ? "Snapshot available" : data.status)
-                + "\nMarket: " + script.marketStatus()
+                + "\nMarket: " + data.marketStatus
                 + "\nQuote age: " + (age < 0 ? "Unavailable" : age + "s")
-                + "\nJournal: " + (verified ? script.journalStatus() : "Unavailable")
-                + "\nRecovery: " + (verified ? script.recoveryStatus() : "Unavailable")
+                + "\nJournal: " + (verified ? data.journalStatus : "Unavailable")
+                + "\nRecovery: " + (verified ? data.recoveryStatus : "Unavailable")
                 + "\nBlocker: " + (!verified ? "Awaiting verified account data" : blocker.isEmpty() ? "None reported" : blocker));
     }
 
