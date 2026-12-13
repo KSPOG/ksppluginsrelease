@@ -943,6 +943,10 @@ final class History {
         return root;
     }
 
+    void reopen() {
+        dismissed = false;
+    }
+
     void dismiss() {
         dismissed = true;
         invalidateWindow();

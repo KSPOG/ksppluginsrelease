@@ -1,0 +1,83 @@
+package net.runelite.client.plugins.microbot.kspstandaloneflipper;
+
+import java.awt.Component;
+import java.awt.Container;
+import java.lang.reflect.Field;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import javax.swing.JButton;
+import javax.swing.JTextArea;
+import javax.swing.SwingUtilities;
+import javax.swing.Timer;
+
+public final class SidebarLifecycleTest {
+    private static Object field(Object target, String name) throws Exception {
+        Field f = target.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        return f.get(target);
+    }
+
+    private static <T extends Component> T find(Container parent, Class<T> type) {
+        for (Component child : parent.getComponents()) {
+            if (type.isInstance(child)) return type.cast(child);
+            if (child instanceof Container) {
+                T match = find((Container) child, type);
+                if (match != null) return match;
+            }
+        }
+        return null;
+    }
+
+    public static void main(String[] args) throws Exception {
+        StandaloneFlipperScript script = new StandaloneFlipperScript(null,
+                new StandaloneFlipperConfig() {});
+        AtomicInteger requests = new AtomicInteger();
+        SwingUtilities.invokeAndWait(() -> {
+            try {
+                StandaloneFlipperPanel panel = new StandaloneFlipperPanel(script, () -> {
+                    requests.incrementAndGet();
+                    script.requestDashboard();
+                });
+                Timer timer = (Timer) field(panel, "refresh");
+                try {
+                    assert !timer.isRunning();
+                    assert timer.isCoalesce();
+                    assert timer.getDelay() == 1000;
+                    JTextArea accounting = (JTextArea) field(panel, "accounting");
+                    JTextArea positions = (JTextArea) field(panel, "positions");
+                    assert accounting.getText().contains("Inventory: Unavailable");
+                    assert accounting.getText().contains("Available to trade: Unavailable");
+                    assert positions.getText().contains("Occupied / free: Unavailable");
+                    assert !accounting.isEditable();
+                    JButton open = find(panel, JButton.class);
+                    assert open != null;
+                    assert open.getText().equals("Open Advanced Dashboard");
+                    open.doClick(0);
+                    assert requests.get() == 1;
+                    assert ((AtomicBoolean) field(script, "dashboardRequested")).get();
+                    panel.start();
+                    assert timer.isRunning();
+                    panel.start();
+                    assert timer.isRunning();
+                    panel.stop();
+                    assert !timer.isRunning();
+                } finally {
+                    panel.stop();
+                }
+                assert StandaloneFlipperPanel.icon().getWidth() == 16;
+                assert StandaloneFlipperPanel.icon().getHeight() == 16;
+                History history = new History();
+                assert !history.dismissed();
+                history.dismiss();
+                assert history.dismissed();
+                history.reopen();
+                assert !history.dismissed();
+                history.close();
+                assert !history.dismissed();
+            } catch (Exception failure) {
+                throw new AssertionError(failure);
+            }
+        });
+        System.out.println("Native sidebar initialization, unavailable-data presentation, dashboard requests, dismissal and timer cleanup passed");
+    }
+}

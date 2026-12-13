@@ -7,6 +7,9 @@ import net.runelite.client.config.ConfigManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.ui.overlay.OverlayManager;
+import net.runelite.client.ui.ClientToolbar;
+import net.runelite.client.ui.NavigationButton;
+import javax.swing.SwingUtilities;
 
 @PluginDescriptor(
         name = "<html>[<font color=#b8f704>KSP</font>] Standalone GE Flipper",
@@ -18,7 +21,7 @@ import net.runelite.client.ui.overlay.OverlayManager;
         enabledByDefault = false,
         isExternal = true)
 public final class StandaloneFlipperPlugin extends Plugin {
-    public static final String VERSION = "4.7.4";
+    public static final String VERSION = "4.7.5";
     @Inject private StandaloneFlipperScript script;
     @Inject private StandaloneFlipperOverlay overlay;
     @Inject private OverlayManager overlays;
@@ -32,19 +35,63 @@ public final class StandaloneFlipperPlugin extends Plugin {
         return manager.getConfig(StandaloneFlipperConfig.class);
     }
 
+    @Inject private ClientToolbar toolbar;
+    private StandaloneFlipperPanel panel;
+    private NavigationButton navigation;
+    private final java.util.concurrent.atomic.AtomicLong uiGeneration =
+            new java.util.concurrent.atomic.AtomicLong();
+
     @Override
     protected void startUp() {
         try {
             script.run();
             overlays.add(overlay);
+            long generation = uiGeneration.incrementAndGet();
+            onEdt(() -> {
+                if (uiGeneration.get() != generation) return;
+                removeSidebar();
+                try {
+                    panel = new StandaloneFlipperPanel(script, script::requestDashboard);
+                    navigation = NavigationButton.builder()
+                            .tooltip("KSP Standalone GE Flipper")
+                            .priority(20)
+                            .icon(StandaloneFlipperPanel.icon())
+                            .panel(panel)
+                            .build();
+                    toolbar.addNavigation(navigation);
+                    panel.start();
+                } catch (RuntimeException failure) {
+                    removeSidebar();
+                    org.slf4j.LoggerFactory.getLogger(StandaloneFlipperPlugin.class)
+                            .warn("Standalone Flipper | sidebar initialization failed", failure);
+                }
+            });
         } catch (RuntimeException | Error failure) {
-            script.shutdown();
+            shutDown();
             throw failure;
+        }
+    }
+
+    private static void onEdt(Runnable task) {
+        if (SwingUtilities.isEventDispatchThread()) task.run();
+        else SwingUtilities.invokeLater(task);
+    }
+
+    private void removeSidebar() {
+        if (panel != null) {
+            panel.stop();
+            panel = null;
+        }
+        if (navigation != null) {
+            toolbar.removeNavigation(navigation);
+            navigation = null;
         }
     }
 
     @Override
     protected void shutDown() {
+        uiGeneration.incrementAndGet();
+        onEdt(this::removeSidebar);
         try {
             if (script != null) script.shutdown();
         } finally {
