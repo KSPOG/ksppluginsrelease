@@ -754,10 +754,7 @@ public final class StandaloneFlipperScript extends Script {
 
     String sessionLine() {
         if (rest.phase == SessionPolicy.Rest.Phase.ONLINE) return sessionAction;
-        return rest.phase
-                + " "
-                + Math.max(0, (rest.deadline - System.currentTimeMillis()) / 1000)
-                + "s";
+        return rest.phase + " " + SessionPolicy.countdown(rest.deadline, System.currentTimeMillis());
     }
 
     private boolean sessionAllowed() {
@@ -1192,7 +1189,7 @@ public final class StandaloneFlipperScript extends Script {
         AdaptivePolicy p = policy(book);
         return SessionPolicy.Wait.shortest(book, t -> {
             StandaloneFlipperMarket.Quote q = market.quote(t.item);
-            if (q == null) return SessionPolicy.Wait.blocked(t, "no current quote");
+            if (q == null) return SessionPolicy.precheck(t, null);
             AdaptivePolicy.Rules r = p.rules(q);
             boolean deviation = r.deviation > 0 && p.observedDeviation(q) > r.deviation;
             return SessionPolicy.waitFor(
@@ -1405,9 +1402,12 @@ public final class StandaloneFlipperScript extends Script {
             return;
         }
         SessionPolicy.Wait wait = marketWait(now);
-        if (rest.shorten(now, wait.millis)) {
-            LOG.info("Standalone Flipper | smart wait shortened reason={} seconds={}",
-                    wait.reason, wait.millis / 1000);
+        long planned = rest.deadline;
+        boolean recalled = rest.monitor(now, wait);
+        if (rest.diagnosticDue(now, wait)) {
+            LOG.info("Standalone Flipper | offline decision={} remaining={} plannedReturnMs={} observation={}",
+                    recalled ? "urgent return" : now >= planned ? "deadline reached" : "keep deadline",
+                    SessionPolicy.countdown(rest.deadline, now), planned, wait.reason);
         }
         report("Smart wait - offline");
         if (now < rest.deadline) return;
