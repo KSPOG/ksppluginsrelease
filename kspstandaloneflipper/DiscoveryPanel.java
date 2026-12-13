@@ -49,7 +49,7 @@ final class DiscoveryPanel extends JPanel {
                 case 10: return p.wallet.held;
                 case 11: return ranking.settlements(p.id);
                 case 12: return ranking.settledProfit(p.id);
-                case 13: return java.time.Instant.ofEpochMilli(p.wallet.last).toString().substring(0, 19).replace('T', ' ');
+                case 13: return java.time.Instant.ofEpochMilli(p.lastObservation()).toString().substring(0, 19).replace('T', ' ');
                 case 14: return p.wallet.requested;
                 default: throw new IndexOutOfBoundsException();
             }

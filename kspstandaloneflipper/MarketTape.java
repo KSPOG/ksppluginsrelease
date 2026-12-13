@@ -42,6 +42,10 @@ final class MarketTape {
         return RiskStore.update(dir, quotes, now, degraded);
     }
 
+    RiskModel fallbackRisk(Collection<StandaloneFlipperMarket.Quote> quotes, long now, long bucket) {
+        return RiskStore.update(dir, quotes, now, true, bucket);
+    }
+
     static final long MAX_ARCHIVE = 96L * 1024 * 1024;
     volatile String resources = "Awaiting archive inventory";
     private long written = -1;

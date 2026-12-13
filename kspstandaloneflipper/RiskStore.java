@@ -76,6 +76,11 @@ final class RiskStore {
     }
 
     static RiskModel update(Path dir, Collection<StandaloneFlipperMarket.Quote> quotes, long now, boolean degraded) {
+        return update(dir, quotes, now, degraded, 0);
+    }
+
+    static RiskModel update(Path dir, Collection<StandaloneFlipperMarket.Quote> quotes, long now,
+            boolean degraded, long verifiedBucket) {
         try {
             Files.createDirectories(dir);
             Path file = dir.resolve("risk-v1.bin");
@@ -94,8 +99,8 @@ final class RiskStore {
                     return reset;
                 }
                 if (prior.time > now / 1000) throw new IOException("Future risk snapshot");
-                if (degraded) return prior;
-                RiskModel next = prior.observe(quotes, now);
+                if (degraded && (verifiedBucket == 0 || prior == EMPTY)) return prior;
+                RiskModel next = degraded ? prior.fallback(quotes, now, verifiedBucket) : prior.observe(quotes, now);
                 // Unchanged public evidence need not rotate the compressed file every minute.
                 if (next.memberGate != prior.memberGate || next.market != prior.market || !next.items.equals(prior.items) || prior == EMPTY)
                     save(file, next);

@@ -137,7 +137,9 @@ public final class CompatibilityTest {
                         "smartWaiting",
                         "waitMinutes",
                         "restMinutes"));
-        assert keys.size() == 32
+        assert keys.size() == 37
+                && keys.containsAll(Set.of("automaticPaperTrading", "useResearchData",
+                        "adaptivePricing", "adaptiveOfferTiming", "adaptiveMarketRisk"))
                 && keys.containsAll(
                         Set.of(
                                 "automatic",
