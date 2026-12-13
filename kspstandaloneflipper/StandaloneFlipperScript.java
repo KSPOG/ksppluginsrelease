@@ -2777,13 +2777,20 @@ public final class StandaloneFlipperScript extends Script {
                         : excluded.contains(q.id) ? ScanAudit.Reason.EXCLUDED
                         : p.capitalAuto && p.protection.model.percent(q.id) == 0 ? ScanAudit.Reason.ITEM_RISK : null;
                 if (blocked != null) {
+                    if (blocked == ScanAudit.Reason.ITEM_RISK)
+                        audit.riskBlock(p.protection.model.items.get(q.id));
                     audit.reject(blocked, q);
                     continue;
                 }
                 AdaptivePolicy.Rules r = p.rules(q);
                 if (q.analysis.liquidity < Math.max(1, r.volume) && pass == 0) {
                     audit.reject(ScanAudit.Reason.FLOW, q);
-                    if (!simulate && slots > 0 && cash > 0 && p.secondaryFlow(q)) audit.consider(q);
+                    if (!simulate) {
+                        int floor = p.retryFloor(q, now);
+                        String reason = p.retryBlock(q, floor);
+                        audit.flow(q, r.volume, floor, reason);
+                        if (slots > 0 && cash > 0 && reason == null) audit.consider(q);
+                    }
                     continue;
                 }
                 if (r.deviation > 0 && p.observedDeviation(q) > r.deviation) {
@@ -2847,6 +2854,7 @@ public final class StandaloneFlipperScript extends Script {
                                 remaining,
                                 Math.max(1, r.quantity),
                                 q.analysis.liquidity);
+                if (pass == 1) qty = p.retryQuantity(q, qty);
                 if (rebid) qty = Math.min(qty, refunded.requested);
                 int categoryCash = caps.cash(q.name);
                 int ceiling = categoryCash / prices.buy;
@@ -2889,6 +2897,7 @@ public final class StandaloneFlipperScript extends Script {
         }
         int scanned = audit.scanned();
         if (simulate) return top.snapshot(now, scanned, eligible, "").best();
+        audit.skipped(eligible, slots, cash, p.marketAuto);
         List<String> details = audit.details();
         String filters = (cash == 0 ? p.capitalReason() + " | " : "") + String.join(" | ", details);
         MarketScan result =
