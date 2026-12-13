@@ -1,4 +1,12 @@
-# KSP Standalone GE Flipper 4.7.10
+# KSP Standalone GE Flipper 4.7.11
+
+## Changes in 4.7.11
+
+- Shared immutable presentation snapshots for the sidebar and overlay.
+- Consistent runtime, GP, slot and recovery-hold formatting.
+- Account-specific presentation invalidation during lifecycle transitions.
+- Dashboard balance values captured before asynchronous Swing rendering.
+- Added presentation immutability and unavailable-data regression coverage.
 
 ## Changes in 4.7.10
 

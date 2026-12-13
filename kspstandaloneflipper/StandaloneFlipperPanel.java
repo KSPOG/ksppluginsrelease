@@ -84,41 +84,27 @@ final class StandaloneFlipperPanel extends PluginPanel {
     void stop() { refresh.stop(); }
 
     private void update() {
-        long seconds = script.runtimeSeconds();
-        int coins = script.availableCoins();
-        SlotBook book = script.book;
-        History.Stats session = script.session;
-        History.Stats lifetime = script.lifetime;
-        boolean verified = coins >= 0 && script.presentationVerified();
-        set(activity, "Runtime: " + String.format(Locale.ROOT, "%02d:%02d:%02d", seconds / 3600,
-                seconds / 60 % 60, seconds % 60) + "\nMode: "
-                + (script.executionEnabled() ? "Automatic" : "Scan only") + "\n" + script.presentationStatus());
+        PresentationSnapshot data = script.presentation();
+        boolean verified = data.verified;
+        set(activity, "Runtime: " + data.runtime() + "\nMode: " + (script.executionEnabled() ? "Automatic" : "Scan only") + "\n" + data.status);
         StringBuilder finances = new StringBuilder();
-        finances.append("Inventory: ").append(verified ? gp(coins) : "Unavailable");
-        finances.append("\nAvailable to trade: ").append(verified ? gp(script.capital()) : "Unavailable");
-        finances.append("\nCommitted: ").append(verified ? gp(book.reserved) : "Unavailable");
+        finances.append("Inventory: ").append(data.gp(data.coins));
+        finances.append("\nAvailable to trade: ").append(data.gp(data.capital));
+        finances.append("\nCommitted: ").append(data.gp(data.committed));
         if (script.showSession()) {
-            finances.append("\nSession realized: ").append(verified ? gp(session.net) : "Unavailable");
-            finances.append("\nProfit/hour: ").append(verified ? gp(session.perHour(seconds)) : "Unavailable");
+            finances.append("\nSession realized: ").append(data.gp(data.sessionNet));
+            finances.append("\nProfit/hour: ").append(data.gp(data.profitPerHour));
         }
-        if (script.showLifetime())
-            finances.append("\nLifetime realized: ").append(verified ? gp(lifetime.net) : "Unavailable");
+        if (script.showLifetime()) finances.append("\nLifetime realized: ").append(data.gp(data.lifetimeNet));
         set(accounting, finances.toString());
         StringBuilder rows = new StringBuilder();
-        rows.append("Occupied / free: ").append(verified ? script.occupiedSlots() + " / " + script.freeSlots() : "Unavailable");
-        rows.append("\nRecovery holds: ").append(verified ? Integer.toString(book.parked()) : "Unavailable");
-        if (verified) {
-            for (Trade trade : book.open) {
-                rows.append("\n\n").append(trade.name).append(" - ")
-                        .append(trade.recoveryHold() ? "HOLD" : trade.phase.name())
-                        .append("\nRequested / bought / sold: ").append(trade.requested)
-                        .append(" / ").append(trade.purchased).append(" / ").append(trade.sold);
-            }
-        }
+        rows.append("Occupied / free: ").append(data.slots());
+        rows.append("\nRecovery holds: ").append(data.recoveryHolds());
+        for (String position : data.positions) rows.append("\n\n").append(position);
         set(positions, rows.toString());
         long age = script.marketAgeSeconds();
         String blocker = script.entryBlocker();
-        set(diagnostics, "Client: " + (verified ? "Snapshot available" : script.presentationStatus())
+        set(diagnostics, "Client: " + (verified ? "Snapshot available" : data.status)
                 + "\nMarket: " + script.marketStatus()
                 + "\nQuote age: " + (age < 0 ? "Unavailable" : age + "s")
                 + "\nJournal: " + (verified ? script.journalStatus() : "Unavailable")

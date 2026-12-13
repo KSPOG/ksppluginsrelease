@@ -196,12 +196,17 @@ final class ProfitDashboard {
     }
 
     void balances(SlotBook book, int coins, int cash) {
-        utilization.setText(book.utilization(coins));
+        balances(book.utilization(coins), coins, book.reserved, coins < 0 ? -1 : cash,
+                coins < 0 ? -1 : coins + book.managedExposure, book.unresolved);
+    }
+
+    void balances(String utilizationText, long coins, long reserved, long cash, long exposure, long unresolvedValue) {
+        utilization.setText(utilizationText);
         display(inventory, coins);
-        display(committed, book.reserved);
-        display(available, coins < 0 ? -1 : cash);
-        display(managed, coins < 0 ? -1 : coins + book.managedExposure);
-        display(unresolved, book.unresolved);
+        display(committed, reserved);
+        display(available, cash);
+        display(managed, exposure);
+        display(unresolved, unresolvedValue);
     }
 
     ProfitDashboard() {

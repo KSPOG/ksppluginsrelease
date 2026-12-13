@@ -189,10 +189,15 @@ final class History {
 
     void rate(Stats session, long seconds, SlotBook book, int inventory, int available) {
         if (dismissed || GraphicsEnvironment.isHeadless()) return;
+        String utilization = book.utilization(inventory);
+        long reserved = book.reserved;
+        long cash = inventory < 0 ? -1 : available;
+        long exposure = inventory < 0 ? -1 : inventory + book.managedExposure;
+        long unresolved = book.unresolved;
         post(() -> {
             if (profits == null) return;
             profits.rate(session, seconds);
-            profits.balances(book, inventory, available);
+            profits.balances(utilization, inventory, reserved, cash, exposure, unresolved);
         });
     }
 
