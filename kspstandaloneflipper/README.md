@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 4.6.1
+# KSP Standalone GE Flipper 4.6.2
 
 [Illustrated user guide](docs/KSP_Standalone_GE_Flipper_Guide.md) · Setup, settings, overlay and dashboard screenshots
 
@@ -507,6 +507,24 @@ Invalid active capital, quantity, pricing, loss and exclusion settings pause new
 funding. Correct the setting shown in the status. Pending transfers and owned offers
 continue to reconcile. The scanner rechecks eligibility after saving an intent.
 
+## Live regression fixes in 4.6.2
+
+- **Decisions** and scan logs distinguish inventory GP from spendable GP.
+  With 441,762 inventory GP and 18,290 committed, Balanced manages 460,052 GP.
+  Its normal 10% reserve rounds up to 46,006 GP, leaving 395,756 GP before
+  further restrictions. A market pause can still reduce that figure to zero.
+- Automatic capital can recover in 25-point steps toward a partially restricted
+  market ceiling. Each step still requires three observations at least five
+  minutes apart with 20 fresh healthy items. Individual item gates, hard stops,
+  loss protection and manual limits remain independent.
+- An unchanged stale sell offer without a safe repricing option yields to other
+  slots. A fill, changed slot or terminal offer immediately takes precedence.
+  Smart Logout may wait one minute on a protected sale despite price deviation
+  or a due stale check. Fresh prices, liquidity, crash, imminent fill, account,
+  login and interface checks still apply. No sale price is changed by waiting.
+- Strategy evaluation uses 48 five-minute samples. Portfolio correlations and
+  long-term reports continue using hourly history.
+
 ## Release qualification in 4.6.1
 
 - Journal replay and new writes reject invalid withdrawal intents and changes
@@ -646,13 +664,13 @@ if its later sale needs review.
 ## Autonomous strategy evaluation in 4.2.0
 
 **Research → Strategy evaluation** compares up to 256 fresh items by slower-side
-liquidity using the existing hourly market archive. It runs on the market worker
+liquidity using a rolling five-minute archive. It runs on the market worker
 during execution, REVIEW and Smart Logout, including when the dashboard is closed.
 It makes no additional network requests or GE calls.
 
-- Each item needs 48 consecutive hourly observations through the current UTC hour.
+- Each item needs 48 consecutive five-minute observations with both quote clocks advancing.
   Balanced and Aggressive each test 75%, 100% and 125% of their usual inward price
-  steps. Conservative has no inward step. Each 12-hour block starts afresh with
+  steps. Conservative has no inward step. Each 12-sample block starts afresh with
   100 million virtual GP per variant. The paper simulator applies tax, delayed
   fills, volume participation, four-hour buy limits and timed exits.
 - Score in GP equals realized net less peak-to-trough drawdown and ending stock
@@ -666,14 +684,14 @@ It makes no additional network requests or GE calls.
 - Only a qualifying new entry with positive recent research, automatic market
   settings, flat trend, confidence of at least 60 and healthy market history can
   use a validated target. Move 40% toward it, at most ten percentage points within
-  the existing 75–125% range. The result expires after 90 minutes. Original and
+  the existing 75–125% range. The result expires after 10 minutes. Original and
   adjusted profit checks apply even after basket resizing. Members priority,
   exposure limits, retries, exits and journal settlement remain independent.
-- The local market-v1/strategy-v1.bin cache contains the latest trials. Restart
+- The local market-v1/strategy-5m/strategy-v1.bin cache contains the latest trials. Restart
   reuse requires the same model version, item identity and SHA-256 digest of all
   inputs. A corrupt file is rebuilt from the archive. Missing evidence or a cache
   failure leaves existing pricing in effect. Results are historical simulations.
-  Hourly prices cannot establish queue position or guarantee fills.
+  Sampled prices cannot establish queue position or guarantee fills.
 
 ## Portfolio optimization in 4.1.0
 
@@ -750,7 +768,7 @@ Members-first sorting and F2P fallback stay in effect.
 ## Automatic public research
 
 Start the plugin and open **Research → Automatic research** to see progress.
-[Read the illustrated walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-461).
+[Read the illustrated walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-462).
 
 - **Discovery** runs on the existing public market worker in scan and execution modes,
   even with the dashboard closed. A successful hourly-backed feed refresh supplies up
@@ -818,9 +836,9 @@ Closed history remains available for reporting and export.
 - The report worker caches chart ranges and up to 1,538 extrema-preserving indices per
   line. Tab repaints reuse those indices. Settlement totals retain full precision.
 
-## Research and portfolio controls (M6–M10, v4.6.1)
+## Research and portfolio controls (M6–M10, v4.6.2)
 
-See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-461).
+See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-462).
 The 32 existing config keys are unchanged. The optional profile field in a trade is absent
 in older journals. Analysis runs on demand outside the game thread.
 
@@ -890,9 +908,9 @@ to build on relevant pushes to dev. Manual dispatch also requires the dev ref.
 Pull requests never receive dependency URLs through this workflow.
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 96 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 99 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 4.6.1 is a development build
+profile return and hot unload require in-client validation. Version 4.6.2 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -900,7 +918,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 4.6.1 |
+| Area | Existing flipper | Standalone 4.6.2 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 32 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |

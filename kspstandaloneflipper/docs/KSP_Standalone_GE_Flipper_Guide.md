@@ -392,7 +392,16 @@ before intervening. Avoid moving GP during verification.
    If a balance or quantity differs, check GE history and bank stock before any manual
    action. The plugin keeps uncertain exposure reserved. Never archive solely to clear a slot.
 
-## Use Research in 4.6.1
+## Use Research in 4.6.2
+
+### Check why trading GP is zero
+
+Open **Decisions** and read **Budget / committed** and **Portfolio stress**.
+Inventory GP is your cash stack. Available GP also accounts for reserves, open
+positions and the current risk ceiling. For a market pause, check **Research →
+Risk** for recovery progress. Keep the saved risk data intact. A protected sale
+can stay at its current price while other slots trade. Smart Logout checks all
+managed slots and may return after one minute to recheck that sale.
 
 ### Upgrade with an existing journal
 
@@ -500,10 +509,10 @@ public market worker continues during Smart Logout and transaction review.
    paper balance is required. Leave **Execute offers** off to observe only.
    Closing the dashboard, turning execution on, Smart Logout and REVIEW all leave
    the public market worker running while the plugin stays active.
-2. Sort **Hours** to check progress. A missing hour breaks the consecutive series.
+2. Sort **5m samples** to check progress. A gap restarts the consecutive series.
    The plugin uses existing saved observations after a restart. It tracks up to
-   256 liquid items each hour, so a particular item may be absent.
-3. At 48 hours, compare the two profile rows. The three GP columns show combined
+   256 liquid items every five minutes, so a particular item may be absent.
+3. After 48 samples (about four hours), compare the two profile rows. The three GP columns show combined
    risk-adjusted test scores after fees and loss penalties. **100%** is the normal
    step. With a normal 8 GP step, **75%** moves 6 GP inside each side of the
    spread and **125%** moves 10 GP. These scores are virtual.

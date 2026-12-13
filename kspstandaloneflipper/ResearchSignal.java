@@ -80,7 +80,7 @@ final class ResearchSignal {
             return this;
         StrategyBook.Item item = book.items.get(q.id);
         if (item == null || !q.name.equals(item.name) || q.members != item.members
-                || now < item.last || now - item.last >= 90 * 60000L
+                || now < item.last || now - item.last >= 2 * MarketTape.FIVE
                 || Math.min(q.lowTime, q.highTime) < item.last / 1000) return this;
         StrategyEvaluation test = item.result(profile);
         if (test == null || test.selected == StrategyEvaluation.BASE) return this;

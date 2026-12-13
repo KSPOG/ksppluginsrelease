@@ -211,6 +211,12 @@ final class SlotBook {
             boolean cancel,
             int cursor,
             Map<String, Long> retryAfter) {
+        return next(v, now, stale, cancel, cursor, retryAfter, t -> false);
+    }
+
+    Trade next(StandaloneFlipperScript.View v, long now, java.util.function.ToIntFunction<Trade> stale,
+            boolean cancel, int cursor, Map<String, Long> retryAfter,
+            java.util.function.Predicate<Trade> protectedSale) {
         Trade best = null;
         int priority = Integer.MAX_VALUE;
         for (int i = 0; i < open.size(); i++) {
@@ -227,6 +233,8 @@ final class SlotBook {
                             stale.applyAsInt(t),
                             cancel,
                             retryAfter.getOrDefault(t.id, 0L) > now);
+            // Only skip unchanged stale sales. Slot changes, fills and receipts win first.
+            if (p == 4 && t.phase == Trade.Phase.SELLING && protectedSale.test(t)) continue;
             if (p < priority) {
                 best = t;
                 priority = p;

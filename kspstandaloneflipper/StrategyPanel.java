@@ -6,17 +6,17 @@ import java.util.List;
 import javax.swing.*;
 import javax.swing.table.AbstractTableModel;
 
-/** Hourly public comparisons. The live strategy is still subject to the Decisions checks. */
+/** Five-minute public comparisons. The live strategy is still subject to the Decisions checks. */
 final class StrategyPanel extends JPanel {
     private static final long serialVersionUID = 1L;
-    private final JLabel status = new JLabel("Waiting for the hourly market archive");
+    private final JLabel status = new JLabel("Waiting for five-minute observations");
     final Rows model = new Rows();
     private StrategyBook last;
     private boolean closed;
 
     static final class Rows extends AbstractTableModel {
         private static final long serialVersionUID = 1L;
-        private static final String[] HEADERS = {"Item", "ID", "Hours", "Profile", "75% GP",
+        private static final String[] HEADERS = {"Item", "ID", "5m samples", "Profile", "75% GP",
                 "100% GP", "125% GP", "Passes", "Evaluation"};
         private final List<Object[]> rows = new ArrayList<>();
         public int getRowCount() { return rows.size(); }
@@ -32,7 +32,7 @@ final class StrategyPanel extends JPanel {
             rows.clear();
             book.items.forEach((id, item) -> {
                 if (item.results.isEmpty()) rows.add(new Object[]{item.name, id, item.samples,
-                        "—", null, null, null, null, "Need 48 consecutive hours"});
+                        "—", null, null, null, null, "Need 48 consecutive 5m samples"});
                 for (var test : item.results) rows.add(new Object[]{item.name, id, item.samples,
                         test.profile.name(), test.scores[0], test.scores[1], test.scores[2],
                         test.passed, test.reason});

@@ -201,6 +201,17 @@ final class AdaptivePolicy {
         return new Rules(margin, volume, age, deviation, crash, roi, quantity, allocation, pricing);
     }
 
+    String capitalReason() {
+        if (pauseSeconds > 0) return "Loss pause " + pauseSeconds + "s";
+        if (capitalAuto && protection.model.market.percent == 0)
+            return "Market pause • " + protection.model.status + " • recovery "
+                    + protection.model.market.clean + "/3";
+        if (cash == 0 && capitalAuto && protection.remainingHundredths < 20)
+            return "Stress allowance exhausted";
+        if (cash == 0) return "Reserve or exposure limit • reserve " + reserve + " GP • budget " + budget + " GP";
+        return capitalAuto ? "Automatic ceiling " + exposurePercent + "%" : "Manual budget";
+    }
+
     java.util.List<Object[]> decisions(MarketScan scan, long reserved) {
         java.util.List<Object[]> rows = new java.util.ArrayList<>();
         String capital = capitalAuto ? profile.name() : "Manual";
@@ -221,7 +232,7 @@ final class AdaptivePolicy {
                 new Object[] {
                     "Budget / committed",
                     budget + " / " + reserved + " GP",
-                    "Spendable now: " + cash + " GP"
+                    "Spendable now: " + cash + " GP • " + capitalReason()
                 });
         rows.add(new Object[] {"Realized drawdown", ranking.drawdownLabel(),
                 ranking.peakCapital() == 0 ? "Waiting for a funded settlement"

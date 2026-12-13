@@ -30,7 +30,10 @@ final class MarketTape {
         double mid() { return (low + (double) high) / 2; }
     }
 
+    static final long FIVE = 300000L;
     private final Path dir;
+    private final long interval;
+    private MarketTape shortTape;
     AutoResearch automated() {
         return new AutoResearch(dir.resolve("auto-v1"));
     }
@@ -53,7 +56,7 @@ final class MarketTape {
                 if (!name.matches("(0|[1-9][0-9]{0,11})[.]gz")
                         || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) continue;
                 long stamp = Long.parseLong(name.substring(0, name.length() - 3));
-                if (stamp < hour - 720) {
+                if (stamp < hour - (interval == FIVE ? 47 : 720)) {
                     Files.deleteIfExists(path);
                 } else if (stamp <= hour) {
                     samples.put(stamp, path);
@@ -66,7 +69,7 @@ final class MarketTape {
             bytes -= Files.size(oldest);
             Files.deleteIfExists(oldest);
         }
-        resources = samples.size() + " hourly files • " + ((bytes + 1023) / 1024) + " KiB / 96 MiB";
+        resources = samples.size() + (interval == HOUR ? " hourly files • " : " five-minute files • ") + ((bytes + 1023) / 1024) + " KiB / 96 MiB";
     }
     volatile PortfolioHistory portfolio = PortfolioHistory.EMPTY;
     volatile StrategyBook strategies = StrategyBook.EMPTY;
@@ -78,23 +81,47 @@ final class MarketTape {
                 .limit(4096).forEach(q -> ids.add(q.id));
         try {
             Window window = read(ids, now, PortfolioHistory.HOURS);
-            portfolio = new PortfolioHistory(window, now);
-            strategies = StrategyBook.update(dir, quotes, window, now);
+            if (interval == HOUR) portfolio = new PortfolioHistory(window, now);
+            if (shortTape == null) strategies = StrategyBook.update(dir, quotes, window, now, interval);
         } catch (InterruptedException stopped) {
             Thread.currentThread().interrupt();
         }
     }
     volatile String status = "Waiting for hourly sample";
 
-    MarketTape(Path dir) { this.dir = dir; }
+    MarketTape(Path dir) { this(dir, HOUR); }
+
+    private MarketTape(Path dir, long interval) {
+        this.dir = dir;
+        this.interval = interval;
+    }
+
+    // Keep correlation history hourly. Never substitute hourly data for a missing short sample.
+    void recordLive(Collection<StandaloneFlipperMarket.Quote> quotes, long now) {
+        if (shortTape == null) shortTape = new MarketTape(dir.resolve("strategy-5m"), FIVE);
+        record(quotes, now);
+        if (Thread.currentThread().isInterrupted()) return;
+        shortTape.record(quotes, now);
+        strategies = shortTape.written == now / FIVE ? shortTape.strategies : StrategyBook.EMPTY;
+    }
+
+    private long previousSample(long bucket) throws IOException {
+        Path previous = dir.resolve((bucket - 1) + ".gz");
+        if (interval != FIVE || Files.notExists(previous)) return 0;
+        try (var in = new DataInputStream(new GZIPInputStream(Files.newInputStream(previous)))) {
+            long time = in.readLong();
+            return time / FIVE == bucket - 1 ? time / 1000 : 0;
+        }
+    }
 
     void record(Collection<StandaloneFlipperMarket.Quote> quotes, long now) {
-        long hour = now / HOUR;
+        long hour = now / interval;
         if (written == hour) return;
         try {
             Files.createDirectories(dir);
             Path file = dir.resolve(hour + ".gz");
             if (!Files.exists(file)) {
+                long previous = previousSample(hour);
                 Path temp = Files.createTempFile(dir, "hour", ".tmp");
                 try {
                     int count = 0;
@@ -103,13 +130,13 @@ final class MarketTape {
                         out.writeLong(now);
                         for (var q : quotes) {
                             Point p = Point.fresh(q, now);
-                            if (p == null) continue;
+                            if (p == null || Math.min(q.lowTime, q.highTime) <= previous) continue;
                             out.writeInt(q.id);
                             out.writeInt(p.low);
                             out.writeInt(p.high);
                             out.writeInt(p.flow);
                             out.writeInt(p.limit);
-                            if (++count > 50000) throw new IOException("Hourly sample too large");
+                            if (++count > 50000) throw new IOException("Market sample too large");
                         }
                         out.writeInt(0);
                     }
@@ -122,7 +149,7 @@ final class MarketTape {
             retain(hour);
             index(quotes, now);
             written = hour;
-            status = "Hourly archive current";
+            status = interval == HOUR ? "Hourly archive current" : "Five-minute archive current";
         } catch (IOException | RuntimeException e) {
             status = "Archive unavailable: " + e.getClass().getSimpleName();
         }
@@ -140,7 +167,7 @@ final class MarketTape {
 
     private Window read(Set<Integer> ids, long now, int hours) throws InterruptedException {
         Window result = new Window();
-        for (long h = now / HOUR - hours; h <= now / HOUR; h++) {
+        for (long h = now / interval - hours; h <= now / interval; h++) {
             if (Thread.interrupted()) throw new InterruptedException();
             Path file = dir.resolve(h + ".gz");
             if (Files.notExists(file)) continue;
@@ -149,7 +176,7 @@ final class MarketTape {
                     DataInputStream in = new DataInputStream(
                             new BufferedInputStream(new GZIPInputStream(source)))) {
                 long time = in.readLong();
-                if (time / HOUR != h || time > now) throw new IOException("Timestamp mismatch");
+                if (time / interval != h || time > now) throw new IOException("Timestamp mismatch");
                 int count = 0;
                 for (int id; (id = in.readInt()) != 0;) {
                     int low = in.readInt(), high = in.readInt(), flow = in.readInt(), limit = in.readInt();
