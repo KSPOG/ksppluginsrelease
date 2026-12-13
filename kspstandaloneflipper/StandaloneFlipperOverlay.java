@@ -88,10 +88,10 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
                     break;
                 }
                 String name = t.name.length() > 15 ? t.name.substring(0, 14) + "…" : t.name;
-                String slot = t.phase == Trade.Phase.HELD ? "–" : Integer.toString(t.slot + 1);
+                String slot = t.phase == Trade.Phase.HELD || t.recoveryHold() ? "–" : Integer.toString(t.slot + 1);
                 line(
                         slot + " " + name,
-                        t.phase.name() + " " + OfferTiming.exposure(t, System.currentTimeMillis()) + "m",
+                        (t.recoveryHold() ? "HOLD" : t.phase.name()) + " " + OfferTiming.exposure(t, System.currentTimeMillis()) + "m",
                         t.phase == Trade.Phase.REVIEW ? Color.ORANGE : ACCENT);
                 line(
                         "Qty / bought / sold",
@@ -101,11 +101,11 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
         }
         if (trade != null) {
             wrapped(
-                    trade.name + " " + trade.phase,
+                    trade.name + " " + (trade.recoveryHold() ? "HOLD" : trade.phase),
                     trade.phase == Trade.Phase.REVIEW ? Color.ORANGE : ACCENT);
             line(
                     "Slot / unchanged",
-                    (trade.slot + 1)
+                    (trade.recoveryHold() ? "–" : trade.slot + 1)
                             + " / "
                             + Math.max(0, (System.currentTimeMillis() - trade.updated) / 1000)
                             + "s",

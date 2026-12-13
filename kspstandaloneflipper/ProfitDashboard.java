@@ -13,7 +13,7 @@ import javax.swing.table.TableRowSorter;
 /** Builds immutable display data on the journal worker. Swing only receives copied values. */
 final class ProfitDashboard {
     static Long estimate(Trade t) {
-        if (t.bankUnits > 0 || t.finished()
+        if (t.bankUnits > 0 || t.finished() || t.recoveryHold()
                 || t.phase == Trade.Phase.REVIEW
                 || t.phase == Trade.Phase.BUY_INTENT
                 || t.sell <= 0) return null;

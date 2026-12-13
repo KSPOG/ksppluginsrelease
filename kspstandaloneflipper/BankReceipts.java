@@ -76,7 +76,7 @@ final class BankReceipts {
             if (change != 0 || held != t.outstanding() || held <= 0) return null;
             candidate.bankedStock = false;
             if ("CANCELLED_SELL".equals(t.terminal)
-                    && (!t.abortSent || t.abortAt <= 0 || t.reprices >= retries)) {
+                    && (!t.abortSent || t.abortAt <= 0 || (t.reprices >= retries && !t.recoveryHold()))) {
                 candidate.reason = "Cancelled sale with returned stock";
             } else {
                 candidate.phase = Trade.Phase.HELD;

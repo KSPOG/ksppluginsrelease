@@ -309,7 +309,7 @@ final class History {
 
     static Object[] position(Trade t) {
         return new Object[] {
-            t.phase == Trade.Phase.HELD ? "-" : Integer.toString(t.slot + 1),
+            t.phase == Trade.Phase.HELD || t.recoveryHold() ? "-" : Integer.toString(t.slot + 1),
             t.name,
             t.phase.name(),
             t.requested,

@@ -404,7 +404,26 @@ before intervening. Avoid moving GP during verification.
    If a balance or quantity differs, check GE history and bank stock before any manual
    action. The plugin keeps uncertain exposure reserved. Never archive solely to clear a slot.
 
-## Use Research in 4.6.8
+## Use Hold & Recover
+
+1. Enable **Execute offers**, **Cancel stale offers** and **Reprice stale offers**.
+   Set **Maximum reprices per side** above zero. Existing settings stay unchanged.
+2. If you see **Smart logout deferred – price drop**, check **Managed slots**.
+   A stale managed sale qualifies when fresh liquid market data confirms a drop
+   and the current high would fail to earn a profit on the remaining units.
+   A buy, a profitable sale or a missing quote alone cannot trigger a hold.
+3. Leave the GE and inventory alone during cancellation. After receipt verification,
+   **Decisions** shows **Hold & Recover**, units, minimum price and committed GP.
+   Other items may use the slot. Stock still counts against capital limits.
+4. Keep returned units in inventory. For verified bank receipts, use **Bank stock**
+   to confirm withdrawal of the exact quantity. Enable Note mode for multiple
+   non-stackable units. The plugin checks both inventory and bank changes.
+5. The plugin checks for a free slot and fresh profitable prices after a one-minute
+   cooldown. A relist uses one replacement attempt. The price may never recover.
+   Verified holds can wait through Smart Logout. Review any stock mismatch before
+   proceeding.
+
+## Use Research in 4.6.9
 
 ### Save and check account settings
 
