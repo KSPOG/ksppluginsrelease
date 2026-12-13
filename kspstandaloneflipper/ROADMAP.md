@@ -46,6 +46,14 @@ All checkboxes start unchecked because this handoff is not a repository audit. R
 
 Suggested sequencing: M00 → M02–M05 → M01/M06–M08 → M09 → M10–M13 → M14–M15 → M16–M18. Address confirmed critical defects first; combine related work and advance independent tasks when blocked. This order is guidance, not a reason to postpone independent improvements.
 
+### Verified checkpoint — 2026-12-13
+
+- v4.7.9 merged via [PR #594](https://github.com/KSPOG/ksppluginsrelease/pull/594), commit `c976ceaaf09ffcc6f1fefc194f2a9a6721ed293a`. Local validation: 135 regression suites, ValidationIsolationProbe and DebugProbe passed; exit 0.
+- Actual dependencies: Microbot 2.6.74 SHA-256 `5c9506001f64cba0f04ef51681a5ac43471f247bd66717824d286f58abc03122`, Source Loader 2.3.3 SHA-256 `e20197bab8fc48d3010b3d82cdafc8e8d173f5e7627cbcc87aea1c65a8c60d5c`. Java 11 class major 55 verified. Reproduce with `python kspstandaloneflipper/tools/validate.py --microbot <jar> --loader <jar> --out <directory>`.
+- Publication recovered through GitHub Git Data API after structured push failures; all 12 changed blobs and complete candidate tree matched the validated local tree. Post-merge workflow 49154874134 was skipped, not passed.
+- M04/M05/M08/M10 partial: process clock, settlement attribution, separate session/lifetime charts, account presentation invalidation, dismissal preservation and regression coverage. Live Observer connectivity confirmed; installed candidate version and live restart/account-switch behavior not verified.
+- No complete milestone claimed yet.
+
 ## 3. Development and validation workflow
 
 1. Verify repository HEAD, current version, open PRs and existing milestone evidence.
@@ -71,10 +79,10 @@ Inspect runtime state, current version, connectivity, inventory GP, available ba
 
 - [ ] Verify `dev` HEAD, current version, latest merged PR and actual plugin directory; inspect changes from v4.7.0 through v4.7.7 and any newer versions.
 - [ ] Review related open PRs, branch conflicts and existing roadmap evidence; preserve previously validated changes.
-- [ ] Recover actual Microbot and Source Loader dependencies; verify Java 11 source, API and bytecode compatibility where possible. Document any verified newer dependency baseline before adopting it.
+- [x] Recover actual Microbot and Source Loader dependencies; verify Java 11 source, API and bytecode compatibility where possible. Document any verified newer dependency baseline before adopting it.
 - [ ] Inventory all current configuration keys, types, defaults and regression suites; compare with the historical counts of 37 and 133.
 - [ ] Audit accounting, transaction journal, recovery, statistics, research, worker and UI architecture; identify existing implementations and genuine gaps.
-- [ ] Establish reproducible plugin-only compilation and validation baseline, recording commands, versions and results.
+- [x] Establish reproducible plugin-only compilation and validation baseline, recording commands, versions and results.
 
 ### M01 — Opportunity selection
 
