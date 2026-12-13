@@ -43,6 +43,7 @@ final class Research {
     }
     private String savedPaper, savedCapital;
     private StandaloneFlipperJournal storage;
+    ResearchSettings settings;
     private String paperStatus = "Stopped", capitalStatus = "";
     private boolean capitalDamaged;
     Concentration caps = Concentration.OFF;
@@ -61,7 +62,7 @@ final class Research {
         capitalStatus = "";
         capitalDamaged = false;
         try {
-            caps = readCaps();
+            caps = readCaps(storage);
         } catch (IOException | RuntimeException e) {
             caps = null;
         }
@@ -78,6 +79,7 @@ final class Research {
         } catch (IOException | RuntimeException e) {
             paperStatus = "Invalid paper snapshot • start a new experiment to replace it";
         }
+        settings = new ResearchSettings(journal, paper == null ? new int[]{558} : paper.ids);
         try {
             String raw = journal.extra(Extra.CAPITAL);
             if (raw == null) return;
@@ -99,7 +101,7 @@ final class Research {
         }
     }
 
-    private Concentration readCaps() throws IOException {
+    static Concentration readCaps(StandaloneFlipperJournal storage) throws IOException {
         String raw = storage.extra(Extra.CAPS);
         if (raw == null) return Concentration.OFF;
         int[] settings = JSON.fromJson(raw, int[].class);
@@ -110,6 +112,7 @@ final class Research {
 
     // Recheck after the intent write. A changed limit requires a fresh decision.
     boolean verifyEntry() {
+        if (settings != null && settings.savingRisk()) return false;
         if (storage == null || storage.dailyLimit() != lossLimit) lossLimit = -1;
         return verifyCaps() && !paused();
     }
@@ -117,7 +120,7 @@ final class Research {
     boolean verifyCaps() {
         if (caps == null) return false;
         try {
-            Concentration saved = readCaps();
+            Concentration saved = readCaps(storage);
             if (saved.item == caps.item && saved.group == caps.group) return true;
         } catch (IOException | RuntimeException e) {
             // Preserve the damaged file until the operator explicitly applies settings.
@@ -148,10 +151,11 @@ final class Research {
     }
 
     boolean paused() {
-        return caps == null || lossLimit < 0 || lossLimit > 0 && dailyNet <= -(long) lossLimit;
+        return settings != null && settings.savingRisk() || caps == null || lossLimit < 0 || lossLimit > 0 && dailyNet <= -(long) lossLimit;
     }
 
     String limitStatus() {
+        if (settings != null && settings.savingRisk()) return "Saving account limits • bids and funding paused";
         if (caps == null) return capStatus();
         if (lossLimit < 0) return "Loss limit changed or unreadable. Bids and funding paused. Reapply or restart.";
         return "UTC net " + dailyNet + " GP / daily loss limit " + (lossLimit == 0 ? "off" : lossLimit)

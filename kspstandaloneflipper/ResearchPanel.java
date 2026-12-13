@@ -42,7 +42,60 @@ final class ResearchPanel extends JPanel {
     private int lastSwitches = -1;
     private SlotBook lastBook;
 
-    final JTextField cash = new JTextField(10);
+    final JTextField item = new JTextField("558", 15), cash = new JTextField(10);
+    private ResearchSettings settings;
+    private volatile ResearchSettings attached;
+    private boolean itemEdited, cashEdited;
+    private boolean initialized;
+    private int appliedLimit = -1;
+    private Concentration appliedCaps;
+
+    void bind(ResearchSettings account) {
+        if (account == null || attached != null) return;
+        attached = account;
+        SwingUtilities.invokeLater(() -> {
+            if (closed || attached != account) return;
+            settings = account;
+            ResearchSettings.Inputs inputs = account.inputs();
+            updating = true;
+            try {
+                if (!itemEdited) item.setText(inputs.ids);
+                if (!cashEdited && inputs.manualGp > 0) {
+                    override = true;
+                    cash.setText(Integer.toString(inputs.manualGp));
+                    cash.setToolTipText("Manual amount. Press Escape to follow inventory GP again.");
+                }
+            } finally {
+                updating = false;
+            }
+            if (account.invalid()) state.setText("Saved research inputs unavailable. Check IDs and Virtual GP.");
+        });
+    }
+
+    private void remember() {
+        if (closed || settings == null || (!itemEdited && !cashEdited)) return;
+        try {
+            int gp = override ? Integer.parseInt(cash.getText().trim()) : 0;
+            if (override && gp <= 0) return;
+            int[] ids = parse(item.getText(), gp == 0 ? Integer.MAX_VALUE : gp);
+            settings.remember(new ResearchSettings.Inputs(ids, gp)).exceptionally(error -> {
+                status("Could not save research inputs. Reopen after checking the account files.");
+                return null;
+            });
+            itemEdited = cashEdited = false;
+        } catch (IllegalArgumentException incomplete) {
+            // Keep the draft in the editor. Partial or invalid input never replaces a saved selection.
+        }
+    }
+
+    private void track(JTextField field, Runnable changed) {
+        field.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            private void edit() { if (!updating) changed.run(); }
+            public void insertUpdate(javax.swing.event.DocumentEvent e) { edit(); }
+            public void removeUpdate(javax.swing.event.DocumentEvent e) { edit(); }
+            public void changedUpdate(javax.swing.event.DocumentEvent e) { edit(); }
+        });
+    }
     private boolean override, updating;
     private int displayedCoins = -1;
     private volatile int published = -1;
@@ -71,43 +124,70 @@ final class ResearchPanel extends JPanel {
 
     private void configureCash() {
         followInventory();
-        cash.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
-            private void edited() {
-                if (updating) return;
-                override = true;
-                cash.setToolTipText("Manual amount. Press Escape to follow inventory GP again.");
-            }
-            public void insertUpdate(javax.swing.event.DocumentEvent e) { edited(); }
-            public void removeUpdate(javax.swing.event.DocumentEvent e) { edited(); }
-            public void changedUpdate(javax.swing.event.DocumentEvent e) { edited(); }
+        track(cash, () -> {
+            override = cashEdited = true;
+            cash.setToolTipText("Manual amount. Press Escape to follow inventory GP again.");
         });
+        track(item, () -> itemEdited = true);
+        for (JTextField field : List.of(item, cash)) {
+            field.addActionListener(event -> remember());
+            field.addFocusListener(new java.awt.event.FocusAdapter() {
+                @Override public void focusLost(java.awt.event.FocusEvent event) { remember(); }
+            });
+        }
         cash.getInputMap().put(KeyStroke.getKeyStroke("ESCAPE"), "inventory");
         cash.getActionMap().put("inventory", new AbstractAction() {
-            public void actionPerformed(java.awt.event.ActionEvent event) { followInventory(); }
+            public void actionPerformed(java.awt.event.ActionEvent event) {
+                followInventory();
+                cashEdited = true;
+                remember();
+            }
         });
     }
 
     final JTextField limit = new JTextField(9), perItem = new JTextField(3), perGroup = new JTextField(3);
     final JLabel saved = new JLabel("Reading account limits");
+    private final java.util.Set<JTextField> dirty = new java.util.HashSet<>();
     private String lastSettings;
+
+    private void restoreField(JTextField field, int value) {
+        String text = value < 0 ? "" : Integer.toString(value);
+        if (dirty.contains(field) && !field.getText().equals(text)) return;
+        dirty.remove(field);
+        if (!field.getText().equals(text)) field.setText(text);
+    }
 
     void publishSettings(int gp, Concentration caps, String status) {
         String summary = status + (caps == null ? " • caps unavailable"
                 : " • saved item " + caps.item + "% / category " + caps.group + "%");
-        if (summary.equals(lastSettings)) return;
-        boolean initial = lastSettings == null;
-        lastSettings = summary;
+        String key = gp + "|" + summary;
+        if (key.equals(lastSettings)) return;
+        lastSettings = key;
         SwingUtilities.invokeLater(() -> {
             if (closed) return;
+            initialized = true;
+            appliedLimit = gp;
+            appliedCaps = caps;
             saved.setText(summary);
             saved.setToolTipText(summary);
-            if (!initial) return;
-            if (gp >= 0 && limit.getText().isEmpty()) limit.setText(Integer.toString(gp));
-            if (caps != null) {
-                if (perItem.getText().isEmpty()) perItem.setText(Integer.toString(caps.item));
-                if (perGroup.getText().isEmpty()) perGroup.setText(Integer.toString(caps.group));
+            updating = true;
+            try {
+                restoreField(limit, gp);
+                restoreField(perItem, caps == null ? -1 : caps.item);
+                restoreField(perGroup, caps == null ? -1 : caps.group);
+            } finally {
+                updating = false;
             }
         });
+    }
+
+    void confirmRisk(Request request) {
+        if (closed) return;
+        if (settings == null || !initialized) {
+            state.setText("Waiting for verified account settings. Try again after login.");
+        } else if (settings.submit(request, appliedLimit, appliedCaps)) {
+            state.setText("Saving account limits. New entries paused until verified.");
+        } else state.setText("Previous account settings are still being verified.");
     }
 
     private static void replaceReport(JTextArea area, String snapshot) {
@@ -160,7 +240,8 @@ final class ResearchPanel extends JPanel {
         super(new BorderLayout());
         JPanel controls = new JPanel(new GridLayout(0, 1));
         JPanel top = new JPanel(), risk = new JPanel();
-        JTextField item = new JTextField("558", 15);
+        for (JTextField field : List.of(limit, perItem, perGroup))
+            track(field, () -> dirty.add(field));
         configureCash();
         JButton start = new JButton("Start paper"), stop = new JButton("Stop paper");
         JButton resume = new JButton("Resume paper"), caps = new JButton("Apply caps");
@@ -214,6 +295,8 @@ final class ResearchPanel extends JPanel {
                 int gp = useItem ? Integer.parseInt(cash.getText().trim()) : 1;
                 int cap = a == Action.LIMIT ? Integer.parseInt(limit.getText().trim()) : 0;
                 int[] ids = useItem ? parse(item.getText(), gp) : new int[0];
+                int beforeLimit = appliedLimit;
+                Concentration beforeCaps = appliedCaps;
                 Concentration settings = null;
                 if (cap < 0) throw new NumberFormatException();
                 if (a == Action.CAPS) {
@@ -225,7 +308,17 @@ final class ResearchPanel extends JPanel {
                 if (a == Action.LIMIT && JOptionPane.showConfirmDialog(this,
                         cap == 0 ? "Disable the account loss limit?" : "Pause new bids and funding at a daily loss of " + cap + " GP?",
                         "Account risk", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return;
-                if (!closed && pending.compareAndSet(null, new Request(a, ids, gp, cap, settings, !override))) {
+                Request request = new Request(a, ids, gp, cap, settings, !override);
+                if (a == Action.LIMIT || a == Action.CAPS) {
+                    if (beforeLimit != appliedLimit || beforeCaps != appliedCaps) {
+                        state.setText("Account settings changed. Check saved limits and confirm again.");
+                        return;
+                    }
+                    confirmRisk(request);
+                    return;
+                }
+                if (useItem) remember();
+                if (!closed && pending.compareAndSet(null, request)) {
                     state.setText("Waiting for next client sample");
                     if (a == Action.UPDATE) {
                         views.setSelectedIndex(0);
@@ -286,6 +379,7 @@ final class ResearchPanel extends JPanel {
     }
 
     void close() {
+        remember();
         closed = true;
         discovery.close();
         paper.close();

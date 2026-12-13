@@ -1451,7 +1451,15 @@ public final class StandaloneFlipperScript extends Script {
         research.refresh(trades.values(), now, false);
         research.sample(now, v.coins, v.freshBank ? v.bank : -1, book.managedExposure);
         ResearchPanel panel = history.research;
+        if (research.settings != null && research.settings.consume(research)) {
+            nextDecisions = nextTable = 0;
+            scan = MarketScan.EMPTY;
+            if (showing) history.clearOpportunities(research.limitStatus());
+            if (panel != null) panel.status(research.lossLimit < 0 || research.caps == null
+                    ? research.limitStatus() : "Account limits saved and verified. " + research.limitStatus());
+        }
         if (showing && panel != null && !history.dismissed()) {
+            panel.bind(research.settings);
             panel.discovery.publish(market.automated.snapshot, ranking, market.status());
             var auto = research.automaticSnapshot();
             if (auto != null) panel.paper.publish(auto, ranking,
@@ -1465,28 +1473,6 @@ public final class StandaloneFlipperScript extends Script {
                 ? panel.pending.getAndSet(null) : null;
         if (request != null) {
             switch (request.action) {
-                case LIMIT:
-                    try {
-                        journal.dailyLimit(request.limit);
-                        research.lossLimit = journal.dailyLimit();
-                        panel.status(research.limitStatus());
-                        nextDecisions = 0;
-                        if (research.paused()) {
-                            scan = MarketScan.EMPTY;
-                            history.clearOpportunities(research.limitStatus());
-                        }
-                    } catch (java.io.IOException failure) {
-                        research.lossLimit = -1;
-                        panel.status("Save failed. New bids paused until restart.");
-                    }
-                    break;
-                case CAPS:
-                    research.apply(request.caps);
-                    panel.status(research.capStatus());
-                    nextDecisions = nextTable = 0;
-                    scan = MarketScan.EMPTY;
-                    history.clearOpportunities(research.capStatus());
-                    break;
                 case RESUME:
                     research.resumePaper();
                     panel.status(research.paperStatus());

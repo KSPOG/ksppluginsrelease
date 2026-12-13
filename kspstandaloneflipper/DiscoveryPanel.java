@@ -84,7 +84,10 @@ final class DiscoveryPanel extends JPanel {
         JButton inspect = new JButton("Use selected ID");
         inspect.addActionListener(e -> {
             int row = table.getSelectedRow();
-            if (row >= 0) item.setText(table.getValueAt(row, table.convertColumnIndexToView(1)).toString());
+            if (row >= 0) {
+                item.setText(table.getValueAt(row, table.convertColumnIndexToView(1)).toString());
+                item.postActionEvent();
+            }
         });
         footer.add(inspect);
         footer.add(new JLabel("Then Refresh report for fill evidence. Virtual GP is simulated net. Live GP is settled account profit."));

@@ -392,11 +392,26 @@ before intervening. Avoid moving GP during verification.
    If a balance or quantity differs, check GE history and bank stock before any manual
    action. The plugin keeps uncertain exposure reserved. Never archive solely to clear a slot.
 
-## Use Research in 4.6.6
+## Use Research in 4.6.7
+
+### Save and check account settings
+
+1. After login, check the saved status beside **Realized UTC loss limit GP**, **Item %**
+   and **Category %**. Refreshes leave edits in place. Editing alone does not change protection.
+2. Select **Apply daily limit** or **Apply caps**, then confirm. Closing the dashboard
+   after confirmation leaves the save running. Check the saved status before quitting
+   the client. A confirmed zero disables that limit. An unreadable setting leaves the
+   corresponding unedited field blank and pauses new bids and funding.
+3. On reopening, restarting or reloading, check that the applied values appear for
+   this account. Unconfirmed risk edits are discarded when the dashboard closes.
+4. For **Item IDs** and a custom **Virtual GP**, press Enter, leave the field or close
+   the panel to save a valid pair. **Escape** in Virtual GP restores inventory tracking
+   for future sessions too. On upgrade, a saved manual portfolio supplies the initial
+   IDs when available. Editing these fields does not restart the portfolio.
 
 ### Set Virtual GP
 
-1. Open **Research** after login. **Virtual GP** follows the latest verified
+1. Open **Research** after login. Without a saved override, **Virtual GP** follows the latest verified
    inventory coin stack. With 450,762 coins and 18,290 GP already committed at
    the GE, the field shows `450762`. Bank GP and GE commitments are excluded.
    The plugin does not deduct committed GP a second time.
