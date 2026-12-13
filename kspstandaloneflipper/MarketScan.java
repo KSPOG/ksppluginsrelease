@@ -114,8 +114,19 @@ final class MarketScan {
     final int scanned, eligible;
     final String filters;
     final List<Entry> entries;
+    final List<String> diagnostics;
+
+    MarketScan audited(List<String> rows) {
+        return new MarketScan(time, scanned, eligible, filters, entries, rows);
+    }
 
     private MarketScan(long time, int scanned, int eligible, String filters, List<Entry> entries) {
+        this(time, scanned, eligible, filters, entries, List.of());
+    }
+
+    private MarketScan(long time, int scanned, int eligible, String filters, List<Entry> entries,
+            List<String> diagnostics) {
+        this.diagnostics = List.copyOf(diagnostics);
         this.time = time;
         this.scanned = scanned;
         this.eligible = eligible;

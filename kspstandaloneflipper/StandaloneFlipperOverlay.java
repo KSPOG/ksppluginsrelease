@@ -164,6 +164,7 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
                                     : String.format(Locale.ROOT, " / %.2f%%", lifetime.weightedRoi())),
                     Color.WHITE);
         }
+        if (positions.parked() > 0) line("Recovery holds", Integer.toString(positions.parked()), ACCENT);
         title("MARKET", Color.LIGHT_GRAY);
         wrapped(script.marketStatus(), Color.WHITE);
         long age = script.marketAgeSeconds();
@@ -176,7 +177,7 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
         boolean current = script.current(best);
         if (snapshot.time > 0 && (best == null || current))
             line("Scanned / eligible", snapshot.scanned + " / " + snapshot.eligible, Color.WHITE);
-        if (positions.open.isEmpty() && current) {
+        if (positions.active.isEmpty() && current) {
             title("TOP OPPORTUNITY", ACCENT);
             wrapped(best.quote.name + " • " + best.quote.analysis.trend, Color.WHITE);
             line("Confidence / cycle", best.quote.confidence + "/100 • " + best.minutes() + " min",

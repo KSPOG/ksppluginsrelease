@@ -437,7 +437,14 @@ holdings costing 600 GP each plus 450 inventory GP give 1,650 GP managed.
 With a 10% reserve and no tighter limits, 450 − 165 = **285 GP** can fund new bids.
 The 1,200 GP in stock remains invested. It cannot fund orders until collected as GP.
 
-## Use Research in 4.6.10
+## Check why a free slot is waiting
+
+1. Open **Decisions** and find **Capital ceiling**. With **Adaptive Market Risk** off, an observed market restriction can still appear with `applied=off`. Realized losses, reserves, committed costs and manual budgets can still limit cash.
+2. Read **Primary** for the number of items checked and each first rejection. For example, `FLOW` means insufficient liquidity, `STALE_LOW` or `STALE_HIGH` means an expired quote, and `MIN_NET` means the affordable quantity earns too little after costs. The example number is an item ID.
+3. If automatic market selection finds nothing, **Secondary** shows up to 64 retries when cash and slots are available and only extra liquidity requirements can be relaxed. These are repeat checks of the same quotes. Manual market thresholds stay in force.
+4. Check recovery holdings separately. A held item such as Earth rune stays reserved against duplicate purchases and keeps its cost committed. Other items can trade while its price recovers. A free slot stays empty if no offer passes.
+
+## Use Research in 4.6.11
 
 ### Save and check account settings
 
