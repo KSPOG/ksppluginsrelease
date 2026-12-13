@@ -41,7 +41,7 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
         }
         line("GE slots used / free", verified ? script.occupiedSlots() + " / " + script.freeSlots() : "Unavailable", Color.WHITE);
         line("Recovery holds", verified ? Integer.toString(script.book.parked()) : "Unavailable", ACCENT);
-        wrapped(script.status(), verified ? Color.WHITE : Color.ORANGE);
+        wrapped(script.presentationStatus(), verified ? Color.WHITE : Color.ORANGE);
         return super.render(graphics);
     }
 

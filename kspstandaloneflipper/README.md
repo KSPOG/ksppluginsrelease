@@ -1,4 +1,12 @@
-# KSP Standalone GE Flipper 4.7.6
+# KSP Standalone GE Flipper 4.7.7
+
+## Changes in 4.7.7
+
+- Preserve verified dashboard presentation during successful same-account transaction snapshots.
+- Explicitly invalidate presentation after unavailable client data, account mismatch, ambiguous funding receipts or worker exceptions.
+- Suppress stale account-specific activity messages while presentation is unverified.
+- Preserve pending dashboard requests and existing account authorization requirements.
+- Extend sidebar lifecycle regression coverage. Live dashboard rendering and account transitions remain subject to qualification.
 
 ## Changes in 4.7.6
 
