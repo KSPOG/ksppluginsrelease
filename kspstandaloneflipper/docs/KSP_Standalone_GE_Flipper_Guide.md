@@ -392,7 +392,20 @@ before intervening. Avoid moving GP during verification.
    If a balance or quantity differs, check GE history and bank stock before any manual
    action. The plugin keeps uncertain exposure reserved. Never archive solely to clear a slot.
 
-## Use Research in 4.6.0
+## Use Research in 4.6.1
+
+### Upgrade with an existing journal
+
+1. Stop the old plugin instance before loading the update. Keep the account
+   journal, mirror, commit receipt and research files together. Existing
+   configuration keys carry over.
+2. With **Execute offers** off, check your purchases, sales and pending
+   transfers against the GE, inventory and bank. If the journal reports
+   a mismatch, preserve the files and inspect the log before trading.
+   Avoid repeating a withdrawal or offer while the receipt is pending.
+3. If a paper save fails during a reload, stop duplicate plugin instances
+   and restart once to read the saved experiment. Use **Resume paper** for
+   a stopped experiment. **Start paper** replaces its saved progress.
 
 ### Check the account before enabling offers
 

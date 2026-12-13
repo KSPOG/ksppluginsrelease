@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 4.6.0
+# KSP Standalone GE Flipper 4.6.1
 
 [Illustrated user guide](docs/KSP_Standalone_GE_Flipper_Guide.md) · Setup, settings, overlay and dashboard screenshots
 
@@ -507,6 +507,24 @@ Invalid active capital, quantity, pricing, loss and exclusion settings pause new
 funding. Correct the setting shown in the status. Pending transfers and owned offers
 continue to reconcile. The scanner rechecks eligibility after saving an intent.
 
+## Release qualification in 4.6.1
+
+- Journal replay and new writes reject invalid withdrawal intents and changes
+  to the outcome or amounts of a finished transaction. A replacement bid has
+  its own transaction ID. Existing schema 2 and 3 readers and all 32 settings
+  remain in place.
+- Manual virtual experiments and capital samples compare their last saved
+  snapshot under separate account file locks. This prevents a worker from
+  overwriting a newer snapshot after a reload. Starting a new experiment
+  explicitly replaces the previous experiment. Research locks never lock
+  the trading journal.
+- Shutdown releases the closed market feed after the active tick leaves.
+  Tests exercise repeated stops, interrupted partial collection during legacy
+  migration, withdrawal commit boundaries and overlapping research workers.
+- This is a release candidate. Keep all journal files together. A missing
+  commit receipt with an existing mirror still blocks recovery because the
+  plugin cannot establish which generation committed.
+
 ## Integration audit in 4.6.0
 
 - Automatic baskets share one stress allowance. Each position consumes its own
@@ -732,7 +750,7 @@ Members-first sorting and F2P fallback stay in effect.
 ## Automatic public research
 
 Start the plugin and open **Research → Automatic research** to see progress.
-[Read the illustrated walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-460).
+[Read the illustrated walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-461).
 
 - **Discovery** runs on the existing public market worker in scan and execution modes,
   even with the dashboard closed. A successful hourly-backed feed refresh supplies up
@@ -800,9 +818,9 @@ Closed history remains available for reporting and export.
 - The report worker caches chart ranges and up to 1,538 extrema-preserving indices per
   line. Tab repaints reuse those indices. Settlement totals retain full precision.
 
-## Research and portfolio controls (M6–M10, v4.6.0)
+## Research and portfolio controls (M6–M10, v4.6.1)
 
-See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-460).
+See the [Research walkthrough](docs/KSP_Standalone_GE_Flipper_Guide.md#use-research-in-461).
 The 32 existing config keys are unchanged. The optional profile field in a trade is absent
 in older journals. Analysis runs on demand outside the game thread.
 
@@ -872,9 +890,9 @@ to build on relevant pushes to dev. Manual dispatch also requires the dev ref.
 Pull requests never receive dependency URLs through this workflow.
 
 Local validation used ECJ -11 on Java 21 against Microbot 2.6.74 and Source Loader 2.3.3.
-The 92 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
+The 96 assertion suites cover API linkage and Java 11 class files, journal recovery, accounting,
 market filters, simulated API failures and session decisions. Live GE widgets, bank timing,
-profile return and hot unload require in-client validation. Version 4.6.0 is a development build
+profile return and hot unload require in-client validation. Version 4.6.1 is a development build
 on dev pending that validation. No stable binary has been published.
 
 ### Compatibility and parity audit
@@ -882,7 +900,7 @@ on dev pending that validation. No stable binary has been published.
 The comparison uses the sibling [geflipper](../geflipper) sources at the PR #534 baseline,
 including FlipperConfig, FlipperScript, FlipperSessionStats and FlipperWaiting.
 
-| Area | Existing flipper | Standalone 4.6.0 |
+| Area | Existing flipper | Standalone 4.6.1 |
 |---|---|---|
 | Configuration and input | Guide, action delays, highlight retry, price and quantity shortcuts | All 32 standalone keys retained. Uses direct GE requests. Highlight-specific settings and keyboard shortcuts are incompatible and excluded. |
 | Recommendations | Follows external highlights | Independent Wiki analysis. No external overlay reader, account service or Flipping CoPilot dependency. |

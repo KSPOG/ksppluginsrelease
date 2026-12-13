@@ -42,6 +42,10 @@ final class SessionPolicy {
             busy = false;
         }
 
+        synchronized boolean idle() {
+            return !busy;
+        }
+
         synchronized boolean stop() {
             if (!enabled) return false;
             enabled = false;
