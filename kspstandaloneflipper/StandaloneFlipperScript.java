@@ -301,6 +301,7 @@ public final class StandaloneFlipperScript extends Script {
                 config.waitMinutes(),
                 config.restMinutes());
         market = new StandaloneFlipperMarket();
+        market.paperEnabled = config::automaticPaperTrading;
         market.start();
     }
 
@@ -395,7 +396,7 @@ public final class StandaloneFlipperScript extends Script {
         boolean better = c != null && c.better();
         var quote = market.quote(t.item);
         int minutes = p.stale(t, quote, now, better);
-        return execution.timing(t, quote, now, p, minutes, better);
+        return p.intelligence.timing ? execution.timing(t, quote, now, p, minutes, better) : minutes;
     }
 
     private void compareOpportunity(View v, long now) {
@@ -417,7 +418,7 @@ public final class StandaloneFlipperScript extends Script {
                     availableCoins + released, ranking, now, activeRisk(market));
             MarketScan.Entry alternative = choose(now, book, hypothetical, (int) released);
             ResearchSignal signal = ResearchSignal.evaluate(
-                    market.automated.snapshot.profiles.get(q.id), q, now, hypothetical);
+                    market.automated.snapshot.profiles.get(q.id), q, now, hypothetical).live(hypothetical.intelligence);
             comparisons.put(t.id, new OfferTiming.Comparison(now, t, q, alternative, ranking, signal));
             return;
         }
@@ -1013,7 +1014,7 @@ public final class StandaloneFlipperScript extends Script {
         }
         AdaptivePolicy fundingPolicy = policy(book);
         if (fundingPolicy.capitalAuto && (fundingPolicy.protection.model.market.percent == 0
-                || (config.fundFromBank() && fundingPolicy.protection.model == RiskModel.EMPTY))) {
+                || (config.fundFromBank() && fundingPolicy.observedRisk == RiskModel.EMPTY))) {
             report("Market risk - automatic funding and entries paused");
             return true;
         }
@@ -1093,7 +1094,8 @@ public final class StandaloneFlipperScript extends Script {
         if (SessionPolicy.effectiveInvalid(config) != null
                 || !research.verifyEntry() || latest.pauseSeconds > 0
                 || latest.capitalAuto != fundingPolicy.capitalAuto
-                || (latest.capitalAuto && (latest.protection.model != fundingPolicy.protection.model
+                || (latest.capitalAuto && (latest.observedRisk != fundingPolicy.observedRisk
+                        || latest.intelligence.risk != fundingPolicy.intelligence.risk
                         || market.quotes().isEmpty()))
                 || amount
                         != SessionPolicy.topUp(
@@ -1442,7 +1444,8 @@ public final class StandaloneFlipperScript extends Script {
         if (showing && panel != null && !history.dismissed()) {
             panel.discovery.publish(market.automated.snapshot, ranking, market.status());
             var auto = research.automaticSnapshot();
-            if (auto != null) panel.paper.publish(auto, ranking, market.status());
+            if (auto != null) panel.paper.publish(auto, ranking,
+                    config.automaticPaperTrading() ? market.status() : "Automatic paper paused");
             panel.strategies.publish(market.tape.strategies);
             panel.publishExecution(execution, now, ExecutionModel.active(book.open));
             panel.publishSettings(research.lossLimit, research.caps, research.limitStatus());
@@ -1505,10 +1508,19 @@ public final class StandaloneFlipperScript extends Script {
         }
     }
 
+    private int intelligenceMask = -1;
+
     private void safeTick() {
         if (!running) return;
         try {
             marketState = market.status();
+            int mask = new Intelligence(config).mask;
+            if (mask != intelligenceMask) {
+                intelligenceMask = mask;
+                comparisons.clear();
+                scan = MarketScan.EMPTY;
+                nextComparison = nextDecisions = nextTable = 0;
+            }
             if (!Microbot.isLoggedIn()) {
                 history.takeStock();
                 withdrawing = null;
@@ -1663,6 +1675,7 @@ public final class StandaloneFlipperScript extends Script {
                 rows.add(new Object[] {"Portfolio exposure", book.riskExposure + " GP",
                         "Includes outstanding stock at cost and unresolved reservations. Free trading GP "
                                 + p.cash});
+                rows.add(new Object[] {"Intelligence", p.intelligence.describe(), "Public observations continue"});
                 rows.add(new Object[] {"Manual experiment", research.paperStatus(),
                         "Virtual only • sampled on fresh market updates independently of execution"});
                 rows.add(new Object[] {"Concentration", research.capStatus(), "Percentage of managed trading budget • new bids only"});
@@ -2133,7 +2146,7 @@ public final class StandaloneFlipperScript extends Script {
         var prices = q.analysis.prices(q.low, q.high, p.rules(q).pricing);
         if (t.bankUnits > 0) return prices.sell;
         return ResearchSignal.evaluate(market.automated.snapshot.profiles.get(q.id), q,
-                System.currentTimeMillis(), p).prices(q, prices).sell;
+                System.currentTimeMillis(), p).live(p.intelligence).prices(q, prices).sell;
     }
 
     private boolean freshSale(StandaloneFlipperMarket.Quote q) {
@@ -2685,7 +2698,7 @@ public final class StandaloneFlipperScript extends Script {
         StrategyBook strategies = market.tape.strategies;
         var candidates = market.quotes();
         // Never mix a new feed with an earlier capital decision during dispatch revalidation.
-        if (p.capitalAuto && p.protection.model != market.risk.forWorld(members)) return null;
+        if (p.capitalAuto && p.observedRisk != market.risk.forWorld(members)) return null;
         int riskBlocked = 0;
         for (StandaloneFlipperMarket.Quote q : candidates) {
             scanned++;
@@ -2715,7 +2728,7 @@ public final class StandaloneFlipperScript extends Script {
                 stale++;
                 continue;
             }
-            if (q.analysis.blocked(r.crash)) {
+            if (p.crashBlocked(q, r.crash, now)) {
                 crashes++;
                 continue;
             }
@@ -2729,12 +2742,17 @@ public final class StandaloneFlipperScript extends Script {
                 continue;
             }
             MarketAnalysis.Prices base = q.analysis.prices(q.low, q.high, r.pricing);
-            ResearchSignal normal = ResearchSignal.evaluate(observations.profiles.get(q.id), q, now, p);
+            Intelligence switches = p.intelligence;
+            ResearchSignal raw = switches.data || switches.pricing || switches.timing
+                    ? ResearchSignal.evaluate(observations.profiles.get(q.id), q, now, p) : ResearchSignal.NONE;
+            ResearchSignal normal = raw.live(switches);
             MarketAnalysis.Prices prior = normal.prices(q, base);
             Trade refunded = refunds.get(q.id);
             boolean rebid = refunded != null;
             // Keep repricing and exits independent of simulated strategy results.
-            ResearchSignal signal = normal.forEntry(strategies, execution, q, now, p, r.pricing, rebid);
+            ResearchSignal adapted = switches.pricing
+                    ? raw.forEntry(strategies, execution, q, now, p, r.pricing, rebid) : raw;
+            ResearchSignal signal = adapted == raw ? normal : adapted.live(switches);
             MarketAnalysis.Prices prices = signal == normal ? prior : signal.prices(q, base);
             if (rebid
                     ? refunded.buyReprices >= retryLimit()
@@ -2811,7 +2829,7 @@ public final class StandaloneFlipperScript extends Script {
         MarketScan result =
                 new PortfolioPlan(top.snapshot(now, scanned, eligible, filters), cash,
                         positions.entrySlots(freeSlots, capacity), p.minTotal, ranking, positions, caps,
-                        market.tape.portfolio, p.capitalAuto, p.protection).build();
+                        p.intelligence.portfolio(market.tape.portfolio), p.capitalAuto, p.protection).build();
         StandaloneFlipperConfig.Pricing strategy =
                 result.best() == null
                         ? (p.marketAuto ? p.profile : config.pricingStrategy())

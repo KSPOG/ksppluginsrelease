@@ -4,6 +4,45 @@ import net.runelite.client.config.*;
 
 @ConfigGroup("kspstandaloneflipper")
 public interface StandaloneFlipperConfig extends Config {
+    @ConfigSection(name = "Research & Intelligence",
+            description = "Collect public data separately from live trading decisions", position = 5)
+    String intelligenceSection = "intelligence";
+
+    @ConfigItem(keyName = "automaticPaperTrading", name = "Automatic Paper Trading",
+            description = "Run automatic virtual wallets while collecting market observations. Manual experiments are separate.",
+            position = 0, section = intelligenceSection)
+    default boolean automaticPaperTrading() {
+        return true;
+    }
+
+    @ConfigItem(keyName = "useResearchData", name = "Use Research Data",
+            description = "Use public research for ranking, position sizing and portfolio correlations.",
+            position = 1, section = intelligenceSection)
+    default boolean useResearchData() {
+        return false;
+    }
+
+    @ConfigItem(keyName = "adaptivePricing", name = "Adaptive Pricing",
+            description = "Use historical offsets and validated strategy adjustments for automatic prices.",
+            position = 2, section = intelligenceSection)
+    default boolean adaptivePricing() {
+        return false;
+    }
+
+    @ConfigItem(keyName = "adaptiveOfferTiming", name = "Adaptive Offer Timing",
+            description = "Apply research duration estimates and verified execution feedback to automatic timing.",
+            position = 3, section = intelligenceSection)
+    default boolean adaptiveOfferTiming() {
+        return false;
+    }
+
+    @ConfigItem(keyName = "adaptiveMarketRisk", name = "Adaptive Market Risk",
+            description = "Apply historical market and item risk ceilings to automatic capital. Hard limits always apply.",
+            position = 4, section = intelligenceSection)
+    default boolean adaptiveMarketRisk() {
+        return false;
+    }
+
     @ConfigSection(name = "General", description = "General settings", position = 0)
     String generalSection = "general";
 

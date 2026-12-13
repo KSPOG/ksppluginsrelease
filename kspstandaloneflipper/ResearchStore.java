@@ -60,6 +60,11 @@ final class ResearchStore {
 
     Snapshot update(Collection<StandaloneFlipperMarket.Quote> quotes, long now, long started)
             throws IOException {
+        return update(quotes, now, started, true);
+    }
+
+    Snapshot update(Collection<StandaloneFlipperMarket.Quote> quotes, long now, long started,
+            boolean simulate) throws IOException {
         Files.createDirectories(directory);
         try (FileChannel channel = FileChannel.open(directory.resolve("writer.lock"),
                 StandardOpenOption.CREATE, StandardOpenOption.WRITE);
@@ -92,7 +97,7 @@ final class ResearchStore {
                     }
                     quotes = eligible;
                 }
-                count = data.sample(quotes, now);
+                count = data.sample(quotes, now, simulate);
                 if (count > 0 || data.profiles.size() != priorSize || recovered || Files.notExists(current))
                     save(data, !recovered && Files.exists(current));
             }

@@ -5,7 +5,9 @@ import static net.runelite.client.plugins.microbot.kspstandaloneflipper.RiskMode
 import static net.runelite.client.plugins.microbot.kspstandaloneflipper.ResearchSignalTest.*;
 
 public final class CapitalRiskTest {
-    static final StandaloneFlipperConfig AUTO = new StandaloneFlipperConfig() {};
+    static final StandaloneFlipperConfig AUTO = new StandaloneFlipperConfig() {
+        public boolean adaptiveMarketRisk() { return true; }
+    };
     static AdaptivePolicy policyFor(RiskModel model, SlotBook book, int coins) {
         return new AdaptivePolicy(AUTO, book, coins, RANKING, NOW + STEP, model);
     }

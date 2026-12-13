@@ -33,10 +33,10 @@ final class ResearchSignal {
         if (p == null || (!policy.marketAuto && !policy.capitalAuto && !policy.timingAuto)
                 || p.id != q.id || !q.name.equals(p.name) || q.members != p.members
                 || q.analysis.fiveMinuteOnly || q.analysis.liquidity <= 0
-                || p.samples < 12 || p.first <= 0 || p.wallet.last < p.first
-                || p.wallet.last - p.first < 11 * 60000L
-                || (p.wallet.last - p.first) / (p.samples - 1) > 1800000L
-                || now < p.wallet.last || now - p.wallet.last >= 900000L
+                || p.samples < 12 || p.first <= 0 || p.lastObservation() < p.first
+                || p.lastObservation() - p.first < 11 * 60000L
+                || (p.lastObservation() - p.first) / (p.samples - 1) > 1800000L
+                || now < p.lastObservation() || now - p.lastObservation() >= 900000L
                 || p.lowTime > q.lowTime || p.highTime > q.highTime
                 || !fresh(p.lowTime, now / 1000, 900) || !fresh(p.highTime, now / 1000, 900)
                 || !fresh(q.lowTime, now / 1000, 300) || !fresh(q.highTime, now / 1000, 300)
@@ -49,7 +49,7 @@ final class ResearchSignal {
         double stability = 1 - Math.min(1, volatility / 3);
         double flow = Math.min(1, p.meanFlow / q.analysis.liquidity);
         double strength = .30 * p.positive / p.samples + .25 * support + .25 * stability + .20 * flow;
-        double trust = Math.min(1, p.samples / 48.0) * (1 - (now - p.wallet.last) / 900000.0);
+        double trust = Math.min(1, p.samples / 48.0) * (1 - (now - p.lastObservation()) / 900000.0);
         double quality = (2 * strength - 1) * trust;
         if (!Double.isFinite(quality) || !Double.isFinite(p.meanFlow)) return NONE;
         // Never turn weak or falling live evidence into a faster or more aggressive bid.
@@ -62,6 +62,14 @@ final class ResearchSignal {
                 policy.timingAuto ? 1 + trust * (relativeTime - 1) : 1,
                 policy.capitalAuto ? 1 - .35 * trust * (1 - strength) : 1,
                 policy.marketAuto ? 1 + .25 * quality : 1);
+    }
+
+    ResearchSignal live(Intelligence settings) {
+        if (this == NONE || !(settings.data || settings.pricing || settings.timing)) return NONE;
+        ResearchSignal prior = original == null ? null : original.live(settings);
+        return new ResearchSignal(samples, settings.data ? quality : 0, settings.timing ? duration : 1,
+                settings.data ? sizing : 1, settings.pricing ? pricing : 1,
+                settings.pricing ? validatedOffset : 100, settings.pricing ? prior : null);
     }
 
     ResearchSignal forEntry(StrategyBook book, ExecutionModel execution, StandaloneFlipperMarket.Quote q,

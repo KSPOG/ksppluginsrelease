@@ -28,7 +28,7 @@ final class ResearchPanel extends JPanel {
     final DiscoveryPanel discovery, paper;
     final StrategyPanel strategies = new StrategyPanel();
     final Charts charts = new Charts();
-    final JLabel state = new JLabel("Auto paper starts on fresh prices. Start, Resume and Stop control only the manual experiment.");
+    final JLabel state = new JLabel("Automatic paper follows configuration. Start, Resume and Stop control only the manual experiment.");
     private final JButton refresh = new JButton("Refresh report");
     private final JButton export = new JButton("Export report");
     private SwingWorker<Research.Report, Void> worker;
@@ -37,6 +37,7 @@ final class ResearchPanel extends JPanel {
     final JTextArea riskText = new JTextArea("Waiting for market observations");
     private long nextRisk;
     private RiskModel lastRisk;
+    private int lastSwitches = -1;
     private SlotBook lastBook;
 
     final JTextField limit = new JTextField(9), perItem = new JTextField(3), perGroup = new JTextField(3);
@@ -72,9 +73,11 @@ final class ResearchPanel extends JPanel {
     }
 
     void publishRisk(AdaptivePolicy policy, SlotBook book, long now) {
-        if (lastRisk == policy.protection.model && book == lastBook && now < nextRisk) return;
+        if (lastRisk == policy.observedRisk && lastSwitches == policy.intelligence.mask
+                && book == lastBook && now < nextRisk) return;
+        lastSwitches = policy.intelligence.mask;
         nextRisk = now + 5000;
-        lastRisk = policy.protection.model;
+        lastRisk = policy.observedRisk;
         lastBook = book;
         String snapshot = policy.protection.report(policy, book);
         SwingUtilities.invokeLater(() -> {

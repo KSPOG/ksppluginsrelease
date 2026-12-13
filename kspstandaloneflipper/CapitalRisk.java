@@ -43,9 +43,12 @@ final class CapitalRisk {
     }
 
     String report(AdaptivePolicy p, SlotBook book) {
-        StringBuilder s = new StringBuilder("Market risk • " + model.status + "\n");
-        s.append("Market ceiling ").append(model.market.percent).append("% • recovery ")
-                .append(model.market.clean).append("/3 • ").append(model.items.size()).append(" tracked\n");
+        RiskModel observed = p.observedRisk;
+        StringBuilder s = new StringBuilder("Market risk • ")
+                .append(p.intelligence.risk && p.capitalAuto ? "active" : "monitor only")
+                .append(" • ").append(observed.status).append('\n');
+        s.append("Observed ceiling ").append(observed.market.percent).append("% • recovery ")
+                .append(observed.market.clean).append("/3 • ").append(observed.items.size()).append(" tracked\n");
         s.append(p.capitalAuto ? "Automatic capital" : "Manual capital • scenarios only")
                 .append(" • budget ").append(p.budget).append(" GP • free ").append(p.cash).append(" GP\n")
                 .append("Exposure ").append(book.riskExposure).append(" GP including ")
@@ -58,9 +61,9 @@ final class CapitalRisk {
             s.append(t.name).append(" #").append(t.item).append(" • ")
                     .append(Math.max(SlotBook.exposure(t), t.invested())).append(" GP exposed • ")
                     .append(model.percent(t.item)).append("% item ceiling\n");
-        s.append("\n").append(model.details);
+        s.append("\n").append(observed.details);
         s.append("\nRestricted items • ID / ceiling / clean samples / reason\n");
-        model.items.entrySet().stream().filter(e -> e.getValue().gate.percent < 100)
+        observed.items.entrySet().stream().filter(e -> e.getValue().gate.percent < 100)
                 .sorted(Comparator.<Map.Entry<Integer, RiskModel.Item>>comparingInt(e -> e.getValue().gate.percent)
                         .thenComparingInt(Map.Entry::getKey))
                 .limit(100).forEach(e -> s.append('#').append(e.getKey()).append("   ")

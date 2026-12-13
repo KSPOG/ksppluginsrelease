@@ -30,6 +30,7 @@ final class StandaloneFlipperMarket implements AutoCloseable {
     final MarketTape tape;
     final AutoResearch automated;
     private final Object paperLock = new Object();
+    java.util.function.BooleanSupplier paperEnabled = () -> true;
     private Research experiment;
     private boolean allowPaperMembers;
     private Set<Integer> paperExclusions = Set.of();
@@ -56,7 +57,7 @@ final class StandaloneFlipperMarket implements AutoCloseable {
             long time = updated;
             executor.execute(() -> {
                 synchronized (paperLock) {
-                    if (experiment == account && !executor.isShutdown() && batch == quotes)
+                    if (experiment == account && !executor.isShutdown() && batch == quotes && paperEnabled.getAsBoolean())
                         account.sampleAutomatic(batch.values(), allowPaperMembers, paperExclusions, time);
                 }
             });
@@ -67,7 +68,7 @@ final class StandaloneFlipperMarket implements AutoCloseable {
         synchronized (paperLock) {
             if (experiment == null || executor.isShutdown()) return;
             try {
-                experiment.sampleAutomatic(batch.values(), allowPaperMembers, paperExclusions, now);
+                if (paperEnabled.getAsBoolean()) experiment.sampleAutomatic(batch.values(), allowPaperMembers, paperExclusions, now);
             } catch (RuntimeException failure) {
                 LOG.warn("Standalone Flipper | automatic paper observation failed", failure);
             }
@@ -101,6 +102,7 @@ final class StandaloneFlipperMarket implements AutoCloseable {
     private long cachedStamp, recentStamp;
     private final Map<String, Long> nextWarning = new HashMap<>();
     private String hourMode;
+    private boolean latePublication;
     private static final int HOUR = 3600, FIVE_MINUTES = 300;
     private static final long HOUR_MAX_AGE = 2L * HOUR + 600;
     static final int FALLBACK_PRICE_AGE = 120;
@@ -404,8 +406,17 @@ final class StandaloneFlipperMarket implements AutoCloseable {
     private JsonObject volume(String path, int period, long expected) throws Exception {
         JsonObject root = source.fetch(path).getAsJsonObject();
         long now = clock.getAsLong() / 1000;
-        JsonObject data = bucket(root, now, period);
         long stamp = timestamp(root);
+        // A delayed aligned hourly publication is an expected feed state. Skip it
+        // before parsing rows, then try the pinned successor and verified 5m data.
+        if (period == HOUR && stamp > 0 && stamp % HOUR == 0 && now - stamp > HOUR_MAX_AGE) {
+            latePublication = true;
+            if (warningDue("late hour"))
+                LOG.info("Standalone Flipper | hourly publication delayed ageSeconds={} maxAgeSeconds={} expected={}",
+                        now - stamp, HOUR_MAX_AGE, completedStart(now, HOUR));
+            return null;
+        }
+        JsonObject data = bucket(root, now, period);
         if (expected > 0 && stamp != expected)
             throw new IllegalArgumentException(
                     "Wrong interval received="
@@ -443,6 +454,7 @@ final class StandaloneFlipperMarket implements AutoCloseable {
     }
 
     private JsonObject hourly() throws InterruptedException {
+        latePublication = false;
         long expected = completedStart(clock.getAsLong() / 1000, HOUR);
         if (cachedHour != null && cachedStamp == expected) {
             hourMode = "cached 1h";
@@ -452,7 +464,7 @@ final class StandaloneFlipperMarket implements AutoCloseable {
             hourMode = "1h";
             JsonObject data = volume("1h", HOUR, 0);
             // Keep a validated late bucket in reserve while asking for its successor.
-            if (cachedStamp >= expected) return data;
+            if (data != null && cachedStamp >= expected) return data;
         } catch (InterruptedException stop) {
             throw stop;
         } catch (Exception failure) {
@@ -461,19 +473,20 @@ final class StandaloneFlipperMarket implements AutoCloseable {
         expected = completedStart(clock.getAsLong() / 1000, HOUR);
         try {
             hourMode = "recovered 1h";
-            return volume("1h?timestamp=" + expected, HOUR, expected);
+            JsonObject pinned = volume("1h?timestamp=" + expected, HOUR, expected);
+            if (pinned != null) return pinned;
         } catch (InterruptedException stop) {
             throw stop;
         } catch (Exception failure) {
             warn("1h retry", failure);
-            long now = clock.getAsLong() / 1000;
-            if (cachedHour != null && now >= cachedStamp && now <= hourExpiry(cachedStamp)) {
-                hourMode = "delayed 1h";
-                return cachedHour;
-            }
-            hourMode = "5m only";
-            return null;
         }
+        long now = clock.getAsLong() / 1000;
+        if (cachedHour != null && now >= cachedStamp && now <= hourExpiry(cachedStamp)) {
+            hourMode = "delayed 1h";
+            return cachedHour;
+        }
+        hourMode = "5m only";
+        return null;
     }
 
     private JsonObject recent(long expected) throws InterruptedException {
@@ -482,6 +495,15 @@ final class StandaloneFlipperMarket implements AutoCloseable {
         } catch (InterruptedException stop) {
             throw stop;
         } catch (Exception failure) {
+            if (latePublication && expected > 0) {
+                try {
+                    return volume("5m?timestamp=" + expected, FIVE_MINUTES, expected);
+                } catch (InterruptedException interrupted) {
+                    throw interrupted;
+                } catch (Exception retry) {
+                    warn("5m retry", retry);
+                }
+            }
             warn("5m", failure);
             return new JsonObject();
         }
@@ -609,7 +631,9 @@ final class StandaloneFlipperMarket implements AutoCloseable {
             long expires = degraded ? fiveStart + 2L * FIVE_MINUTES - 1 : hourExpiry(cachedStamp);
             if (clock.getAsLong() / 1000 > expires)
                 throw new IllegalStateException("Volume expired during refresh");
-            RiskModel riskSnapshot = archive ? tape.risk(next.values(), clock.getAsLong(), degraded) : RiskModel.EMPTY;
+            RiskModel riskSnapshot = !archive ? RiskModel.EMPTY
+                    : degraded ? tape.fallbackRisk(next.values(), clock.getAsLong(), fiveStart)
+                    : tape.risk(next.values(), clock.getAsLong(), false);
             synchronized (this) {
                 if (executor.isShutdown()) return;
                 risk = riskSnapshot;
@@ -621,7 +645,7 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                 volumeExpiry = expires;
                 quotes = Collections.unmodifiableMap(next);
                 updated = clock.getAsLong();
-                marketStatus = degraded ? "Degraded - verified 5m only"
+                marketStatus = degraded ? "Degraded - verified 5m only" + (latePublication ? " (hour delayed)" : "")
                         : "delayed 1h".equals(hourMode) ? "Ready - delayed 1h"
                         : recent.size() == 0 ? "Ready - 1h only" : "Ready";
             }
@@ -641,7 +665,7 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                     updated - now);
             if (!degraded) samplePaper(next, updated);
             if (archive && !degraded && !executor.isShutdown()) {
-                automated.accept(next.values(), updated);
+                automated.accept(next.values(), updated, paperEnabled.getAsBoolean());
                 if (!executor.isShutdown()) tape.recordLive(next.values(), updated);
             }
         } catch (Exception ex) {

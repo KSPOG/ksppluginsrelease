@@ -25,9 +25,9 @@ final class RiskModel {
 
         // A broad pause can recover towards a still-restricted ceiling. Never lift an
         // individual item restriction on partial recovery or exceed current breadth.
-        Gate marketStep(int target, long now, int healthy) {
+        Gate marketStep(int target, long now, boolean enough) {
             if (target <= percent) return update(target, now, false);
-            Gate progress = update(100, now, healthy >= 20);
+            Gate progress = update(100, now, enough);
             return progress.percent <= target ? progress : new Gate(target, 0, now);
         }
 
@@ -110,17 +110,39 @@ final class RiskModel {
             this.prior = prior;
         }
 
+        // Prefer a full sample. On quiet F2P markets give staggered updates one
+        // extra minute, then require at least 5% of the segment, never fewer than three.
+        int required() {
+            return "F2P".equals(name) && distressed == 0 ? Math.min(20, Math.max(3, (liquid + 19) / 20)) : 20;
+        }
+
         Gate step(long now) {
             if (liquid < 20) return prior;
             int share = 100 * stressWeight / totalWeight;
             int target = share >= 40 ? 0 : share >= 20 ? 50 : share >= 10 ? 75 : 100;
-            return prior.marketStep(target, now, independent);
+            boolean full = independent >= 20;
+            boolean sparse = independent >= required() && now - prior.stamp >= STEP + 60;
+            if (!full && pending > 0) target = Math.min(target, Math.max(prior.percent, 25));
+            return prior.marketStep(target, now, full || sparse);
+        }
+
+        Gate fallbackStep(long end) {
+            if (prior.percent != 0 || end <= prior.stamp) return prior;
+            if (distressed > 0) return prior.update(0, end, false);
+            return prior.marketStep(25, end, independent >= 20);
+        }
+
+        String fallbackStatus() {
+            return name + " verified 5m • " + independent + "/20 healthy • " + distressed
+                    + " adverse • recovery limited to 25%";
         }
 
         String summary() {
             return name + " " + distressed + "/" + liquid + " liquid items under stress • "
                     + (totalWeight == 0 ? "no weight" : (100 * stressWeight / totalWeight) + "% weighted")
-                    + " • " + pending + " pending • " + independent + " fresh healthy";
+                    + " • " + pending + " pending • " + independent + " fresh healthy"
+                    + (liquid < 20 ? " • need 20 liquid" : " • need " + required()
+                    + (required() < 20 ? " after 6m or 20 after 5m" : " after 5m"));
         }
     }
 
@@ -131,6 +153,35 @@ final class RiskModel {
 
     private static int smooth(int previous, int current) {
         return (int) ((7L * previous + current + 4) / 8);
+    }
+
+    // Only the feed can supply a pinned, completed 5m bucket. Keep the hourly item
+    // references unchanged. A fallback can reopen the first tranche, never the full budget.
+    RiskModel fallback(Collection<Quote> quotes, long now, long bucket) {
+        long seconds = now / 1000;
+        if (bucket <= 0 || bucket != StandaloneFlipperMarket.completedStart(seconds, 300)) return this;
+        Breadth free = new Breadth("F2P", freeGate);
+        Breadth members = new Breadth("Members", memberGate);
+        Set<Integer> seen = new HashSet<>();
+        for (Quote q : quotes) {
+            Item old = items.get(q.id);
+            if (!q.analysis.fiveMinuteOnly || old == null || !seen.add(q.id)
+                    || old.flow < 500 || old.reference < 10
+                    || seconds - Math.min(old.lowTime, old.highTime) > 3 * 3600
+                    || !StandaloneFlipperStrategy.fresh(q.lowTime, seconds, 120)
+                    || !StandaloneFlipperStrategy.fresh(q.highTime, seconds, 120)) continue;
+            Breadth side = q.members ? members : free;
+            side.liquid++;
+            if (q.analysis.blocked(5) || MarketAnalysis.materialDecline(q.low, old.reference) >= 500) {
+                side.distressed++;
+            } else if (q.deviation <= 5 && q.fastMargin > 0 && q.analysis.liquidity >= 1000
+                    && old.stressStart == 0 && old.gate.percent == 100
+                    && Math.min(q.lowTime, q.highTime) > side.prior.stamp) side.independent++;
+        }
+        Gate f = free.fallbackStep(bucket + STEP);
+        Gate m = members.fallbackStep(bucket + STEP);
+        String fs = free.fallbackStatus(), ms = members.fallbackStatus();
+        return new RiskModel(items, f, m, seconds, fs, ms, fs + "\n" + ms + "\n");
     }
 
     RiskModel observe(Collection<Quote> quotes, long now) {
@@ -229,6 +280,6 @@ final class RiskModel {
         String fs = free.summary(), ms = members.summary();
         return new RiskModel(next, f, m, seconds, fs, ms,
                 fs + " • ceiling " + f.percent + "%\n" + ms + " • ceiling " + m.percent
-                + "%\nWeighted thresholds 10/20/40% • recovery needs 20 fresh healthy items per step\n" + report);
+                + "%\nWeighted thresholds 10/20/40% • sparse recovery with pending shocks stops at 25%\n" + report);
     }
 }

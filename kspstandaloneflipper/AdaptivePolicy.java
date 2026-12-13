@@ -6,6 +6,8 @@ import net.runelite.client.plugins.microbot.kspstandaloneflipper.StandaloneFlipp
 final class AdaptivePolicy {
     final boolean capitalAuto, marketAuto, timingAuto, defensive;
     final Pricing profile;
+    final Intelligence intelligence;
+    final RiskModel observedRisk;
     final CapitalRisk protection;
     final long pauseSeconds;
     final int exposurePercent;
@@ -33,6 +35,9 @@ final class AdaptivePolicy {
 
     AdaptivePolicy(StandaloneFlipperConfig c, SlotBook positions, long inventory, Ranking ranking,
             long now, RiskModel model) {
+        intelligence = new Intelligence(c);
+        observedRisk = model;
+        if (!intelligence.risk) model = RiskModel.EMPTY;
         this.ranking = ranking;
         this.inventory = inventory;
         exposure = positions.riskExposure;
@@ -125,6 +130,14 @@ final class AdaptivePolicy {
         return marketAuto && q.deviation == Integer.MAX_VALUE
                 ? q.analysis.hourlyDeviation
                 : q.deviation;
+    }
+
+    boolean crashBlocked(StandaloneFlipperMarket.Quote q, int threshold, long now) {
+        if (q.analysis.blocked(threshold)) return true;
+        // A fresh individual crash remains actionable even with market breadth disabled.
+        RiskModel.Item item = observedRisk.items.get(q.id);
+        return capitalAuto && item != null && "Crash".equals(item.reason)
+                && StandaloneFlipperStrategy.fresh(item.gate.stamp, now / 1000, 300);
     }
 
     private int baseAge() {
@@ -255,7 +268,7 @@ final class AdaptivePolicy {
                         : exposurePercent < 100 ? "Market or drawdown restriction"
                         : "Full profile limits"});
         rows.add(new Object[] {"Portfolio stress", protection.severe + " / " + protection.allowance + " GP",
-                protection.model.status + (capitalAuto ? " • see Research → Risk" : " • manual capital")});
+                (intelligence.risk ? protection.model.status : "Market model off") + (capitalAuto ? " • see Research → Risk" : " • manual capital")});
         rows.add(new Object[] {"Minimum net", minTotal + " GP", market + " / after estimated fees"});
         rows.add(
                 new Object[] {

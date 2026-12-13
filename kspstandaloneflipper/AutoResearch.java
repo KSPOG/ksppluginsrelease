@@ -21,7 +21,16 @@ final class AutoResearch {
 
         Profile(int id) { this.id = id; }
 
+        // Gson omits nulls. Legacy profiles have exactly the wallet clock and must
+        // still pass the store's canonical JSON integrity check byte for byte.
+        private Long observed;
+        long lastObservation() { return observed == null ? wallet.last : observed; }
+
         void observe(Quote q, Point point) {
+            observe(q, point, true);
+        }
+
+        void observe(Quote q, Point point, boolean simulate) {
             name = q.name;
             members = q.members;
             lowTime = q.lowTime;
@@ -38,7 +47,8 @@ final class AutoResearch {
                 m2 += delta * (change - meanReturn);
             }
             lastMid = point.mid();
-            wallet.step(point);
+            observed = simulate ? null : point.time;
+            if (simulate) wallet.step(point);
         }
 
         Double volatility() {
@@ -49,9 +59,10 @@ final class AutoResearch {
             PaperStrategy w = wallet;
             if (id <= 0 || name == null || name.isBlank() || name.length() > 128
                     || samples <= 0 || positive < 0 || positive > samples || first <= 0
-                    || first > w.last || w.last > saved || samples - 1 > (w.last - first) / INTERVAL
-                    || !StandaloneFlipperStrategy.fresh(lowTime, w.last / 1000, 300)
-                    || !StandaloneFlipperStrategy.fresh(highTime, w.last / 1000, 300)
+                    || first > lastObservation() || lastObservation() > saved || w.last < 0 || w.last > lastObservation()
+                    || samples - 1 > (lastObservation() - first) / INTERVAL
+                    || !StandaloneFlipperStrategy.fresh(lowTime, lastObservation() / 1000, 300)
+                    || !StandaloneFlipperStrategy.fresh(highTime, lastObservation() / 1000, 300)
                     || !Double.isFinite(meanMargin) || !Double.isFinite(meanFlow) || meanFlow < 1
                     || !Double.isFinite(meanReturn) || !Double.isFinite(m2) || m2 < 0
                     || !Double.isFinite(lastMid) || lastMid <= 0 || lastMid > Integer.MAX_VALUE
@@ -83,8 +94,12 @@ final class AutoResearch {
         }
 
         int sample(Collection<Quote> quotes, long now) {
+            return sample(quotes, now, true);
+        }
+
+        int sample(Collection<Quote> quotes, long now, boolean simulate) {
             if (now < saved || now - saved < INTERVAL) return 0;
-            profiles.values().removeIf(p -> now - p.wallet.last >= RETENTION);
+            profiles.values().removeIf(p -> now - p.lastObservation() >= RETENTION);
             TreeMap<Integer, Quote> candidates = new TreeMap<>();
             for (Quote q : quotes) {
                 if (q.id <= 0 || q.name == null || q.name.isBlank() || q.name.length() > 128
@@ -118,11 +133,11 @@ final class AutoResearch {
             }
             for (int id : selected) {
                 Quote q = candidates.get(id);
-                profiles.computeIfAbsent(id, Profile::new).observe(q, Point.fresh(q, now));
+                profiles.computeIfAbsent(id, Profile::new).observe(q, Point.fresh(q, now), simulate);
             }
             if (profiles.size() > LIMIT) {
                 List<Profile> oldest = new ArrayList<>(profiles.values());
-                oldest.sort(Comparator.comparingLong(p -> p.wallet.last));
+                oldest.sort(Comparator.comparingLong(p -> p.lastObservation()));
                 for (Profile p : oldest) {
                     if (profiles.size() <= LIMIT) break;
                     profiles.remove(p.id);
@@ -178,11 +193,15 @@ final class AutoResearch {
     }
 
     void accept(Collection<Quote> quotes, long now) {
+        accept(quotes, now, true);
+    }
+
+    void accept(Collection<Quote> quotes, long now, boolean simulate) {
         if (now < next && next - now <= INTERVAL) return;
         next = now + INTERVAL;
         if (started == 0) started = now;
         try {
-            snapshot = store.update(quotes, now, started);
+            snapshot = store.update(quotes, now, started, simulate);
         } catch (java.io.IOException | RuntimeException e) {
             snapshot = new Snapshot("Automatic research paused • " + e.getClass().getSimpleName()
                     + " • files preserved, retry next refresh", new Dataset());

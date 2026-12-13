@@ -392,11 +392,33 @@ before intervening. Avoid moving GP during verification.
    If a balance or quantity differs, check GE history and bank stock before any manual
    action. The plugin keeps uncertain exposure reserved. Never archive solely to clear a slot.
 
-## Use Research in 4.6.4
+## Use Research in 4.6.5
+
+### Choose which research affects live trades
+
+Open **Plugin settings → Research & Intelligence**. For standard automatic flipping
+with background simulations, keep the defaults. Check **Decisions → Intelligence**
+after changing settings. A new decision uses the updated settings. Existing offers
+keep their journal entries and follow the normal settlement and repricing rules.
+
+| Setting | Default | What enabling it does |
+|---|---|---|
+| Automatic Paper Trading | On | Runs virtual wallets. Turning it off keeps saved positions and lets public data collection and manual experiments continue. |
+| Use Research Data | Off | Applies historical profile scores, sizing and portfolio correlations. |
+| Adaptive Pricing | Off | Adjusts baseline price offsets using eligible profiles and validated strategies. |
+| Adaptive Offer Timing | Off | Applies duration estimates and verified execution feedback to automatic timing. |
+| Adaptive Market Risk | Off | Applies the observed market and item ceilings to automatic capital. |
+
+The switches work independently. You can try pricing without turning on market
+risk. Manual overrides still take precedence. Live quote checks, individual crash
+protection, reserves, concentration limits, realized loss limits and transaction
+recovery remain in force. No switch authorizes live offers.
+
 
 ### Read a market pause
 
-1. Open **Research → Risk**. Check the active market and its ceiling. F2P worlds
+1. Open **Research → Risk**. In **monitor only** mode the observed ceiling
+   does not cap trading GP. When **active**, check the market and its ceiling. F2P worlds
    and accounts with members items disabled use F2P data. On a members world
    with members items enabled, check the members-only ceiling first. The F2P
    ceiling still limits fallback buys.
@@ -408,11 +430,17 @@ before intervening. Avoid moving GP during verification.
    the reference and current slower-side volumes. Each item contributes one to
    four votes based on its reference liquidity. The weighted percentage controls
    the ceiling, so the raw item count alone cannot explain a pause.
-4. Check **fresh healthy** and **recovery**. Each step needs 20 distinct healthy
-   items with fresh prices on both sides. Three qualifying steps at least five
-   minutes apart restore up to 25 percentage points. Repeated quotes cannot
-   accelerate recovery. An existing pause survives the upgrade. Keep the saved
-   risk file and let each market recover on fresh evidence.
+4. Check **fresh healthy** and **recovery**. Normally 20 healthy items qualify
+   after five minutes. With at least 20 liquid F2P items and no confirmed stress,
+   a smaller sample can qualify after six minutes. For 54 liquid items, that
+   means three healthy items. Three qualifying steps restore up to 25 percentage
+   points. Sparse evidence alone cannot raise the ceiling above 25% while shocks
+   are pending. Keep the saved risk file when upgrading.
+5. If the hourly report is delayed, look for **Degraded - verified 5m only**.
+   The plugin rejects expired hourly data. During a pause it can reopen only
+   the first 25% on three distinct completed buckets with at least 20 healthy
+   items each and no observed adverse moves among the checked items. Full
+   recovery and paper sampling require the hourly feed.
 
 ### Watch automatic paper trades
 
