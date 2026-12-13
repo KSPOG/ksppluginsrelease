@@ -16,6 +16,26 @@ final class Research {
     private final Deque<long[]> balances = new ArrayDeque<>();
     private static final Gson JSON = new Gson();
     private PaperPortfolio paper;
+    private volatile AutoResearch automatic;
+
+    AutoResearch.Snapshot automaticSnapshot() {
+        AutoResearch service = automatic;
+        return service == null ? null : service.snapshot;
+    }
+
+    // Public discovery also runs before login. This separate simulation is account scoped.
+    void sampleAutomatic(Collection<StandaloneFlipperMarket.Quote> quotes, boolean members,
+            Set<Integer> excluded, long now) {
+        AutoResearch service = automatic;
+        if (service == null) return;
+        var eligible = new ArrayList<StandaloneFlipperMarket.Quote>();
+        for (var q : quotes) {
+            if (q.members && !members || excluded.contains(q.id) || MarketTape.Point.fresh(q, now) == null)
+                continue;
+            eligible.add(q);
+        }
+        service.accept(eligible, now);
+    }
     private String savedPaper, savedCapital;
     private StandaloneFlipperJournal storage;
     private String paperStatus = "Stopped", capitalStatus = "";
@@ -24,6 +44,7 @@ final class Research {
 
     synchronized void restore(StandaloneFlipperJournal journal) {
         storage = journal;
+        automatic = new AutoResearch(journal.automaticPaperDirectory(), true);
         lossLimit = journal.dailyLimit();
         day = -1;
         dailyNet = nextSample = 0;

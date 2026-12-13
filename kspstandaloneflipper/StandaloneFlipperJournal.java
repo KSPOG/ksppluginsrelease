@@ -132,6 +132,10 @@ final class StandaloneFlipperJournal {
         file = directory.resolve(key + ".properties");
     }
 
+    Path automaticPaperDirectory() {
+        return side(".auto-paper-v1");
+    }
+
     enum Extra { PAPER, CAPITAL, CAPS }
 
     // Account-local research data has no write path to the live transaction ledger.

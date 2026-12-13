@@ -119,8 +119,12 @@ final class RiskModel {
                 if (target <= 50) distressed++;
                 // Count fresh, two-sided observations since the last market step.
                 // Per-item clocks advance asynchronously across the minute polls.
+                // A clean observation remains evidence while its item ceiling recovers.
+                // Count it once per market step and only while both sides are still fresh.
                 if (old != null && target == 100 && stamp > market.stamp
-                        && (advanced || old.gate.stamp > market.stamp && old.gate.percent == 100))
+                        && (advanced || old.gate.stamp > market.stamp
+                                && old.gate.stamp == Math.min(old.lowTime, old.highTime)
+                                && (old.gate.percent == 100 || "Recovering".equals(old.reason))))
                     independent++;
             }
             long evidence = target < 100 ? Math.max(q.lowTime, q.highTime) : stamp;

@@ -19,6 +19,7 @@ final class AdaptivePolicy {
             manualRoi;
     private final Pricing manualPricing;
     private final int risk;
+    private final long inventory, exposure;
     private final Ranking ranking;
 
     AdaptivePolicy(StandaloneFlipperConfig c, SlotBook positions, long inventory, Ranking ranking) {
@@ -33,6 +34,8 @@ final class AdaptivePolicy {
     AdaptivePolicy(StandaloneFlipperConfig c, SlotBook positions, long inventory, Ranking ranking,
             long now, RiskModel model) {
         this.ranking = ranking;
+        this.inventory = inventory;
+        exposure = positions.riskExposure;
         boolean auto = c.automatic();
         capitalAuto = auto && !c.manualCapital();
         marketAuto = auto && !c.manualMarket();
@@ -206,9 +209,10 @@ final class AdaptivePolicy {
         if (capitalAuto && protection.model.market.percent == 0)
             return "Market pause • " + protection.model.status + " • recovery "
                     + protection.model.market.clean + "/3";
+        if (cash == 0 && inventory <= reserve) return "Inventory at or below reserve " + reserve + " GP";
         if (cash == 0 && capitalAuto && protection.remainingHundredths < 20)
             return "Stress allowance exhausted";
-        if (cash == 0) return "Reserve or exposure limit • reserve " + reserve + " GP • budget " + budget + " GP";
+        if (cash == 0) return "Exposure " + exposure + " GP meets budget " + budget + " GP";
         return capitalAuto ? "Automatic ceiling " + exposurePercent + "%" : "Manual budget";
     }
 
