@@ -7,6 +7,10 @@ import java.util.function.ToLongFunction;
 final class SlotBook {
     static final SlotBook EMPTY = new SlotBook(List.of());
     final List<Trade> open;
+    // Open is the accounting ledger. Only active records compete for GE capacity.
+    final List<Trade> active;
+    private final int saleReservations;
+    final long outsideManaged, heldCost;
     final Set<Integer> items;
     final long reserved, managedExposure, unresolved, riskExposure;
 
@@ -20,7 +24,9 @@ final class SlotBook {
         Map<String, String> checked = new HashMap<>();
         List<Trade> positions = new ArrayList<>();
         Set<Integer> ids = new HashSet<>(), slots = new HashSet<>();
-        long gp = 0, managed = 0, review = 0;
+        long gp = 0, managed = 0, review = 0, basisAdjustment = 0, held = 0;
+        List<Trade> activePositions = new ArrayList<>();
+        int reservations = 0;
         int collecting = 0;
         for (Trade t : latest) {
             if (t.finished()) continue;
@@ -36,8 +42,18 @@ final class SlotBook {
             if (AutomaticReview.eligible(t) && reviews.containsKey(t.id))
                 checked.put(t.id, reviews.get(t.id));
             positions.add(t);
+            if (t.recoveryHold()) {
+                held = Math.addExact(held, t.invested());
+            } else {
+                activePositions.add(t);
+                if (t.phase == Trade.Phase.HELD || t.stockReview()) reservations++;
+            }
             long amount = exposure(t);
             gp = Math.addExact(gp, amount);
+            // Net committed GP falls when proceeds arrive. The unsold units are
+            // still an asset at cost and are charged against the same budget.
+            if (t.recoveryHold() || (t.recoveryRelisted && t.phase != Trade.Phase.REVIEW))
+                basisAdjustment = Math.addExact(basisAdjustment, atRisk(t) - amount);
             if (t.phase == Trade.Phase.REVIEW) review = Math.addExact(review, amount);
             // Pending bids may still be in inventory. Isolated stock is unverified.
             if (t.phase != Trade.Phase.BUY_INTENT && !checked.containsKey(t.id)
@@ -52,12 +68,26 @@ final class SlotBook {
                 || positions.stream().filter(Trade::recoveryHold).count() > 8)
             throw new IllegalStateException("Too many active transactions");
         open = List.copyOf(positions);
+        active = List.copyOf(activePositions);
+        saleReservations = reservations;
+        heldCost = held;
         items = Set.copyOf(ids);
         reserved = gp;
         // Realized proceeds can cover the original outlay while unsold units still carry risk.
-        riskExposure = open.stream().mapToLong(t -> Math.max(exposure(t), t.invested())).sum();
-        managedExposure = managed;
+        riskExposure = open.stream().mapToLong(SlotBook::atRisk).sum();
+        outsideManaged = gp - managed;
+        managedExposure = Math.addExact(managed, basisAdjustment);
         unresolved = review;
+    }
+
+    static long atRisk(Trade t) {
+        if (t.finished()) return 0;
+        // A relisted partial fill has not released capital until its receipt settles.
+        boolean pending = t.recoveryRelisted && (t.phase == Trade.Phase.SELL_INTENT
+                || t.phase == Trade.Phase.SELLING || t.phase == Trade.Phase.COLLECT_SELL
+                || t.awaitingReceipt());
+        long basis = pending ? t.costOf(t.purchased - t.soldBefore) : t.invested();
+        return Math.max(exposure(t), basis);
     }
 
     static long exposure(Trade t) {
@@ -106,17 +136,11 @@ final class SlotBook {
 
     boolean canOpen(StandaloneFlipperScript.View v, int slot, int item) {
         return vacant(v, slot)
-                && entrySlots(
-                                v.capacity
-                                        - (int)
-                                                v.offers.keySet().stream()
-                                                        .filter(slotId -> slotId < v.capacity)
-                                                        .count(),
-                                v.capacity)
-                        > 0
+                && entrySlots(v) > 0
                 && !items.contains(item)
                 && !v.inventory.containsKey(item)
                 && !v.occupied.contains(item)
+                && v.offers.values().stream().noneMatch(o -> o.item == item)
                 && safeForEntry(v);
     }
 
@@ -135,15 +159,17 @@ final class SlotBook {
     }
 
     int parked() {
-        return (int) open.stream().filter(Trade::recoveryHold).count();
+        return open.size() - active.size();
     }
 
     // Ordinary stock needs a sale slot. Recovery stock competes again only when profitable.
     int entrySlots(int free, int capacity) {
-        long held =
-                open.stream().filter(t -> !t.recoveryHold() && (t.phase == Trade.Phase.HELD || t.stockReview())).count();
-        return Math.max(0, Math.min(Math.min(8, capacity + isolated.size()) - open.size() + parked(),
-                free - (int) held));
+        int room = Math.min(8, capacity + isolated.size()) - active.size();
+        return Math.max(0, Math.min(room, free - saleReservations));
+    }
+
+    int entrySlots(StandaloneFlipperScript.View v) {
+        return entrySlots(v.freeSlots(), v.capacity);
     }
 
     boolean safeForEntry(StandaloneFlipperScript.View v) {
@@ -158,7 +184,7 @@ final class SlotBook {
             if (t.phase == Trade.Phase.HELD || t.stockReview()) {
                 if (t.outstanding() <= 0
                         || v.inventory.getOrDefault(t.item, 0) != t.outstanding()
-                        || v.occupied.contains(t.item)) return false;
+                        || AutomaticReview.matching(t, v)) return false;
             } else if (t.slot >= v.capacity
                     || t.abortAt > 0
                     || v.inventory.containsKey(t.item)
@@ -174,16 +200,14 @@ final class SlotBook {
     boolean stable(StandaloneFlipperScript.View v) {
         return v != null
                 && !open.isEmpty()
-                && open.stream()
-                        .noneMatch(
-                                t -> !t.recoveryHold() && (t.phase == Trade.Phase.HELD || t.phase == Trade.Phase.REVIEW))
+                && active.stream().noneMatch(t -> t.phase == Trade.Phase.HELD || t.phase == Trade.Phase.REVIEW)
                 && safeForEntry(v);
     }
 
     long shortestWait(ToLongFunction<Trade> delay) {
         long minimum = Long.MAX_VALUE;
-        for (Trade t : open) minimum = Math.min(minimum, delay.applyAsLong(t));
-        return open.isEmpty() ? 0 : minimum;
+        for (Trade t : active) minimum = Math.min(minimum, delay.applyAsLong(t));
+        return active.isEmpty() ? 0 : minimum;
     }
 
     boolean hasReadyCollection(StandaloneFlipperScript.View v) {
@@ -249,7 +273,16 @@ final class SlotBook {
                     && !AutomaticReview.matching(t, v)) continue;
             if (t.slot >= v.capacity && t.phase != Trade.Phase.HELD) continue;
             if (t.recoveryHold() && !t.bankedStock && v.inventory.getOrDefault(t.item, 0) == t.outstanding()
-                    && !AutomaticReview.matching(t, v) && !relist.test(t)) continue;
+                    && !AutomaticReview.matching(t, v)) {
+                // Relist only into spare capacity. Never preempt a collection, an
+                // ordinary sale reservation or reconciliation of a changed slot.
+                if (priority > 4 && entrySlots(v) > 0 && retryAfter.getOrDefault(t.id, 0L) <= now
+                        && relist.test(t)) {
+                    best = t;
+                    priority = 4;
+                }
+                continue;
+            }
             int p =
                     priority(
                             t,

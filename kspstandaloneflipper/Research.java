@@ -359,7 +359,7 @@ final class Research {
             double concentration = 0;
             for (Trade t : book.open) {
                 long reserved = SlotBook.exposure(t);
-                long charged = Math.max(reserved, t.invested());
+                long charged = SlotBook.atRisk(t);
                 categories.merge(category(t), charged, Long::sum);
                 if (book.riskExposure > 0) concentration += Math.pow(charged / (double) book.riskExposure, 2);
                 rows.append(t.name).append(" #").append(t.item).append("   ").append(t.phase)

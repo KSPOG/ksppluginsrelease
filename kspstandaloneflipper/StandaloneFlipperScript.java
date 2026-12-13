@@ -454,6 +454,12 @@ public final class StandaloneFlipperScript extends Script {
         Map<Integer, Integer> inventory = new HashMap<>();
         Map<Integer, Trade.Offer> offers = new HashMap<>();
         Set<Integer> occupied = new HashSet<>();
+
+        int freeSlots() {
+            int free = capacity;
+            for (int slot : offers.keySet()) if (slot >= 0 && slot < capacity) free--;
+            return free;
+        }
     }
 
     private View snapshot() {
@@ -550,7 +556,7 @@ public final class StandaloneFlipperScript extends Script {
         transactionState =
                 book.open.isEmpty()
                         ? "Idle"
-                        : book.open.size() + " managed | " + book.reserved + " GP committed";
+                        : book.active.size() + " active | " + book.parked() + " held | " + book.reserved + " GP committed";
         int staleMinutes = policy(book).baseStale;
         long now = System.currentTimeMillis();
         cooldown.values().removeIf(until -> until <= now);
@@ -812,11 +818,11 @@ public final class StandaloneFlipperScript extends Script {
                     && !v.inventory.containsKey(t.item) && !v.occupied.contains(t.item)
                     && v.bankItems.getOrDefault(t.item, 0L) == t.bankStockBefore + t.outstanding())
                 rows.add(new BankSale(v, t.item, t.name, t, t.sell, now));
-        if (book.open.isEmpty()) {
+        if (book.active.isEmpty() && book.safeForEntry(v)) {
             AdaptivePolicy p = policy(book);
             Set<Integer> excluded = excludedItems();
             for (int id : v.bankItems.keySet()) {
-                if (excluded.contains(id) || id == ItemID.COINS) continue;
+                if (book.items.contains(id) || excluded.contains(id) || id == ItemID.COINS) continue;
                 var q = market.quote(id);
                 if (q == null || q.members && (v.capacity != 8 || !config.allowMembers())
                         || v.inventory.containsKey(id) || v.occupied.contains(id)
@@ -1215,7 +1221,7 @@ public final class StandaloneFlipperScript extends Script {
 
     private SessionPolicy.Wait marketWait(long now) {
         AdaptivePolicy p = policy(book);
-        if (!book.open.isEmpty() && book.parked() == book.open.size())
+        if (!book.open.isEmpty() && book.active.isEmpty())
             return new SessionPolicy.Wait(SessionPolicy.minutes(p.restMinutes), "Waiting for price recovery");
         return SessionPolicy.Wait.shortest(book, t -> {
             StandaloneFlipperMarket.Quote q = market.quote(t.item);
@@ -1335,7 +1341,7 @@ public final class StandaloneFlipperScript extends Script {
                 rest.start(profile, check.world, decision, decision + wait.millis);
                 LOG.info(
                         "Standalone Flipper | smart wait offers={} limiting={} seconds={}",
-                        book.open.size(), wait.reason, wait.millis / 1000);
+                        book.active.size(), wait.reason, wait.millis / 1000);
                 sessionAction = "Logging out";
                 report("Requesting logout");
                 Rs2Player.logout();
@@ -1535,7 +1541,7 @@ public final class StandaloneFlipperScript extends Script {
                             + (rt.totalMemory() - rt.freeMemory()) / 1048576
                             + "   heap ceiling MiB " + rt.maxMemory() / 1048576
                             + "\nTransactions " + trades.size() + "   active limit items " + limits.tracked()
-                            + "   open offers " + book.open.size()
+                            + "   active " + book.active.size() + "   recovery holds " + book.parked()
                             + "\nSlots " + occupiedSlots + "/" + capacity + "   " + scan.filters;
                     panel.update(new Research.Input(research, now, trades.values(), book, v, market,
                             journal, diagnostics), request);
@@ -1646,7 +1652,7 @@ public final class StandaloneFlipperScript extends Script {
             }
             if (v.nearIdle && !nearIdle)
                 LOG.info("Standalone Flipper | nearing idle timeout smart={} offers={} status={}",
-                        config.smartWaiting(), book.open.size(), status);
+                        config.smartWaiting(), book.active.size(), status);
             nearIdle = v.nearIdle;
             if (journal == null && !blocked) load(v);
             paperInventory(v);
@@ -1668,8 +1674,7 @@ public final class StandaloneFlipperScript extends Script {
             inventoryIds = v.inventory.keySet();
             occupiedSlots = v.offers.size();
             capacity = v.capacity;
-            freeSlots = v.capacity;
-            for (int slot : v.offers.keySet()) if (slot < v.capacity) freeSlots--;
+            freeSlots = v.freeSlots();
             refunds.observe(book, v.world, v.coins, tickTime, retryLimit());
             limits.expire(tickTime);
             retryAfter.values().removeIf(deadline -> deadline <= tickTime);
@@ -1726,8 +1731,11 @@ public final class StandaloneFlipperScript extends Script {
                         "Managed exposure / (inventory GP + managed exposure), excluding unverified bids"});
                 rows.add(new Object[] {"Verified bank funding", confirmedFunding + " GP",
                         "Lifetime confirmed withdrawals, excluded from realized profit"});
+                rows.add(new Object[] {"New offer capacity", book.entrySlots(v) + " slots",
+                        freeSlots + " vacant / " + book.parked() + " recovery holds using 0 slots / "
+                                + book.heldCost + " GP held at cost"});
                 rows.add(new Object[] {"Reserved outside managed GP",
-                        (book.reserved - book.managedExposure) + " GP",
+                        book.outsideManaged + " GP",
                         "Pending submissions, missing zero-fill bids and isolated reviews"});
                 for (Trade t : book.open) {
                     if (t.recoveryHold()) {
@@ -1738,7 +1746,7 @@ public final class StandaloneFlipperScript extends Script {
                                 + (quote == null ? " / no quote" : " / high " + quote.high + " GP")
                                 + (t.bankedStock ? " / awaiting withdrawal"
                                     : t.reprices >= retryLimit() ? " / repricing disabled or exhausted"
-                                    : freeSlots <= 0 ? " / waiting for slot"
+                                    : book.entrySlots(v) == 0 ? " / waiting for slot"
                                     : price == 0 ? " / waiting for verified recovery" : " / relist " + price + " GP")});
                         continue;
                     }
@@ -1852,7 +1860,7 @@ public final class StandaloneFlipperScript extends Script {
                 nearIdle = false;
                 sessionAction = "Monitoring";
                 LOG.info("Standalone Flipper | GE return checked positions={} owned={} world={}",
-                        book.open.size(), ownedSlots, v.world);
+                        book.active.size(), ownedSlots, v.world);
                 return false;
             default:
                 return false;
@@ -1929,8 +1937,7 @@ public final class StandaloneFlipperScript extends Script {
         if (valid) compareOpportunity(v, now);
         Trade next =
                 positions.next(v, now, this::staleMinutes, config.abortStale(), cursor, retryAfter,
-                        this::protectedSale, t -> valid && positions.open.size() - positions.parked() < 8
-                                && recoveryPrice(t, market.quote(t.item), v, now) > 0);
+                        this::protectedSale, t -> valid && recoveryPrice(t, market.quote(t.item), v, now) > 0);
         if (next != null && next.phase == Trade.Phase.REVIEW && !Rs2Bank.isOpen()) {
             // Pin a potential match across scheduler rotations, without preempting collections.
             Trade restored = returningOffer.observe(next, positions, v, now);
@@ -2024,7 +2031,7 @@ public final class StandaloneFlipperScript extends Script {
         if (valid
                 && freeSlots > 0
                 && v.spaces >= 2
-                && positions.entrySlots(freeSlots, v.capacity) > 0
+                && positions.entrySlots(v) > 0
                 && capital() > 0
                 && !Rs2Bank.isOpen()) {
             sessionAction = "Scanning";
@@ -2051,7 +2058,7 @@ public final class StandaloneFlipperScript extends Script {
             return;
         }
         Trade latest =
-                positions.open.stream().filter(t -> !t.recoveryHold())
+                positions.active.stream()
                         .max(Comparator.comparingLong(t -> t.updated)).orElse(positions.open.get(0));
         select(latest);
         monitor(active, now);
@@ -2155,7 +2162,7 @@ public final class StandaloneFlipperScript extends Script {
                 || !research.verifyEntry()
                 || !matches(pick, choose(System.currentTimeMillis(), before))
                 || !unchanged(v, active, 0, before)
-                || book.reserved > policy(before).budget
+                || book.riskExposure > policy(before).budget
                 || !current(pick)
                 || (active.buyReprices > 0 && active.buyReprices > retryLimit())) {
             // This branch precedes processOffer. No order has been submitted.

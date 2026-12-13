@@ -122,7 +122,7 @@ Enable **Open dashboard and history** in Statistics to open the dashboard. Closi
 | --- | --- |
 | Inventory GP | Compare this with the coin stack in your inventory. Bank coins are separate. |
 | Committed GP | Check the amount reserved for open transactions, including reviews. Open bids reserve their full limit. Held and selling positions reserve remaining cost after collected proceeds, floored at zero. |
-| Available trading GP | Use this for your next purchase. It is the smaller of inventory after reserve and budget after commitments, floored at zero. Slot and item limits still apply. |
+| Available trading GP | Use this for your next purchase. It is the smaller of inventory after reserve and budget after risk exposure, floored at zero. Slot and item limits still apply. |
 | Total managed GP | Add inventory to managed exposure. Pending buy submissions, zero-fill reviews and isolated reviews are excluded. Missing partial bids contribute at most the verified purchase cost. This is a cost-based figure, not a market valuation. |
 | Unresolved GP | Open **Managed slots** to inspect REVIEW entries. This amount is already included in committed GP. |
 | Archived spend GP | Filter **Transactions** for ARCHIVED to inspect lifetime purchase costs removed from active tracking. Archiving alone establishes neither profit nor loss. |
@@ -155,7 +155,7 @@ Select this tab to see each active position, requested/bought/sold quantities, b
 ### Bank stock — resume a trade or sell existing items
 
 1. Enable the dashboard and **Execute offers**. At the GE, leave two free inventory spaces. Close the bank for a tick and reopen it to obtain a fresh reading. **Fund from bank** is only for GP.
-2. Open **Bank stock**. A managed receipt uses the exact verified amount. Existing items appear when there are no open managed trades. To start with existing stock, open the bank in scan mode before enabling execution. Check for an eligible quote, a free GE slot and no matching inventory stack or existing offer.
+2. Open **Bank stock**. A managed receipt uses the exact verified amount. Unrelated existing items can appear when only verified recovery holds remain. To start with existing stock, open the bank in scan mode before enabling execution. Check for an eligible quote, a free GE slot and no matching inventory stack or existing offer.
 3. For several non-stackable units, select **Note** in the bank. Choose one row and click **Withdraw and sell selected stock**. Enter the quantity if prompted. Check the item, quantity and price before confirming.
 4. Keep the bank open until the withdrawal is verified. If interrupted, reopen it and inspect **Managed slots** before trying again. The plugin checks both inventory and bank quantities and never repeats an uncertain withdrawal on its own.
 5. Follow the sale in **Transactions**. An existing item has no known purchase cost, so its collected proceeds appear under **Bank sale GP**. Its sale price stays fixed. A verified collection archives that sale. A managed receipt keeps the original trade accounting. Normal flipping can resume afterward.
@@ -423,7 +423,21 @@ before intervening. Avoid moving GP during verification.
    Verified holds can wait through Smart Logout. Review any stock mismatch before
    proceeding.
 
-## Use Research in 4.6.9
+### Check whether holds are blocking offers
+
+Open **Decisions → New offer capacity**. Two recovery holds and an empty F2P
+exchange should show three slots available. On a members world, the same
+holdings leave eight slots available. Leave the exact quantities in inventory.
+The plugin skips purchases of held items and waits for a spare slot before
+relisting them. A manual offer still occupies its slot.
+
+If slots are available but there are no bids, check **Available trading GP**,
+**Portfolio protection** and the opportunity filters. For example, two recovery
+holdings costing 600 GP each plus 450 inventory GP give 1,650 GP managed.
+With a 10% reserve and no tighter limits, 450 − 165 = **285 GP** can fund new bids.
+The 1,200 GP in stock remains invested. It cannot fund orders until collected as GP.
+
+## Use Research in 4.6.10
 
 ### Save and check account settings
 

@@ -165,7 +165,7 @@ final class SessionPolicy {
 
     static long checkAt(SlotBook positions, long onlineSince, int delay) {
         long latest = onlineSince;
-        for (Trade position : positions.open) latest = Math.max(latest, position.updated);
+        for (Trade position : positions.active) latest = Math.max(latest, position.updated);
         return latest + minutes(delay);
     }
 
@@ -236,8 +236,7 @@ final class SessionPolicy {
 
         static Wait shortest(SlotBook positions, java.util.function.Function<Trade, Wait> check) {
             Wait best = null;
-            for (Trade t : positions.open) {
-                if (t.recoveryHold()) continue;
+            for (Trade t : positions.active) {
                 Wait candidate = check.apply(t);
                 // A departure blocker in one slot must not mask urgent evidence in another.
                 if (candidate.urgent) return candidate;
