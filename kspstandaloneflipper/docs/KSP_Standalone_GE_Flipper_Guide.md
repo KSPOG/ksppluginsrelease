@@ -446,7 +446,14 @@ The 1,200 GP in stock remains invested. It cannot fund orders until collected as
 
 In **Research → Execution**, “No verified samples” means there is no matching receipt for that side, market regime, profile and target. Estimates with fewer than eight samples are informational. Use **Managed slots** for actual fills.
 
-## Use Research in 4.6.12
+## Understand a smaller bid or a changed price
+
+- Check **Decisions** for the measured flow and retry floor. In Balanced mode a stable F2P item priced at least 2,500 GP can qualify at 187 units/hour after six consecutive five-minute samples and sufficient turnover. At 200 units/hour, a 1% cap allows only two units. They still need to meet the profit threshold.
+- Compare **Opportunities** with **Managed slots**. The planner considers affordable alternatives across categories. Only the next verified bid is submitted. The rest are recalculated as offers and cash change.
+- Automatic pricing may shift one GP toward the slower side. For example, an ask of 100 GP with 2 GP tax and one of 99 GP with 1 GP tax both return 98 GP. A partial fill can change the next stale check based on the current listing's progress.
+- With **Use Research Data** enabled, check **Decisions → Verified execution** for a ranking discount after eight or more matching receipts. Estimates never count as realized profit.
+
+## Use Research in 4.7.0
 
 ### Save and check account settings
 

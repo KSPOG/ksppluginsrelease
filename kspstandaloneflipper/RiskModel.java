@@ -279,8 +279,11 @@ final class RiskModel {
             long evidence = target < 100 ? Math.max(q.lowTime, q.highTime) : stamp;
             // A 30–49% flow shortfall used to pin even a recovered price at zero.
             // Require advancing prices AND a new completed short bucket per step.
+            boolean improvingFree = !q.members && q.analysis.trend == MarketAnalysis.Trend.RISING
+                    && q.low >= price && q.hourMargin > 0 && q.confidence >= 60
+                    && q.history.recentRun(seconds) && q.history.stability >= 75;
             boolean rebuilding = target == 75 && lost >= 30 && lost < 50 && prior.percent < target
-                    && drop == 0 && q.analysis.trend == MarketAnalysis.Trend.FLAT
+                    && drop == 0 && (q.analysis.trend == MarketAnalysis.Trend.FLAT || improvingFree)
                     && !q.history.weak() && q.deviation <= 5 && q.fastMargin > 0
                     && current < q.volume && q.analysis.flowStamp > 0
                     && q.analysis.flowStamp == StandaloneFlipperMarket.completedStart(seconds, 300);

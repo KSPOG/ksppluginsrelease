@@ -63,9 +63,13 @@ final class PriceHistory {
     }
 
     boolean recentRun(long now) {
-        if (samples < 3) return false;
+        return recentRun(now, 3);
+    }
+
+    boolean recentRun(long now, int count) {
+        if (count < 1 || samples < count) return false;
         long end = StandaloneFlipperMarket.completedStart(now, 300);
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < count; i++)
             if (points.get(samples - 1 - i).stamp != end - 300L * i) return false;
         return true;
     }

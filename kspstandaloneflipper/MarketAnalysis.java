@@ -125,6 +125,26 @@ final class MarketAnalysis {
         }
     }
 
+    // Shift one existing tick of improvement toward the slower leg, never
+    // widening the quoted range or paying more in net spread for the shift.
+    Prices balanceTicks(Prices base, int low, int high) {
+        if (liquidity <= 0) return base;
+        int buy = base.buy, sell = base.sell;
+        if (lowFlow * 2L <= highFlow && sell < high) {
+            buy++;
+            sell++;
+        } else if (highFlow * 2L <= lowFlow && buy > low) {
+            buy--;
+            sell--;
+        }
+        long margin = StandaloneFlipperStrategy.margin(base.buy, base.sell);
+        if (margin <= 0 || StandaloneFlipperStrategy.margin(buy, sell) < margin) return base;
+        // A tax boundary can permit a lower ask for exactly the same proceeds.
+        if (sell - buy > 1 && StandaloneFlipperStrategy.margin(buy, sell - 1)
+                == StandaloneFlipperStrategy.margin(buy, sell)) sell--;
+        return new Prices(buy, sell);
+    }
+
     Prices prices(int low, int high, StandaloneFlipperConfig.Pricing strategy) {
         long room = Math.max(0, StandaloneFlipperStrategy.margin(low, high) - 1);
         int pct =

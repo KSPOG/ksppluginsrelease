@@ -156,7 +156,14 @@ final class AdaptivePolicy {
                 && q.fastMargin > 0 && q.hourMargin > 0 && q.deviation <= 5
                 && q.analysis.materialDropBps == 0 && q.confidence >= 60
                 && protection.model.percent(q.id) == 100;
-        return stable ? baseVolume() / 2 : baseVolume();
+        if (!stable) return baseVolume();
+        // Small F2P lots still need enough GP turnover on both sides. The
+        // secondary quantity cap remains one percent, rounded down.
+        int floor = baseVolume() / 2;
+        if (!q.members && q.low >= 2500 && q.history.recentRun(now / 1000, 6)
+                && q.history.stability >= 90 && q.analysis.liquidity * (long) q.low >= 500000)
+            floor = Math.max(100, floor * 3 / 4);
+        return floor;
     }
 
     // Never relax manual limits, degraded quotes, weak history or loss restrictions.
@@ -205,6 +212,21 @@ final class AdaptivePolicy {
         return capitalAuto && (q.history.weak() || q.confidence < 50);
     }
 
+    int freeMarketRoom() {
+        int percent = protection.model.freeGate.percent;
+        if (!capitalAuto || percent >= exposurePercent) return cash;
+        long room = (long) (total - reserve) * percent / 100 - exposure;
+        return (int) Math.min(cash, Math.max(0, room));
+    }
+
+    MarketAnalysis.Prices entryPrices(StandaloneFlipperMarket.Quote q, Pricing style) {
+        MarketAnalysis.Prices base = q.analysis.prices(q.low, q.high, style);
+        if (!marketAuto || style == Pricing.CONSERVATIVE || defensive || q.analysis.fiveMinuteOnly
+                || q.analysis.trend != MarketAnalysis.Trend.FLAT || q.history.weak()
+                || q.deviation > 5 || q.fastMargin <= 0 || q.hourMargin <= 0) return base;
+        return q.analysis.balanceTicks(base, q.low, q.high);
+    }
+
     private Rules baseRules(StandaloneFlipperMarket.Quote q) {
         int flow = q.analysis.liquidity;
         int performance = ranking.performance(q.id);
@@ -214,10 +236,7 @@ final class AdaptivePolicy {
         if (capitalAuto) {
             allocation = protection.allocation(q, allocation);
             // Members worlds may fall back to F2P. Respect that market's own aggregate ceiling too.
-            if (!q.members && protection.model.freeGate.percent < exposurePercent) {
-                long room = (long) (total - reserve) * protection.model.freeGate.percent / 100 - this.exposure;
-                allocation = (int) Math.min(allocation, Math.max(0, room));
-            }
+            if (!q.members) allocation = Math.min(allocation, freeMarketRoom());
         }
         int quantity = capitalAuto ? Math.max(1, flow / (100 - 20 * risk)) : manualQty;
         if (!marketAuto)
@@ -333,6 +352,9 @@ final class AdaptivePolicy {
             StandaloneFlipperMarket.Quote q = e.quote;
             Rules r = rules(q);
             rows.add(new Object[] {"Portfolio weights", q.name, e.factors.explain()});
+            if (e.completion < 1)
+                rows.add(new Object[] {"Verified execution", q.name, String.format(java.util.Locale.ROOT,
+                        "Ranking ×%.3f • at least eight matching receipts", e.completion)});
             rows.add(new Object[] {"Historical research", q.name, e.signal.explain()});
             rows.add(new Object[] {"Estimated fills", "Buy " + e.fillSeconds(true) + " s / sell "
                     + e.fillSeconds(false) + " s", "Flow estimate for " + e.quantity

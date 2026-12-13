@@ -167,6 +167,19 @@ final class ExecutionModel {
         return f;
     }
 
+    // Rank only. Do not veto orders, increase size or infer fills from an open offer.
+    double completionWeight(Quote q, Pricing profile, int buyTarget, int sellTarget, long now) {
+        Regime regime = regime(q, now);
+        if (regime == Regime.UNKNOWN || groups.isEmpty()) return 1;
+        double weight = 1;
+        for (int side = 0; side < 2; side++) {
+            boolean buy = side == 0;
+            Stats s = stats(key(q.id, buy, regime, profile, false, buy ? buyTarget : sellTarget), now);
+            if (s.n >= MIN) weight = Math.min(weight, .75 + .25 * s.probability() / 10000.0);
+        }
+        return weight;
+    }
+
     private boolean rollback(String id, long now) {
         String control = controls.get(id);
         if (control == null) return false;
