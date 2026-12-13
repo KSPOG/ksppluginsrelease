@@ -1,0 +1,336 @@
+# KSP Standalone GE Flipper — Development Roadmap
+
+> Repository: [KSPOG/ksppluginsrelease](https://github.com/KSPOG/ksppluginsrelease) · Branch: `dev` · Plugin: `kspstandaloneflipper`
+>
+> User-reported baseline: **v4.7.7** · Next candidate: **v4.7.8**, unless superseded by the verified repository state.
+>
+> Qualification targets: Microbot **2.6.74**, KSP Source Loader **2.3.3**, Java **11**.
+
+## 1. Purpose and operating contract
+
+Complete outstanding reliability, accounting, recovery, statistics, UI, research, diagnostics and release qualification work. This is an implementation and diagnostic objective, not a planning-only exercise. Preserve validated functionality and existing user data. Prefer coherent, tested changes over repeated small updates.
+
+The original historical baseline was v4.7.0, PR #586, commit `33aa49e44ce2739b43744ec3cbd95fcc42a331df`, with 133 regression suites and 37 configuration keys. These are historical references, not verified current counts. The reported v4.7.7 version, latest merge, dependencies and inventories must be reconciled in M00 before further changes. Do not roll back to the historical baseline.
+
+### Browser Agent usage
+
+This document is designed for GitHub-hosted retrieval, not attachment upload. Allow `https://github.com` in Browser Sites if necessary. After the file is committed, open its actual path on `dev`; read the index and the active milestone sections only. If section links do not limit the browser's extracted text, retrieve smaller relevant source ranges through the repository integration where supported. Browser Sites permission does not itself establish repository write access or automatic navigation. Do not assume unavailable capabilities.
+
+Use the existing GitHub integration or authorized repository tools for changes. Do not repeatedly transmit the entire document, full logs, source trees or previous conversation history. Maintain a small rolling checkpoint, and persist evidence in this document or an existing equivalent repository tracker. A fresh conversation can resume from the latest verified repository state and checkpoint. No attachment support is required.
+
+## 2. Master milestone index
+
+All checkboxes start unchecked because this handoff is not a repository audit. Reconcile prior implementation evidence instead of rebuilding completed features. Stable release qualification is M18; its prerequisites are M00–M17 (not M18 itself).
+
+| ID | Milestone | Initial status |
+|---|---|---|
+| [M00](#m00--baseline-verification) | Repository and baseline verification | UNVERIFIED |
+| [M01](#m01--opportunity-selection) | Opportunity selection reliability | UNVERIFIED |
+| [M02](#m02--capital-and-accounting) | Capital and accounting integrity | UNVERIFIED |
+| [M03](#m03--hold--recover) | Hold & Recover completion | UNVERIFIED |
+| [M04](#m04--client-session-lifecycle) | Client session lifecycle and reset | UNVERIFIED |
+| [M05](#m05--persistent-statistics) | Persistent statistics and historical performance | UNVERIFIED |
+| [M06](#m06--paper-trading) | Paper trading realism | UNVERIFIED |
+| [M07](#m07--research-and-market-data) | Research and market data reliability | UNVERIFIED |
+| [M08](#m08--lifecycle-reliability) | Plugin lifecycle reliability | UNVERIFIED |
+| [M09](#m09--unified-ui-architecture) | Unified UI state architecture | UNVERIFIED |
+| [M10](#m10--complete-dashboard-redesign) | Complete Dashboard redesign | UNVERIFIED |
+| [M11](#m11--complete-side-panel-redesign) | Complete Side Panel redesign | UNVERIFIED |
+| [M12](#m12--configuration-layout-overhaul) | Configuration Layout overhaul | UNVERIFIED |
+| [M13](#m13--overlay-redesign) | Complete Overlay redesign | UNVERIFIED |
+| [M14](#m14--logging-and-diagnostics) | Structured logging and diagnostics | UNVERIFIED |
+| [M15](#m15--performance-optimization) | Performance optimization | UNVERIFIED |
+| [M16](#m16--integration-and-fault-injection) | Integration and fault-injection testing | UNVERIFIED |
+| [M17](#m17--documentation) | Documentation and usability | UNVERIFIED |
+| [M18](#m18--stable-release-qualification) | Stable release qualification | UNVERIFIED |
+
+Suggested sequencing: M00 → M02–M05 → M01/M06–M08 → M09 → M10–M13 → M14–M15 → M16–M18. Address confirmed critical defects first; combine related work and advance independent tasks when blocked. This order is guidance, not a reason to postpone independent improvements.
+
+## 3. Development and validation workflow
+
+1. Verify repository HEAD, current version, open PRs and existing milestone evidence.
+2. Observe the client and inspect relevant logs where available; establish a reproducible defect or concrete requirement and root cause.
+3. Implement a targeted correction using the existing architecture; add deterministic regression coverage.
+4. Compile only the required plugin and dependencies against actual supported dependencies, targeting Java 11; run existing and new regression suites plus KSP Debug integration checks.
+5. Update documentation and milestone evidence; increment version appropriately, commit and create a descriptive PR targeting `dev`.
+6. Merge only after mandatory checks pass; verify the merge commit and that the validated plugin source matches the merged implementation. Revalidate relevant changes introduced during merge if necessary.
+7. Where available, observe the refreshed Source Loader version and compare behaviour against prior observations. Record real visual evidence for UI changes.
+8. Continue from the latest verified state without unnecessary intermediate approvals. If an operation fails, investigate, correct and rerun affected checks; report genuine unresolved blockers and continue independent work.
+
+Never claim unperformed work, successful compilation, test results, visual validation, merge or live stability. Synthetic tests alone do not prove live reliability. Never merge failing or unvalidated implementations. Use isolated fixtures and simulated observations for fault injection; do not intentionally cause real losses or submit real offers solely for testing or research. Do not introduce detection avoidance, authentication bypasses or destructive historical resets. Preserve existing configuration keys, saved values, journals and validated functionality; document and test any necessary backward-compatible migrations. Do not substitute mocks for actual dependencies and claim full compatibility.
+
+### Read-only live observation
+
+Use KSP Microbot Observer MCP on port `8079` with the configured authentication mechanism, if exposed by the environment. Available tools in the supplied objective: `client_health`, `client_state`, `client_inventory`, `client_bank`, `client_skills`, `client_widgets`, `client_widget_search`, `client_scripts`, `client_flipper_status`, `client_snapshot`, `client_dialogue`, `client_observe`.
+
+Inspect runtime state, current version, connectivity, inventory GP, available bank data, existing offers, accounting, recovery, statistics, research, paper trading, worker activity, data freshness, blocking conditions and relevant logs. Inspect interfaces only if actual screenshots or suitable capabilities are available. Never expose tokens, credentials or sensitive account information; do not interact with the game through the Observer. Treat temporary disconnects as missing evidence, not proof of process termination. Avoid repeated unchanged observations. Record unavailable tools or fields explicitly.
+
+## 4. Detailed milestones
+
+### M00 — Baseline verification
+
+- [ ] Verify `dev` HEAD, current version, latest merged PR and actual plugin directory; inspect changes from v4.7.0 through v4.7.7 and any newer versions.
+- [ ] Review related open PRs, branch conflicts and existing roadmap evidence; preserve previously validated changes.
+- [ ] Recover actual Microbot and Source Loader dependencies; verify Java 11 source, API and bytecode compatibility where possible. Document any verified newer dependency baseline before adopting it.
+- [ ] Inventory all current configuration keys, types, defaults and regression suites; compare with the historical counts of 37 and 133.
+- [ ] Audit accounting, transaction journal, recovery, statistics, research, worker and UI architecture; identify existing implementations and genuine gaps.
+- [ ] Establish reproducible plugin-only compilation and validation baseline, recording commands, versions and results.
+
+### M01 — Opportunity selection
+
+- [ ] Investigate excessive `ITEM_RISK` and `FLOW` rejections using actual evidence; verify price deviations, liquidity, hourly data availability, secondary scans and scoring consistency.
+- [ ] Verify market freshness, missing/incomplete information and explicit eligibility reasons, including F2P and Members classification.
+- [ ] Verify existing minimum-profit and fee calculations, duplicate prevention, capital restrictions and optional research restrictions when disabled.
+- [ ] Provide precise rejection diagnostics distinguishing insufficient capital, unavailable/stale data, insufficient evidence, legitimate restrictions, transaction conflicts and internal errors; aggregate repetitive messages.
+- [ ] Preserve legitimate profitability and risk requirements; do not weaken them merely to fill slots. Add regression and applicable integration evidence.
+
+### M02 — Capital and accounting
+
+- [ ] Reconcile verified inventory GP, available capital, committed and reserved GP, acquisition costs and remaining stock cost; distinguish unknown balances from zero.
+- [ ] Reconcile partial purchases/sales, outstanding versus collected proceeds, cancellations, fees and realized/unrealized profit. Uncollected proceeds are not available cash.
+- [ ] Prevent double-counting holdings, acquisition costs and transactions across inventory, bank, recovery and active offers; verify account isolation and manual account activity reconciliation.
+- [ ] Verify existing concentration limits, daily loss limits, adaptive restrictions and duplicate item prevention. Represent supported GE slots independently using verified account capacity (historical objective: three F2P/eight Members; verify actual runtime capacity).
+- [ ] Passive recovery holdings must not occupy slot reservations unless associated with an actual active offer.
+- [ ] Document shared metric definitions, cost-basis allocation, gross/net proceeds, fee handling, profit and ROI denominators. Add deterministic accounting and integration tests.
+
+### M03 — Hold & Recover
+
+- [ ] Preserve persistent recovery records, original purchase price, remaining quantities, remaining acquisition cost, partial sales and duration.
+- [ ] Reconcile inventory-held, bank-held and actively offered stock; restore interrupted transactions and outstanding proceeds without duplication.
+- [ ] Verify current valuation freshness, existing recovery targets, unrealized profit/loss and exposure limits. Show unknown/stale valuations explicitly.
+- [ ] Keep passive recovery positions separate from active-offer scheduling/reservations; investigate repeated cancellation loops and recovery diagnostics.
+- [ ] Verify restart restoration, journal integrity and regression/integration scenarios. Do not assume prices will recover or conceal losses.
+
+### M04 — Client session lifecycle
+
+A session is the current RuneLite/Microbot process lifetime for a particular account. A plugin instance is not a client-session identifier. Use a process-lifetime identity supported by the actual runtime that survives plugin classloader replacement; document the mechanism and limitations.
+
+| Event | Current Session | Historical data |
+|---|---|---|
+| New client process after orderly shutdown | Reset | Preserve |
+| New client process after crash/forced termination | Reset | Preserve |
+| Source Loader hot reload | Preserve | Preserve |
+| Plugin disable/re-enable within the same process | Preserve | Preserve |
+| Manual logout/login or existing Smart Logout | Preserve | Preserve |
+| Dashboard/Side Panel closure, overlay/config changes | Preserve | Preserve |
+| Temporary Observer disconnect | Preserve | Preserve |
+| Account switch within a process | Select that account's isolated session | Preserve per account |
+
+- [ ] Implement reliable process-session identity and account-specific state; do not reset merely because plugin startup runs again.
+- [ ] On new process, reset session counters, charts and runtime; restore active offers, recovery holdings, original costs, journal, research and virtual positions.
+- [ ] On orderly shutdown, flush/finalize applicable records and release resources. Persist important accounting during normal operation so crash recovery does not depend on shutdown hooks.
+- [ ] Reconcile after crash, forced termination, OS shutdown, interrupted journal writes or reload; prevent repeated completed-flip and profit attribution.
+- [ ] Distinguish client elapsed time, plugin active time, logged-in time and transaction duration; use reliable elapsed-time measurements, handle clock changes and zero denominators. Document which duration each profit/hour metric uses.
+- [ ] Validate process restart versus hot reload, disable/re-enable, logout, UI closure, disconnect and account switching; record actual restart evidence where available. Do not mark live validation complete using only fixtures.
+
+### M05 — Persistent statistics
+
+Preserve the existing completed-flips statistics, including Month UTC, Lifetime, Members, F2P and Unknown. Add a dedicated Current Session row. The supplied screenshot showed 57 completed flips, 51 wins, zero losses, purchases 1,935,036 GP and proceeds 1,981,207 GP, with displayed realized profit +46,171 GP. The difference in counts (57 − 51 − 0 = 6) requires investigation; it is not evidence that six trades were break-even. These are historical screenshot values, not verified current account balances.
+
+| Scope | Definition / reset |
+|---|---|
+| Current Session | Reset on new client process only |
+| Today UTC | Calendar day |
+| Week UTC | Calendar week; document boundary convention (Monday 00:00 UTC recommended) |
+| Month UTC | Calendar month |
+| Year UTC | Calendar year |
+| Lifetime | Never automatically reset |
+| Members / F2P / Unknown | Historical membership classifications; never automatically reset |
+| Custom range | Use verified timestamps and available coverage |
+
+Calendar periods are derived views, not destructive resets. Membership is a separate dimension from time; allow combined filters where supported.
+
+- [ ] Audit existing statistics storage and migrate without loss or duplicate aggregation. Preserve legacy aggregates separately if their individual transactions cannot be reconstructed; document overlap prevention and incomplete history.
+- [ ] Implement session and calendar summaries: completed flips, wins, losses, break-even, unclassified, purchases, proceeds, fees, realized GP, mean GP, mean/weighted ROI, profit/hour, buy/sell duration, best/worst item, largest gain/loss and completed recoveries where supported.
+- [ ] Verify classification counts reconcile: completed flips = wins + losses + break-even + unclassified. Investigate discrepancies without inventing categories or historical transactions.
+- [ ] Distinguish realized P&L from unrealized stock valuation and cash-flow totals. Define mean ROI as the mean of valid individual returns and weighted ROI using aggregate eligible acquisition cost; document fee treatment and excluded/unknown values. Do not present undefined metrics as zero.
+- [ ] For cross-session/period transactions, preserve original cost basis. Attribute realized amounts to the documented realization event and completed-flip counts exactly once when completed. Handle partial fills, uncollected proceeds, cancellations and recoveries idempotently; keep event and completion dates distinct.
+- [ ] Preserve original verified membership classification across membership changes; define a policy for transactions spanning changes. Unknown remains Unknown unless supporting evidence permits reconciliation.
+- [ ] Keep balances, active offers, positions and stock cost persistent; session reset affects counters, not holdings. Verify account isolation, historical migration, crash recovery, UTC boundaries and all scope calculations.
+- [ ] Redesign the completed-flips table with readable default columns, optional details, filters and explanations of metric denominators. Avoid excessive horizontal scrolling for essential metrics.
+
+### M06 — Paper trading
+
+- [ ] Verify automatic initialization when enabled and virtual starting capital based on verified inputs where required; preserve existing virtual portfolio across restarts rather than reseeding it accidentally.
+- [ ] Verify shared virtual capital enforcement, independent experiments, persistent positions/history and isolated simulated accounting.
+- [ ] Document simulated fill assumptions and evaluate available evidence; distinguish simulated fills from observations and actual fills.
+- [ ] Verify fee-aware virtual realized/unrealized profit, outstanding stock valuation, virtual ROI and independent session/lifetime statistics. Reset virtual session counters only, not the portfolio.
+- [ ] Verify research independence from UI visibility, persistence and regression/integration coverage. Never submit real offers solely for research or testing.
+
+### M07 — Research and market data
+
+- [ ] Verify provider availability, market data freshness/coverage, historical observations, missing hourly data, invalid responses and network failure recovery.
+- [ ] Verify research persistence, independent workers, sample sizes, confidence limitations, insufficient evidence and prediction error reporting where measurable.
+- [ ] Verify optional research restrictions respect existing configuration toggles; disabled restrictions must not remain unintentionally active.
+- [ ] Prevent duplicate requests/workers from UI navigation; distinguish observations, estimates, predictions and unavailable values. Do not imply guaranteed results. Add regression/integration evidence.
+
+### M08 — Lifecycle reliability
+
+- [ ] Audit startup, shutdown, client restart, plugin disable/re-enable, repeated Source Loader reloads and existing manual/Smart Logout states.
+- [ ] Verify worker ownership, cancellation, scheduled tasks, listener cleanup, overlays, navigation buttons and stale references after reload.
+- [ ] Verify interrupted transactions, journal/statistics restoration, account isolation, configuration changes and network recovery.
+- [ ] Keep background services independent of Dashboard/Side Panel/Overlay visibility; disabled or unloaded plugins must release inappropriate active resources.
+- [ ] Measure resource cleanup, repeated lifecycle stability and failure recovery. Preserve authentication safeguards; no detection avoidance changes.
+
+### M09 — Unified UI architecture
+
+```text
+Verified plugin services / accounting / journals / session / research
+                              |
+                   Authoritative runtime state
+                              |
+                 Immutable presentation snapshot
+                              |
+        Dashboard | Side Panel | Overlay | Logs | Observer
+```
+
+- [ ] Audit existing state sources and reuse the architecture where suitable; no independent accounting inside UI or parallel authoritative stores.
+- [ ] Unify financial values, session/lifetime/membership statistics, runtime, status definitions, offer counts, recovery valuations, formatting and freshness.
+- [ ] Publish immutable or appropriately synchronized, account-scoped snapshots; invalidate stale account information and explicitly represent unknown, unavailable and loading states.
+- [ ] Mutate Swing components on the Event Dispatch Thread (EDT); perform I/O and expensive computations off EDT/client threads. Use incremental updates, bounded refreshes and reusable formatters/components.
+- [ ] Prevent duplicate network polling or research workers caused by multiple interfaces; verify interface independence, lifecycle cleanup and cross-interface consistency using tests.
+
+### M10 — Complete Dashboard redesign
+
+Transform the existing Dashboard into a professional dark desktop trading analytics and diagnostic interface, not just a label/colour update. Preserve validated functionality. Prefer native components and restrained KSP/RuneLite styling, consistent typography, compact KPI cards, accessible status indicators, readable tables, semantic positive/negative/warning colours with text equivalents, and consistent padding. No decorative animations, fake values, oversized cards or placeholder views marked complete.
+
+#### Navigation and views
+
+Use persistent navigation (sidebar or suitable native equivalent), a header/footer with name/version, runtime/status, connectivity, worker health and latest update. Preserve selected views and filters where appropriate.
+
+| View | Required content and functionality |
+|---|---|
+| Overview | Available/inventory/committed/reserved GP, portfolio valuation, recovery exposure, session/lifetime realized profit, unrealized P&L, profit/hour, ROI, fees, session/lifetime flips, GE slot utilization, activity, blockers, market/research/worker health; profit and allocation charts. |
+| Active Offers | Every verified slot; item icon/name/ID, type, requested/filled/remaining quantity, progress, unit/total value, acquisition cost, estimated proceeds/fees/profit, actual realized profit, age/timestamps, transaction ID and state. Distinguish active, partial, awaiting collection, cancelled, reserved, reconciling and empty slots; show verified blockers. Read-only inspection, no separate offer submission UI. |
+| Opportunities | Explain existing selection decisions: observed price/volume, fees and margin estimates, freshness, eligibility, rejection reasons, unavailable data and confidence limits; search/sort/filter and expandable diagnostics. |
+| Hold & Recover | Count, cost, estimated value, unrealized P&L, exposure, age and oldest position; item/quantity, acquisition price/cost, target, estimated net outcome, reason, status, last valuation, verified storage and history/reconciliation details. |
+| Portfolio | Available/committed/reserved GP, inventory/bank/offer/recovery stock, outstanding proceeds, cost basis, valuation, realized/unrealized P&L and allocation by cash, active positions, recovery, item/category concentration; no double counting or simulated balances. |
+| Transaction History | Authoritative journal records: ID, item, quantities, average acquisition/sale prices, gross revenue, cost, fees, net P&L, ROI, duration, status, timestamps, opening/completion session and membership. Search/sort/filter, pagination or efficient large-table rendering, expandable details and CSV export. |
+| Performance Analytics | Current Session, UTC calendar periods, Lifetime, Members/F2P/Unknown, last 24h/7d/30d/90d and custom ranges where data supports them; combined membership/time filters, completed-flips table, wins/losses/break-even/unclassified, win rate, mean gain/loss, largest gain/loss, profit factor, mean/weighted ROI, drawdown, durations, fees and best/worst items. |
+| Market Intelligence | Provider health, last successful update, coverage/freshness, missing data, historical prices/volume, confidence limitations and request failures; item search and chart inspection where supported. |
+| Paper Trading | Visually separate simulated capital/positions, fees, valuation, realized/unrealized P&L, ROI, session/lifetime metrics, experiment results, history, charts, assumptions and limitations. |
+| Research Lab | Worker status, active/completed experiments, duration, sample sizes, observations, evaluation results, prediction errors/confidence where measured, insufficient evidence and limitations; inspect supporting records. |
+| Risk Management | Existing configured limits versus measured item/category/recovery exposure, daily realized losses, drawdown, reserved capital and active restriction/blocking explanations; no silent risk-setting changes. |
+| Activity & Logs | Timestamp, severity, category, component, item/transaction/session context, expandable details/stack traces, text search, severity/category filters, auto-scroll and pause scrolling, copy, sanitized export and repeated-event aggregation. Pausing scrolling must not pause services. |
+| System Health | Versions, Java runtime, safe session identifier, session/plugin uptime, worker/market/Observer health, journals/statistics, pending tasks, measured CPU/memory/disk/UI refresh, recent exceptions, last request/write and degradation conditions; sanitized export. |
+| Settings | Access native configuration and synchronized appearance, layout, default view/period, charts, tables, formatting, diagnostics and refresh preferences where supported; no conflicting second configuration store. |
+
+#### Charts and presentation
+
+- [ ] Establish reusable KPI cards, headers, item icons, status/progress indicators, formatters, selectors, sortable tables, filters, charts and loading/empty/error components.
+- [ ] Implement relevant historical realized/session/calendar profit, portfolio value, allocation, capital/slot utilization, fees, transaction frequency/outcomes, drawdown, recovery exposure and item/category/membership performance charts. Use verified history only; unavailable coverage must be visible.
+- [ ] Use Java-compatible charting supported by the actual Source Loader; verify new dependencies before adoption. Support time axes, positive/negative values, scaling, legends, tooltips, missing-data handling, incremental refresh and resizing. Appropriate charts include lines, bars, areas, allocation donuts and progress bars.
+- [ ] Redesign the M05 completed-flips table with readable default columns and selectable/expandable details; show session and historical scopes clearly. CSV values must match the underlying validated data, not merely rendered strings.
+- [ ] Handle initializing, loading, empty, stale, unavailable, unknown, not applicable, actual zero, logout, account change, restoration and error states without misleading placeholders.
+- [ ] Support resizing/maximizing/restoring, scroll containers, long names, large GP values, negative results, large histories and window preference persistence. Test applicable 1280×720, 1366×768, 1920×1080, 2560×1440, 3840×2160 and 100/125/150/200% scaling; report only environments actually tested.
+- [ ] Implement and validate all 14 views above. Record view-level progress and gaps; a shell or placeholder is not completion.
+- [ ] Verify native configuration sync, real/virtual separation, shared snapshot consistency, EDT safety, navigation, repeated open/close, listener disposal, account changes, logout, shutdown, hot reload and resource usage.
+- [ ] Capture actual implemented screenshots where possible, complete UI/regression/integration checks and update documentation. Compilation alone does not qualify the redesign.
+
+### M11 — Complete Side Panel redesign
+
+The native RuneLite/Microbot sidebar is a compact live monitor, not a duplicate full Dashboard.
+
+- [ ] Redesign branding/header with plugin version, current execution status, runtime, activity and market/worker health. Use verified initializing/running/waiting/paused/recovering/researching/logged-out/stopped/degraded/error states as applicable; do not communicate status by colour alone.
+- [ ] Provide session profit, profit/hour, session flips, lifetime profit/flips, inventory/available/committed/reserved capital, recovery exposure and unrealized P&L. Separate actual, estimated and virtual values.
+- [ ] Render compact cards for every verified GE slot: number, icon/name, offer type, quantity progress, price, age, status and correctly labelled estimated/realized result. Show empty slots and actual blockers where known.
+- [ ] Show recovery count, exposure, unrealized P&L, items, duration and activity; link to detailed Dashboard recovery view.
+- [ ] Show research/paper status, virtual balances/positions/profit, experiment count, freshness and confidence limitations separately from actual values.
+- [ ] Provide bounded recent activity feed with timestamps/severity/category/context, relevant filters, deduplication and sanitized copy functionality.
+- [ ] Provide working navigation to Dashboard, Config, Active Offers, Recovery, Performance and Diagnostics where supported; reuse existing controls with accurate lifecycle state.
+- [ ] Fit native sidebar widths, avoid horizontal scrolling, support vertical scrolling/collapsible sections, readable spacing and text, long names, large values, tooltips and scaling. Handle unavailable data and initialization.
+- [ ] Use shared snapshots, EDT-safe incremental rendering, throttled updates, listener/navigation disposal and account isolation. Validate opening/closing and hot reload; capture actual visual evidence and update documentation.
+
+### M12 — Configuration Layout overhaul
+
+- [ ] Inventory every key, group, type, default, range, display label, purpose, dependencies, restart requirements and runtime use. Identify obsolete/duplicate/misleading/disconnected settings.
+- [ ] Reorganize native configuration into coherent sections (adjust to actual inventory): General, Trading, Capital Management, Risk Management, Hold & Recover, Session & Statistics, Paper Trading, Research & Market Data, Session & Logout, Dashboard, Side Panel, Overlay, Logging & Diagnostics, Advanced.
+- [ ] Improve order, names, descriptions, tooltips, units (GP/time/percentage), enum labels, range validation and dependency explanations; put common settings first. Only use annotations/conditional visibility supported by actual dependencies.
+- [ ] Preserve all existing internal group/key IDs, types, defaults and saved profile values unless a necessary migration is documented, tested and backward-compatible. New keys require demonstrated purpose, safe defaults, validation, tests and documentation; no filler settings.
+- [ ] Keep display settings (default view/period, visibility, formatting, compact/detailed presentation, charts, tables, refresh/window preferences) separate from execution and accounting; synchronize shared Dashboard and native settings.
+- [ ] Automatic session reset is mandatory, not a setting; never add destructive historical resets without explicit authorization. Preserve existing logout preferences without introducing detection avoidance.
+- [ ] Verify runtime config events, dependent/disabled features, invalid combinations, restart-required descriptions, no unnecessary service restarts, no duplicate workers and intact journals/statistics across reload.
+- [ ] Publish complete configuration reference and illustrated guide; validate saved-value preservation and actual visual layout where available.
+
+### M13 — Overlay redesign
+
+- [ ] Redesign compact in-game layout with centered header, consistent label/value alignment, spacing, dynamic sizing, readable text and semantic status formatting. Handle long status text, large values and different client window sizes; avoid overcrowding.
+- [ ] Show applicable plugin name/version, Time Running, Status, Activity, Available Capital, Active GE Slots, Session Profit, Profit/Hour, Lifetime Profit, Session Flips and Recovery Exposure. Additional detail belongs in Dashboard/Side Panel.
+- [ ] Verify runtime/session reset rules, accurate slot counts, consistent accounting, stale/unknown handling, valid arithmetic, shared number formatting and cross-interface agreement.
+- [ ] Verify visibility settings, registration/removal, account switches, shutdown, repeated hot reload and duplicate prevention; perform actual visual validation where available.
+
+### M14 — Logging and diagnostics
+
+- [ ] Audit logging architecture and standardize existing or equivalent categories: STARTUP, LIFECYCLE, SESSION, STATISTICS, ACCOUNTING, CAPITAL, MARKET, OPPORTUNITY, OFFER, RECOVERY, RESEARCH, PAPER, CONFIG, UI, PERFORMANCE, JOURNAL, ERROR.
+- [ ] Meaningful messages identify what happened, why, component, severity, affected item/transaction/slot/session and whether investigation is required. Improve rejection and error summaries; include stack traces where appropriate.
+- [ ] Log session creation/restoration/finalization, actual resets, unexpected termination, migrations, deduplication and cross-session reconciliation accurately.
+- [ ] Use state-transition logging, aggregation/rate limiting, bounded history, filters, searchable details and sanitized exports. Do not expose credentials, tokens or unnecessary sensitive identifiers.
+- [ ] Verify consistency between client logs, Dashboard, Side Panel, Observer, journal, statistics and actual state. Add regression/integration coverage.
+
+### M15 — Performance optimization
+
+- [ ] Measure client thread, EDT, workers, market requests, research processing, snapshot frequency, UI updates, charts, historical aggregation, large journals/tables, memory and disk usage.
+- [ ] Optimize demonstrated bottlenecks using incremental aggregation/rendering, bounded caches, pagination, throttling and resource cleanup. Avoid expensive work on EDT/client threads.
+- [ ] Verify duplicate request/task/listener prevention, repeated reload disposal and long-running resource behaviour. Record environment, workload and before/after measurements; do not invent benchmarks.
+- [ ] Preserve accuracy, required history and diagnostics; run regressions and applicable integration validation.
+
+### M16 — Integration and fault injection
+
+Use deterministic isolated fixtures, synthetic observations and fault injection. No intentional real losses or real offers solely for testing.
+
+- [ ] Accounting: zero/unknown/incorrect GP, partial buys/sales, outstanding proceeds, fees, interrupted transactions, duplicate event processing, journal restoration, recovery reconciliation and account changes.
+- [ ] Sessions/statistics: new process, orderly shutdown, crash, forced termination, reload, disable/re-enable, logout/login, account isolation, cross-session partial fills, UTC boundaries, membership changes, legacy migration, interrupted writes, historical preservation, classification reconciliation and runtime/profit-hour accuracy.
+- [ ] Markets/research: unavailable/stale/incomplete/invalid responses, missing hourly data, insufficient evidence, settings changes and recovery from network errors.
+- [ ] Lifecycle: repeated startup/shutdown/reload, worker interruption, listener/navigation/overlay duplication, configuration changes and resource disposal.
+- [ ] UI: initialization/disposal, repeated opening/closing, navigation, resizing/scaling, stale accounts, missing data, long names, large/negative values, empty/partial slots, session/lifetime metrics, charts, large histories and EDT safety.
+- [ ] Configuration: group/key/type/default preservation, saved values, range validation, dependency handling, ordering and invalid values.
+- [ ] Run all applicable existing/new regression suites and KSP Debug integration checks against actual dependencies; record commands, counts, failures, skips and limitations. Validate live/visual behaviour separately where required.
+
+### M17 — Documentation
+
+- [ ] Update README, illustrated user guide, Dashboard/Side Panel/Overlay instructions and configuration reference, matching the actual implemented UI.
+- [ ] Document session identity/reset, calendar boundaries, membership policy, cross-session accounting, historical migration, metric definitions, recovery, simulated accounting and research limitations.
+- [ ] Document troubleshooting, sanitized diagnostic exports, compatibility, known limitations, version/changelog and roadmap completion evidence.
+- [ ] Use actual screenshots where available, labelled with version/environment; do not present mockups as implemented screenshots. Record missing visual evidence explicitly.
+
+### M18 — Stable release qualification
+
+- [ ] Verify all applicable M00–M17 requirements are completed with supporting evidence; no unresolved critical accounting, reconciliation, statistics, session or resource/lifecycle defects.
+- [ ] Verify actual Microbot/Source Loader and Java 11 compatibility, all required regression/integration checks and applicable live observations.
+- [ ] Verify historical journal/statistics/settings preservation, crash recovery, cross-session accounting, session reset and Lifetime/Members/F2P/Unknown persistence.
+- [ ] Verify all four UI redesigns, shared metrics, configuration sync, visual evidence and resource stability. Do not count unverified mandatory checks as passed.
+- [ ] Verify documentation, known limitations, release version, validated PR merge and resulting source/version. Where live verification is required but inaccessible, mark release qualification blocked rather than claiming stable.
+
+## 5. Milestone evidence and progress
+
+Status codes: `UNVERIFIED` (initial state), `PENDING`, `ACTIVE`, `IMPLEMENTED`, `TESTED`, `LIVE_VERIFIED`, `DONE`, `BLOCKED`. Automated and live/visual evidence are distinct; a milestone is `DONE` only after all applicable acceptance criteria pass and validated source is merged. Existing implementation can be credited after verification. Reopen regressions and preserve prior evidence. Document genuine non-applicability rather than silently skipping mandatory checks.
+
+For each completed requirement record milestone/subtask, version, PR, merge commit, relevant files, tests and results, live/visual evidence where applicable, remaining limitations. Store detailed evidence in the repository, not repeated in every agent message. Avoid unnecessary commits solely for unchanged status.
+
+Overall milestone progress = verified `DONE` milestones / 19 × 100. Checklist progress = verified applicable completed items / total applicable items × 100. Do not count partial milestones as completed. No current completion percentage is asserted by this initial handoff.
+
+### Rolling checkpoint format
+
+Replace the previous checkpoint with the latest verified state; keep under approximately 2,000 characters where practical. Do not use example values as evidence. Include concise pointers to relevant commits or repository sections instead of repeating source or log histories.
+
+```text
+[KSP_CHECKPOINT]
+Version:
+PR:
+Commit:
+Merge:
+Tests:
+Integration:
+Live/Visual:
+Done:
+Active:
+Pending:
+Blocked:
+Fixes:
+Remaining:
+Next:
+Progress: <verified DONE count>/19
+[/KSP_CHECKPOINT]
+```
+
+Progress reporting is not a stopping condition. Continue independent work where possible, within available tools and execution limits. Stop when release qualification succeeds or genuine technical blockers prevent further meaningful work. Never invent observations, tests, historical records or completion percentages.
