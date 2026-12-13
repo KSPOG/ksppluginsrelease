@@ -249,6 +249,13 @@ final class SessionPolicy {
 
     static Wait waitFor(Trade t, StandaloneFlipperMarket.Quote q, long now, int ageSeconds,
             int minVolume, int crashPercent, int staleMinutes, int restMinutes, boolean offline) {
+        return waitFor(t, q, now, ageSeconds, minVolume, crashPercent, staleMinutes, restMinutes,
+                offline, false, false);
+    }
+
+    static Wait waitFor(Trade t, StandaloneFlipperMarket.Quote q, long now, int ageSeconds,
+            int minVolume, int crashPercent, int staleMinutes, int restMinutes, boolean offline,
+            boolean deviation, boolean protectedSale) {
         if (q == null || q.id != t.item) return Wait.blocked(t, "no current quote");
         if (q.analysis.fiveMinuteOnly) return Wait.blocked(t, "hourly feed unavailable");
         if (t.abortAt != 0 || !t.terminal.isEmpty()
@@ -262,6 +269,14 @@ final class SessionPolicy {
         int left = t.buying() ? t.requested - t.purchased : t.outstanding();
         long fill = q.analysis.fillMillis(t.buying(), left);
         long untilStale = minutes(staleMinutes) - (now - t.updated) - 15000;
+        // Deviation forbids changing the price. A protected standing sale can wait
+        // one feed interval without changing its price, stale timestamp or journal.
+        if (protectedSale && t.phase == Trade.Phase.SELLING && t.bankUnits == 0
+                && t.outstanding() > 0 && (deviation || untilStale < 60000)) {
+            if (fill < 60000) return Wait.blocked(t, "estimated fill under one minute");
+            return new Wait(60000, "Slot " + (t.slot + 1) + " - protected sale");
+        }
+        if (deviation) return Wait.blocked(t, "price deviation");
         // The one-minute minimum applies when leaving, not to the tail of an existing rest.
         if (untilStale <= 0 || (!offline && untilStale < 60000))
             return Wait.blocked(t, "stale check due");

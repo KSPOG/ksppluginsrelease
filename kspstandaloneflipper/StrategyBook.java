@@ -11,11 +11,11 @@ import static net.runelite.client.plugins.microbot.kspstandaloneflipper.MarketTa
 import static net.runelite.client.plugins.microbot.kspstandaloneflipper.StandaloneFlipperConfig.Pricing;
 import static net.runelite.client.plugins.microbot.kspstandaloneflipper.StandaloneFlipperMarket.Quote;
 
-/** Public, reproducible hourly trials. Only a matching input digest can reuse saved results. */
+/** Public, reproducible trials. Only a matching input digest can reuse saved results. */
 final class StrategyBook {
     private static final int VERSION = 1, LIMIT = 256;
     private static final List<Pricing> PROFILES = List.of(Pricing.BALANCED, Pricing.AGGRESSIVE);
-    static final StrategyBook EMPTY = new StrategyBook(Map.of(), "Waiting for hourly observations");
+    static final StrategyBook EMPTY = new StrategyBook(Map.of(), "Waiting for fresh observations");
     final Map<Integer, Item> items;
     final String status;
 
@@ -48,17 +48,17 @@ final class StrategyBook {
     String describe(int id) {
         Item item = items.get(id);
         if (item == null) return "#" + id + " outside evaluation sample";
-        StringBuilder text = new StringBuilder(item.name + " #" + id + " • " + item.samples + "/48 consecutive hours");
+        StringBuilder text = new StringBuilder(item.name + " #" + id + " • " + item.samples + "/48 consecutive samples");
         for (var result : item.results) text.append('\n').append(result.describe());
         return text.toString();
     }
 
-    private static List<Point> consecutive(List<Point> series, long now) {
+    private static List<Point> consecutive(List<Point> series, long now, long interval) {
         int end = series.size(), start = end;
-        long expected = now / HOUR;
-        while (start > 0 && end - start < HOURS) {
+        long expected = now / interval;
+        while (start > 0 && end - start < SAMPLES) {
             Point point = series.get(start - 1);
-            if (point.time > now || point.time / HOUR != expected--) break;
+            if (point.time > now || point.time / interval != expected--) break;
             start--;
         }
         return series.subList(start, end);
@@ -139,6 +139,10 @@ final class StrategyBook {
     }
 
     static StrategyBook update(Path dir, Collection<Quote> quotes, Window window, long now) {
+        return update(dir, quotes, window, now, HOUR);
+    }
+
+    static StrategyBook update(Path dir, Collection<Quote> quotes, Window window, long now, long interval) {
         Path file = dir.resolve("strategy-v1.bin");
         try (var channel = FileChannel.open(dir.resolve("strategy.lock"), StandardOpenOption.CREATE,
                 StandardOpenOption.WRITE); var lock = channel.tryLock()) {
@@ -160,10 +164,10 @@ final class StrategyBook {
             for (Quote q : ranked) {
                 if (items.size() >= LIMIT) break;
                 if (Thread.currentThread().isInterrupted()) return EMPTY;
-                List<Point> points = consecutive(window.get(q.id), now);
+                List<Point> points = consecutive(window.get(q.id), now, interval);
                 if (points.isEmpty()) continue;
                 List<StrategyEvaluation> results = new ArrayList<>();
-                if (points.size() == HOURS) {
+                if (points.size() == SAMPLES) {
                     byte[] digest = key(q, points);
                     Saved data = old.get(q.id);
                     if (data != null && MessageDigest.isEqual(data.key, digest)) reused++;

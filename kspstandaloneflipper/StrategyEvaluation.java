@@ -7,7 +7,7 @@ import static net.runelite.client.plugins.microbot.kspstandaloneflipper.Standalo
 
 /** Small, fixed search space. No live account state or order actions. */
 final class StrategyEvaluation {
-    static final int BLOCK = 12, FOLDS = 3, HOURS = BLOCK * (FOLDS + 1);
+    static final int BLOCK = 12, FOLDS = 3, SAMPLES = BLOCK * (FOLDS + 1);
     static final int BASE = 1;
     static int offset(int arm) { return 75 + 25 * arm; }
 
@@ -97,7 +97,7 @@ final class StrategyEvaluation {
     }
 
     static Trial[][] compare(List<Point> points, Pricing profile) {
-        if (points.size() != HOURS) throw new IllegalArgumentException("Need 48 hourly samples");
+        if (points.size() != SAMPLES) throw new IllegalArgumentException("Need 48 consecutive samples");
         Trial[][] trials = new Trial[FOLDS + 1][3];
         for (int block = 0; block <= FOLDS; block++) {
             List<Point> period = points.subList(block * BLOCK, (block + 1) * BLOCK);

@@ -23,6 +23,14 @@ final class RiskModel {
             this.stamp = stamp;
         }
 
+        // A broad pause can recover towards a still-restricted ceiling. Never lift an
+        // individual item restriction on partial recovery or exceed current breadth.
+        Gate marketStep(int target, long now, int healthy) {
+            if (target <= percent) return update(target, now, false);
+            Gate progress = update(100, now, healthy >= 20);
+            return progress.percent <= target ? progress : new Gate(target, 0, now);
+        }
+
         Gate update(int target, long time, boolean independent) {
             if (target < 100) return new Gate(Math.min(percent, target), 0, Math.max(time, stamp));
             if (!independent || time - stamp < STEP) return this;
@@ -109,7 +117,11 @@ final class RiskModel {
             if (flow >= 500 && price >= 10) {
                 liquid++;
                 if (target <= 50) distressed++;
-                if (advanced && target == 100) independent++;
+                // Count fresh, two-sided observations since the last market step.
+                // Per-item clocks advance asynchronously across the minute polls.
+                if (old != null && target == 100 && stamp > market.stamp
+                        && (advanced || old.gate.stamp > market.stamp && old.gate.percent == 100))
+                    independent++;
             }
             long evidence = target < 100 ? Math.max(q.lowTime, q.highTime) : stamp;
             Gate gate = prior.update(target, evidence, old == null || advanced);
@@ -128,8 +140,8 @@ final class RiskModel {
         if (liquid >= 20) {
             int target = distressed * 100 >= liquid * 40 ? 0
                     : distressed * 100 >= liquid * 20 ? 50 : distressed * 100 >= liquid * 10 ? 75 : 100;
-            breadth = market.update(target, seconds, independent >= 20);
+            breadth = market.marketStep(target, seconds, independent);
         }
-        return new RiskModel(next, breadth, seconds, distressed + "/" + liquid + " liquid items under stress");
+        return new RiskModel(next, breadth, seconds, distressed + "/" + liquid + " liquid items under stress • " + independent + " fresh healthy");
     }
 }

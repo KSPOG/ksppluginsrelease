@@ -1158,17 +1158,22 @@ public final class StandaloneFlipperScript extends Script {
         nextAction = now + 2000;
     }
 
+    private boolean protectedSale(Trade t) {
+        return t.phase == Trade.Phase.SELLING && t.bankUnits == 0 && t.abortAt == 0
+                && t.terminal.isEmpty() && t.outstanding() > 0 && t.reprices < retryLimit()
+                && !OfferTiming.canLower(t, resaleTarget(t, market.quote(t.item)), config.maxLossGp());
+    }
+
     private SessionPolicy.Wait marketWait(long now) {
         AdaptivePolicy p = policy(book);
         return SessionPolicy.Wait.shortest(book, t -> {
             StandaloneFlipperMarket.Quote q = market.quote(t.item);
             if (q == null) return SessionPolicy.Wait.blocked(t, "no current quote");
             AdaptivePolicy.Rules r = p.rules(q);
-            if (r.deviation > 0 && p.observedDeviation(q) > r.deviation)
-                return SessionPolicy.Wait.blocked(t, "price deviation");
+            boolean deviation = r.deviation > 0 && p.observedDeviation(q) > r.deviation;
             return SessionPolicy.waitFor(
                     t, q, now, r.age, r.volume, r.crash, threshold(p, t, now), p.restMinutes,
-                    rest.phase == SessionPolicy.Rest.Phase.OFFLINE);
+                    rest.phase == SessionPolicy.Rest.Phase.OFFLINE, deviation, protectedSale(t));
         });
     }
 
@@ -1191,6 +1196,14 @@ public final class StandaloneFlipperScript extends Script {
         long checkAt = SessionPolicy.checkAt(book, onlineSince, delay);
         SessionPolicy.Action action =
                 SessionPolicy.decideAt(t, now, config.abortStale(), staleMinutes(t), smart, checkAt);
+        if (action == SessionPolicy.Action.ABORT && protectedSale(t)) {
+            if (!smart || now < checkAt) {
+                sessionAction = "Monitoring";
+                report("Holding " + t.name + " within loss limit", smart ? checkAt : 0);
+                return;
+            }
+            action = SessionPolicy.Action.LOGOUT;
+        }
         sessionAction = action.name();
         switch (action) {
             case REVIEW:
@@ -1204,8 +1217,7 @@ public final class StandaloneFlipperScript extends Script {
                     report("Bank sale at confirmed price - inspect manually");
                     return;
                 }
-                if (t.phase == Trade.Phase.SELLING && t.reprices < retryLimit()
-                        && !OfferTiming.canLower(t, resaleTarget(t, market.quote(t.item)), config.maxLossGp())) {
+                if (protectedSale(t)) {
                     report("Keeping sale - no verified lower price within loss limit");
                     return;
                 }
@@ -1645,7 +1657,8 @@ public final class StandaloneFlipperScript extends Script {
                     rows.add(new Object[] {t.name, threshold(p, t, now) + " min stale",
                             t.phase + " / " + age + " min exposed"
                                     + (age >= 3L * p.baseStale ? " (extended)" : "")
-                                    + (config.abortStale() ? " / cancellation enabled" : " / monitor only")});
+                                    + (protectedSale(t) ? " / holding price within loss limit"
+                                            : config.abortStale() ? " / cancellation enabled" : " / monitor only")});
                     if (c != null) rows.add(new Object[] {t.name + " alternative",
                             c.better() ? "Higher return" : "No strong advantage", c.explain()});
                 }
@@ -1824,7 +1837,7 @@ public final class StandaloneFlipperScript extends Script {
         }
         if (valid) compareOpportunity(v, now);
         Trade next =
-                positions.next(v, now, this::staleMinutes, config.abortStale(), cursor, retryAfter);
+                positions.next(v, now, this::staleMinutes, config.abortStale(), cursor, retryAfter, this::protectedSale);
         if (next != null && next.phase == Trade.Phase.REVIEW && !Rs2Bank.isOpen()) {
             // Pin a potential match across scheduler rotations, without preempting collections.
             Trade restored = returningOffer.observe(next, positions, v, now);
@@ -1901,7 +1914,7 @@ public final class StandaloneFlipperScript extends Script {
             sessionAction = active.collecting() ? "Settlement" : "Reconciling";
             reconcile(v, now);
             // Yield a blocked slot. A new fill or terminal state bypasses this delay.
-            if (book == positions && nextAction <= now && !next.collecting())
+            if (book == positions && nextAction <= now && !next.collecting() && !protectedSale(next))
                 retryAfter.put(next.id, now + 4000);
             return;
         }
@@ -1935,7 +1948,7 @@ public final class StandaloneFlipperScript extends Script {
                             : v.spaces < 2
                                     ? "Need two inventory spaces"
                                     : capital() == 0
-                                            ? "No available capital"
+                                            ? policy(book).capitalReason()
                                             : "No eligible fresh quote");
             return;
         }
@@ -2733,7 +2746,7 @@ public final class StandaloneFlipperScript extends Script {
         }
         if (simulate) return top.snapshot(now, scanned, eligible, "").best();
         String filters =
-                "Low flow "
+                (cash == 0 ? p.capitalReason() + " | " : "") + "Low flow "
                         + lowFlow
                         + " | deviation "
                         + volatilePrice
@@ -2778,7 +2791,8 @@ public final class StandaloneFlipperScript extends Script {
                     "Standalone Flipper | scan market={} scanned={} eligible={} filtered={}"
                         + " stale={} marginRejected={} unaffordable={} coins={} members={}"
                         + " candidate={} buy={} sell={} qty={} net={} crashBlocked={}"
-                        + " estimatedGpHour={} strategy={} limitBlocked={} performanceBlocked={}",
+                        + " estimatedGpHour={} strategy={} limitBlocked={} performanceBlocked={}"
+                        + " inventory={} budget={} exposure={} capitalReason={}",
                     market.status(),
                     scanned,
                     eligible,
@@ -2797,7 +2811,7 @@ public final class StandaloneFlipperScript extends Script {
                     best == null ? 0 : Math.round(best.hourly),
                     strategy,
                     limited,
-                    underperforming);
+                    underperforming, availableCoins, p.budget, positions.riskExposure, p.capitalReason());
         }
         return best;
     }

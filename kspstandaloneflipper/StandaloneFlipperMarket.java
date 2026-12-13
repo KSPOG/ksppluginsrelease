@@ -615,7 +615,7 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                     updated - now);
             if (!degraded) samplePaper(next, updated);
             if (archive && !degraded && !executor.isShutdown()) {
-                tape.record(next.values(), updated);
+                tape.recordLive(next.values(), updated);
                 if (!executor.isShutdown()) automated.accept(next.values(), updated);
             }
         } catch (Exception ex) {
