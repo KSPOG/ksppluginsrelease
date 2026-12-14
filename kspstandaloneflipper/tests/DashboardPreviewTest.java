@@ -78,7 +78,22 @@ public final class DashboardPreviewTest {
         assert tabs.getTabPlacement() == JTabbedPane.LEFT;
         assert tabs.getTabLayoutPolicy() == JTabbedPane.SCROLL_TAB_LAYOUT;
         assert tabs.indexOfTab("Overview and Performance") == 0;
-        assert tabs.getTabCount() == 8 && tabs.indexOfTab("Research Lab") == 7;
+        assert tabs.getTabCount() == 9 && tabs.indexOfTab("Research Lab") == 7;
+        assert tabs.indexOfTab("System Health") == 8;
+        SystemHealthPanel health = (SystemHealthPanel) tabs.getComponentAt(8);
+        health.render(new PresentationSnapshot(true, 3661, 1000, 900, 100, 25, 50, 25, 1, 2, 0, "Ready", List.of(), 100, 0, "10%", 12, "Connected", "Verified", "Ready", ""));
+        assert health.valueAt(1).equals("01:01:01");
+        assert health.valueAt(2).equals("Verified");
+        assert health.valueAt(5).equals("12 seconds");
+        assert health.valueAt(8).equals("None reported");
+        tabs.setSelectedIndex(8);
+        capture(root, "system-health.png");
+        health.render(PresentationSnapshot.unavailable(3662, "Disconnected"));
+        assert health.valueAt(2).equals(PresentationSnapshot.UNAVAILABLE);
+        assert health.valueAt(6).equals(PresentationSnapshot.UNAVAILABLE);
+        assert health.valueAt(7).equals(PresentationSnapshot.UNAVAILABLE);
+        assert health.valueAt(8).equals(PresentationSnapshot.UNAVAILABLE);
+        tabs.setSelectedIndex(0);
         capture(root, "performance-v3.png");
         tabs.setSelectedIndex(tabs.indexOfTab("Trading Decisions"));
         var policy = new AdaptivePolicy(new StandaloneFlipperConfig() {}, new SlotBook(trades),
