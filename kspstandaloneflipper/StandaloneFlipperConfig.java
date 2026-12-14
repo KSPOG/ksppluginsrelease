@@ -5,7 +5,7 @@ import net.runelite.client.config.*;
 @ConfigGroup("kspstandaloneflipper")
 public interface StandaloneFlipperConfig extends Config {
     @ConfigSection(name = "Research & Intelligence",
-            description = "Collect public data separately from live trading decisions", position = 5)
+            description = "Collect public data separately from live trading decisions", position = 3)
     String intelligenceSection = "intelligence";
 
     @ConfigItem(keyName = "automaticPaperTrading", name = "Automatic Paper Trading",
@@ -43,24 +43,24 @@ public interface StandaloneFlipperConfig extends Config {
         return false;
     }
 
-    @ConfigSection(name = "General", description = "General settings", position = 0)
+    @ConfigSection(name = "General and Trading Mode", description = "Primary execution and configuration controls", position = 0)
     String generalSection = "general";
 
     @ConfigSection(
-            name = "Advanced capital",
+            name = "Capital Management",
             description = "Manual limits and bank funding target",
             closedByDefault = true,
             position = 1)
     String capitalSection = "capital";
 
     @ConfigSection(
-            name = "Advanced market",
+            name = "Trading and Market Filters",
             description = "Manual quote filters and pricing",
             closedByDefault = true,
             position = 2)
     String marketSection = "market";
 
-    @ConfigSection(name = "Statistics", description = "Statistics settings", position = 3)
+    @ConfigSection(name = "Dashboard and Display", description = "Presentation preferences only; session resets automatically on client restart. Historical statistics are retained.", position = 5)
     String statisticsSection = "statistics";
 
     @ConfigItem(
@@ -182,7 +182,7 @@ public interface StandaloneFlipperConfig extends Config {
 
     @ConfigItem(
             keyName = "execute",
-            name = "Execute offers",
+            name = "Enable automatic execution",
             description = "Off: scan and display recommendations only",
             position = 7,
             section = generalSection)
@@ -192,7 +192,7 @@ public interface StandaloneFlipperConfig extends Config {
 
     @ConfigItem(
             keyName = "reserve",
-            name = "GP reserve",
+            name = "Cash reserve (GP)",
             description = "Manual reserve. Also used for the optional bank funding target.",
             position = 8,
             section = capitalSection)
@@ -212,8 +212,8 @@ public interface StandaloneFlipperConfig extends Config {
 
     @ConfigItem(
             keyName = "minRoi",
-            name = "Minimum ROI in basis points",
-            description = "Minimum ROI in basis points",
+            name = "Minimum ROI (basis points)",
+            description = "Minimum estimated return after fees; 100 basis points equals 1 percent.",
             position = 10,
             section = marketSection)
     default int minRoi() {
@@ -233,7 +233,7 @@ public interface StandaloneFlipperConfig extends Config {
     @ConfigItem(
             keyName = "showSession",
             name = "Show session results",
-            description = "Show session results",
+            description = "Display current client-session results without changing stored statistics.",
             position = 12,
             section = statisticsSection)
     default boolean showSession() {
@@ -243,7 +243,7 @@ public interface StandaloneFlipperConfig extends Config {
     @ConfigItem(
             keyName = "showLifetime",
             name = "Show lifetime results",
-            description = "Show lifetime results",
+            description = "Display lifetime realized results without changing historical records.",
             position = 13,
             section = statisticsSection)
     default boolean showLifetime() {
@@ -281,7 +281,7 @@ public interface StandaloneFlipperConfig extends Config {
     }
 
     @ConfigSection(
-            name = "Session",
+            name = "Session and Offer Management",
             description = "Optional automatic session actions",
             position = 4)
     String sessionSection = "session";

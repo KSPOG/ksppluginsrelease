@@ -49,6 +49,9 @@ public final class SidebarLifecycleTest {
                     assert accounting.getText().contains("Available to trade: Unavailable");
                     assert positions.getText().contains("Occupied / free: Unavailable");
                     assert !accounting.isEditable();
+                    assert accounting.getText().contains("Managed exposure: Unavailable");
+                    assert accounting.getText().contains("Unresolved value: Unavailable");
+                    assert accounting.getText().contains("Capital utilization: Unavailable");
                     assert accounting.getText().contains("Committed: Unavailable");
                     assert positions.getText().contains("Recovery holds: Unavailable");
                     Field verified = StandaloneFlipperScript.class.getDeclaredField("presentationVerified");

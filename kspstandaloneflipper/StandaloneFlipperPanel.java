@@ -39,9 +39,9 @@ final class StandaloneFlipperPanel extends PluginPanel {
         JLabel version = new JLabel("v" + StandaloneFlipperPlugin.VERSION);
         version.setAlignmentX(LEFT_ALIGNMENT);
         add(version);
-        activity = section("ACTIVITY");
-        accounting = section("CAPITAL & PROFIT");
-        positions = section("MANAGED POSITIONS");
+        activity = section("LIVE STATUS");
+        accounting = section("CAPITAL AND PERFORMANCE");
+        positions = section("OFFERS AND RECOVERY");
         diagnostics = section("MARKET & DIAGNOSTICS");
         JButton advanced = new JButton("Open Advanced Dashboard");
         advanced.setAlignmentX(LEFT_ALIGNMENT);
@@ -59,7 +59,7 @@ final class StandaloneFlipperPanel extends PluginPanel {
         JPanel section = new JPanel();
         section.setLayout(new BoxLayout(section, BoxLayout.Y_AXIS));
         section.setAlignmentX(LEFT_ALIGNMENT);
-        section.setBorder(BorderFactory.createEmptyBorder(10, 0, 4, 0));
+        section.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, new Color(65, 65, 65)), BorderFactory.createEmptyBorder(10, 4, 8, 4)));
         JLabel label = new JLabel(heading);
         label.setForeground(ACCENT);
         label.setFont(label.getFont().deriveFont(Font.BOLD));
@@ -96,6 +96,9 @@ final class StandaloneFlipperPanel extends PluginPanel {
             finances.append("\nProfit/hour: ").append(data.gp(data.profitPerHour));
         }
         if (script.showLifetime()) finances.append("\nLifetime realized: ").append(data.gp(data.lifetimeNet));
+        finances.append("\nManaged exposure: ").append(data.managedExposure < 0 ? PresentationSnapshot.UNAVAILABLE : data.gp(data.managedExposure));
+        finances.append("\nUnresolved value: ").append(data.unresolved < 0 ? PresentationSnapshot.UNAVAILABLE : data.gp(data.unresolved));
+        finances.append("\nCapital utilization: ").append(data.utilization);
         set(accounting, finances.toString());
         StringBuilder rows = new StringBuilder();
         rows.append("Occupied / free: ").append(data.slots());

@@ -685,7 +685,8 @@ final class History {
             }
         });
         frame.setContentPane(content());
-        frame.setSize(1160, 710);
+        frame.setSize(1200, 700);
+        frame.setLocationRelativeTo(null);
         frame.setMinimumSize(new java.awt.Dimension(970, 625));
         frame.setVisible(true);
     }
@@ -911,7 +912,8 @@ final class History {
         scanLabel = new JLabel("Waiting for eligible market scan");
         market.add(scanLabel, BorderLayout.NORTH);
         market.add(new JScrollPane(candidates));
-        JTabbedPane tabs = new JTabbedPane();
+        JTabbedPane tabs = new JTabbedPane(JTabbedPane.LEFT);
+        tabs.setTabLayoutPolicy(JTabbedPane.SCROLL_TAB_LAYOUT);
         managed =
                 readOnly(
                         "Slot",
@@ -959,7 +961,7 @@ final class History {
             enqueue(new ArchiveRequest(id, 0));
         });
         live.add(inspect, BorderLayout.SOUTH);
-        tabs.addTab("Managed slots", live);
+        tabs.addTab("Active Offers", live);
         effective = readOnly("Setting", "Effective value", "Reason / source");
         JTable settings = new JTable(effective);
         settings.setRowHeight(24);
@@ -972,7 +974,7 @@ final class History {
                 1, (java.util.Comparator<String>) ProfitDashboard::compareDecision);
         decisionSorter.setSortsOnUpdates(true);
         settings.setRowSorter(decisionSorter);
-        tabs.addTab("Decisions", new JScrollPane(settings));
+        tabs.addTab("Trading Decisions", new JScrollPane(settings));
         profits = new ProfitDashboard();
         JPanel results = new JPanel(new BorderLayout());
         JPanel summary = new JPanel(new BorderLayout());
@@ -985,19 +987,19 @@ final class History {
         summary.add(periodCsv, BorderLayout.SOUTH);
         results.add(summary, BorderLayout.NORTH);
         results.add(profits.charts);
-        tabs.insertTab("Performance", null, results, null, 0);
+        tabs.insertTab("Overview and Performance", null, results, null, 0);
         tabs.setSelectedIndex(0);
         tabs.addTab("Opportunities", market);
-        tabs.addTab("Transactions", transactions);
+        tabs.addTab("Transaction History", transactions);
         JPanel itemPanel = new JPanel(new BorderLayout());
         itemPanel.add(new JScrollPane(performance));
         JButton itemCsv = new JButton("Export item CSV");
         itemCsv.addActionListener(e -> export(performance));
         itemPanel.add(itemCsv, BorderLayout.SOUTH);
-        tabs.addTab("Item performance", itemPanel);
-        tabs.addTab("Bank stock", stockPanel());
+        tabs.addTab("Item Analytics", itemPanel);
+        tabs.addTab("Bank Inventory", stockPanel());
         research = new ResearchPanel();
-        tabs.addTab("Research", research);
+        tabs.addTab("Research Lab", research);
         JPanel root = new JPanel(new BorderLayout());
         root.add(tabs);
         root.add(profits.header, BorderLayout.NORTH);

@@ -10,7 +10,6 @@ import net.runelite.client.ui.overlay.components.TitleComponent;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
-import java.util.Locale;
 
 public final class StandaloneFlipperOverlay extends OverlayPanel {
     private static final Color ACCENT = new Color(184, 247, 4);
@@ -28,16 +27,23 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
         StandaloneFlipperScript script = plugin.getScript();
         if (script == null) return null;
         panelComponent.getChildren().clear();
-        panelComponent.setPreferredSize(new Dimension(225, 0));
+        panelComponent.setPreferredSize(new Dimension(250, 0));
         title("KSP Standalone GE Flipper", ACCENT);
+        title("v" + StandaloneFlipperPlugin.VERSION, Color.LIGHT_GRAY);
         PresentationSnapshot data = script.presentation();
         line("Time running", data.runtime(), Color.WHITE);
+        line("Available capital", data.gp(data.capital), Color.WHITE);
         if (script.showSession()) {
             line("Session profit", data.gp(data.sessionNet), !data.verified || data.sessionNet < 0 ? Color.ORANGE : ACCENT);
             line("Profit / hour", data.gp(data.profitPerHour), Color.WHITE);
         }
+        if (script.showLifetime()) {
+            line("Lifetime profit", data.gp(data.lifetimeNet), !data.verified || data.lifetimeNet < 0 ? Color.ORANGE : ACCENT);
+        }
         line("GE slots used / free", data.slots(), Color.WHITE);
-        line("Recovery holds", data.recoveryHolds(), ACCENT);
+        line("Recovery holds", data.recoveryHolds(), data.verified ? ACCENT : Color.ORANGE);
+        line("Committed capital", data.gp(data.committed), Color.WHITE);
+        title("Current status", Color.LIGHT_GRAY);
         wrapped(data.status, data.verified ? Color.WHITE : Color.ORANGE);
         return super.render(graphics);
     }
@@ -67,11 +73,4 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
                 .add(LineComponent.builder().left(label).right(value).rightColor(color).build());
     }
 
-    private static String number(long value) {
-        return String.format(Locale.US, "%,d", value);
-    }
-
-    private static String gp(long value) {
-        return number(value) + " GP";
-    }
 }
