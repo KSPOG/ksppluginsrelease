@@ -94,8 +94,12 @@ final class StandaloneFlipperPanel extends PluginPanel {
         if (script.showSession()) {
             finances.append("\nSession realized: ").append(data.gp(data.sessionNet));
             finances.append("\nProfit/hour: ").append(data.gp(data.profitPerHour));
+            finances.append("\nSession flips: ").append(data.count(data.sessionCount));
         }
-        if (script.showLifetime()) finances.append("\nLifetime realized: ").append(data.gp(data.lifetimeNet));
+        if (script.showLifetime()) {
+            finances.append("\nLifetime realized: ").append(data.gp(data.lifetimeNet));
+            finances.append("\nLifetime flips: ").append(data.count(data.lifetimeCount));
+        }
         finances.append("\nManaged exposure: ").append(data.managedExposure < 0 ? PresentationSnapshot.UNAVAILABLE : data.gp(data.managedExposure));
         finances.append("\nUnresolved value: ").append(data.unresolved < 0 ? PresentationSnapshot.UNAVAILABLE : data.gp(data.unresolved));
         finances.append("\nCapital utilization: ").append(data.utilization);
