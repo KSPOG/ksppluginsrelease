@@ -75,9 +75,12 @@ public final class DashboardPreviewTest {
         History.refreshRows((DefaultTableModel) field(history, "periods"),
                 History.periods(trades, session, lifetime, now));
         JTabbedPane tabs = (JTabbedPane) ((BorderLayout) root.getLayout()).getLayoutComponent(BorderLayout.CENTER);
-        assert tabs.getTabCount() == 8 && tabs.indexOfTab("Research") == 7;
+        assert tabs.getTabPlacement() == JTabbedPane.LEFT;
+        assert tabs.getTabLayoutPolicy() == JTabbedPane.SCROLL_TAB_LAYOUT;
+        assert tabs.indexOfTab("Overview and Performance") == 0;
+        assert tabs.getTabCount() == 8 && tabs.indexOfTab("Research Lab") == 7;
         capture(root, "performance-v3.png");
-        tabs.setSelectedIndex(tabs.indexOfTab("Decisions"));
+        tabs.setSelectedIndex(tabs.indexOfTab("Trading Decisions"));
         var policy = new AdaptivePolicy(new StandaloneFlipperConfig() {}, new SlotBook(trades),
                 491500, new Ranking(trades), now);
         List<Object[]> rows = policy.decisions(MarketScan.EMPTY, 25000);
@@ -86,7 +89,7 @@ public final class DashboardPreviewTest {
         rows.add(new Object[]{"Capital utilization", "4.8%", "Managed exposure / (inventory GP + managed exposure)"});
         History.refreshRows((DefaultTableModel) field(history, "effective"), rows.toArray(Object[][]::new));
         capture(root, "decisions-v3.png");
-        tabs.setSelectedIndex(tabs.indexOfTab("Research"));
+        tabs.setSelectedIndex(tabs.indexOfTab("Research Lab"));
         ResearchPanel research = history.research;
         var dataSet = new AutoResearch.Dataset();
         String[] names = {"Mind rune", "Fire rune", "Chaos rune", "Coal", "Oak logs",
