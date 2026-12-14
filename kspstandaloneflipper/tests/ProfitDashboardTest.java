@@ -31,6 +31,15 @@ public final class ProfitDashboardTest {
         assert ((JLabel) ((JPanel) view.header.getComponent(1)).getComponent(1))
                 .getText()
                 .equals("+2,400");
+        view.presentation(new PresentationSnapshot(true, 1800, 100000, 80000, 20000, 1200, 1100, 2400, 2, 6, 1, "Ready", List.of(), 20000, 3000, "16.7%", 4, "Connected", "Healthy", "Ready", "", 1, 1234));
+        assert view.balances.getComponentCount() == 9;
+        JLabel sessionCount = (JLabel) ((JPanel) view.balances.getComponent(7)).getComponent(1);
+        JLabel lifetimeCount = (JLabel) ((JPanel) view.balances.getComponent(8)).getComponent(1);
+        assert sessionCount.getText().equals("1");
+        assert lifetimeCount.getText().equals("1,234");
+        view.presentation(PresentationSnapshot.unavailable(1801, "Offline"));
+        assert sessionCount.getText().equals("Unavailable");
+        assert lifetimeCount.getText().equals("Unavailable");
         JPanel root = new JPanel(new BorderLayout());
         root.add(view.header, BorderLayout.NORTH);
         root.add(view.charts);

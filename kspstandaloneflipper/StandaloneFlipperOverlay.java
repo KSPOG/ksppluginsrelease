@@ -36,6 +36,7 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
         if (script.showSession()) {
             line("Session profit", data.gp(data.sessionNet), !data.verified || data.sessionNet < 0 ? Color.ORANGE : ACCENT);
             line("Profit / hour", data.gp(data.profitPerHour), Color.WHITE);
+            line("Session flips", data.count(data.sessionCount), Color.WHITE);
         }
         if (script.showLifetime()) {
             line("Lifetime profit", data.gp(data.lifetimeNet), !data.verified || data.lifetimeNet < 0 ? Color.ORANGE : ACCENT);
@@ -43,6 +44,7 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
         line("GE slots used / free", data.slots(), Color.WHITE);
         line("Recovery holds", data.recoveryHolds(), data.verified ? ACCENT : Color.ORANGE);
         line("Committed capital", data.gp(data.committed), Color.WHITE);
+        line("Managed exposure", data.managedExposure >= 0 ? data.gp(data.managedExposure) : PresentationSnapshot.UNAVAILABLE, Color.WHITE);
         title("Current status", Color.LIGHT_GRAY);
         wrapped(data.status, data.verified ? Color.WHITE : Color.ORANGE);
         return super.render(graphics);

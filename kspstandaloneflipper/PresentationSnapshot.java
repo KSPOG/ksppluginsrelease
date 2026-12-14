@@ -9,6 +9,7 @@ final class PresentationSnapshot {
     final boolean verified;
     final long seconds, coins, capital, committed, sessionNet, lifetimeNet, profitPerHour;
     final int occupied, free, holds;
+    final long sessionCount, lifetimeCount;
     final String status;
     final String utilization, marketStatus, journalStatus, recoveryStatus, blocker;
     final long managedExposure, unresolved, marketAge;
@@ -24,6 +25,16 @@ final class PresentationSnapshot {
             long sessionNet, long lifetimeNet, long profitPerHour, int occupied, int free, int holds,
             String status, List<String> positions, long managedExposure, long unresolved, String utilization,
             long marketAge, String marketStatus, String journalStatus, String recoveryStatus, String blocker) {
+        this(verified, seconds, coins, capital, committed, sessionNet, lifetimeNet, profitPerHour, occupied, free, holds, status, positions, managedExposure, unresolved, utilization, marketAge, marketStatus, journalStatus, recoveryStatus, blocker, -1, -1);
+    }
+
+    PresentationSnapshot(boolean verified, long seconds, long coins, long capital, long committed,
+            long sessionNet, long lifetimeNet, long profitPerHour, int occupied, int free, int holds,
+            String status, List<String> positions, long managedExposure, long unresolved, String utilization,
+            long marketAge, String marketStatus, String journalStatus, String recoveryStatus, String blocker,
+            long sessionCount, long lifetimeCount) {
+        this.sessionCount = verified ? sessionCount : -1;
+        this.lifetimeCount = verified ? lifetimeCount : -1;
         this.managedExposure = verified ? managedExposure : -1;
         this.unresolved = verified ? unresolved : -1;
         this.utilization = verified ? utilization : UNAVAILABLE;
@@ -61,6 +72,10 @@ final class PresentationSnapshot {
 
     String slots() {
         return verified ? occupied + " / " + free : UNAVAILABLE;
+    }
+
+    String count(long value) {
+        return verified ? (value >= 0 ? String.format(Locale.US, "%,d", value) : UNAVAILABLE) : UNAVAILABLE;
     }
 
     String recoveryHolds() {

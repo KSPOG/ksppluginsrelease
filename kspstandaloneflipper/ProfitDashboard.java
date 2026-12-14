@@ -166,7 +166,7 @@ final class ProfitDashboard {
     final JPanel header = new JPanel(new GridLayout(1, 5, 8, 0));
     final JPanel charts = new JPanel(new GridLayout(1, 3, 12, 0));
 
-    final JPanel balances = new JPanel(new GridLayout(2, 3, 16, 5));
+    final JPanel balances = new JPanel(new GridLayout(3, 3, 16, 5));
     private final JLabel inventory = balance("Inventory GP", "Coins in inventory at the latest refresh");
     private final JLabel committed = balance("Committed GP", "All open reservations, including reviews");
     private final JLabel available = balance("Available trading GP", "Remaining budget limited by inventory after reserve");
@@ -175,6 +175,8 @@ final class ProfitDashboard {
     private final JLabel archived = balance("Archived spend GP", "Lifetime archived purchases, excluded from commitments and realized profit");
 
     private final JLabel utilization = balance("Utilization", "Managed exposure divided by total managed GP");
+    private final JLabel sessionFlips = balance("Session flips", "Completed settlements in the current client session");
+    private final JLabel lifetimeFlips = balance("Lifetime flips", "Completed settlements across all client sessions");
 
     private JLabel balance(String name, String description) {
         JPanel cell = new JPanel(new BorderLayout(6, 0));
@@ -260,6 +262,10 @@ final class ProfitDashboard {
         amount(0, data.verified ? data.sessionNet : null, " GP");
         amount(1, data.verified && data.seconds > 0 ? data.profitPerHour : null, "");
         amount(2, data.verified ? data.lifetimeNet : null, " GP");
+        values[0].setToolTipText(values[0].getText() + " - Completed session flips: " + data.count(data.sessionCount));
+        values[2].setToolTipText(values[2].getText() + " - Completed lifetime flips: " + data.count(data.lifetimeCount));
+        sessionFlips.setText(data.count(data.sessionCount));
+        lifetimeFlips.setText(data.count(data.lifetimeCount));
     }
 
     void rate(History.Stats session, long seconds) {
