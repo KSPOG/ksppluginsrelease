@@ -24,7 +24,7 @@ All checkboxes start unchecked because this handoff is not a repository audit. R
 
 | ID | Milestone | Initial status |
 |---|---|---|
-| [M00](#m00--baseline-verification) | Repository and baseline verification | UNVERIFIED |
+| [M00](#m00--baseline-verification) | Repository and baseline verification | COMPLETE |
 | [M01](#m01--opportunity-selection) | Opportunity selection reliability | UNVERIFIED |
 | [M02](#m02--capital-and-accounting) | Capital and accounting integrity | UNVERIFIED |
 | [M03](#m03--hold--recover) | Hold & Recover completion | UNVERIFIED |
@@ -59,7 +59,8 @@ Suggested sequencing: M00 → M02–M05 → M01/M06–M08 → M09 → M10–M13 
 - v4.7.13 merged via [PR #598](https://github.com/KSPOG/ksppluginsrelease/pull/598), merge `f94c776fc4024a1857420e5a9e87a4ee2315b448`. Java 11 validation against actual Microbot 2.6.74 and Source Loader 2.3.3: 136 suites plus ValidationIsolationProbe and DebugProbe passed; exit 0. All seven reconstructed blobs and complete tree `fa188570fac2ddbea36d58ea63fb44e79094f17b` matched validated local commit `aee494d493c5d0e45793b516011f5501bf6a9e0e`. Post-merge workflow 49378936528 skipped, not passed.
 - M10–M13 partial: eight functional dashboard views now use left-side scrollable navigation; sidebar exposes managed exposure, unresolved value and utilization; configuration labels and section order clarified with original keys and defaults retained; overlay includes version, available/committed capital and optional lifetime profit. DashboardPreviewTest and SidebarLifecycleTest passed. Remaining functional views, detailed layout requirements and live visual qualification outstanding.
 - v4.7.14: PR #599 merged at 84961c070b6fac09296bc2a2d91315faee2af832. Shared session/lifetime settlement counts, explicit unavailable states, visible dashboard metrics, sidebar and overlay updates; managed exposure correctly labeled. Local commit 89a1401c2c7f1d82ccec17d208746143743dcae9 and published commit c155429c2998ebae834a6708f0d81c7bde72035f match tree 3184cd3e68eba1768174f727391e64fa3de32794. Java 11 validation against actual dependencies passed 136 suites plus both probes (138/138); 37 configuration keys preserved. Post-merge workflow: 49408700740 completed/skipped. M09–M13 partial; recovery-specific valuation, further dashboard views and live qualification outstanding.
-- No complete milestone claimed yet. Continue M09 and UI redesign.
+- v4.7.15: PR #600 merged at 4c831f7e5a07a4dc4c8e44c0ec4eda7a7842af13. System Health dashboard view shares presentation snapshots; verified EDT refresh, disposal and unavailable-state regression. All 136 suites and both probes passed (138/138), 37 configuration keys preserved, exact published tree match. Workflow 49420179949 completed/skipped.
+- M00 complete: [baseline audit](docs/BASELINE_AUDIT.md) records historical changes, exact configuration and suite inventories, dependencies, architecture gaps and reproducible validation. 1/19 milestones. M09–M14 partial; remaining dashboard views and live qualification outstanding.
 
 
 ## 3. Development and validation workflow
@@ -85,12 +86,14 @@ Inspect runtime state, current version, connectivity, inventory GP, available ba
 
 ### M00 — Baseline verification
 
-- [ ] Verify `dev` HEAD, current version, latest merged PR and actual plugin directory; inspect changes from v4.7.0 through v4.7.7 and any newer versions.
-- [ ] Review related open PRs, branch conflicts and existing roadmap evidence; preserve previously validated changes.
+- [x] Verify `dev` HEAD, current version, latest merged PR and actual plugin directory; inspect changes from v4.7.0 through v4.7.7 and any newer versions.
+- [x] Review related open PRs, branch conflicts and existing roadmap evidence; preserve previously validated changes.
 - [x] Recover actual Microbot and Source Loader dependencies; verify Java 11 source, API and bytecode compatibility where possible. Document any verified newer dependency baseline before adopting it.
-- [ ] Inventory all current configuration keys, types, defaults and regression suites; compare with the historical counts of 37 and 133.
-- [ ] Audit accounting, transaction journal, recovery, statistics, research, worker and UI architecture; identify existing implementations and genuine gaps.
+- [x] Inventory all current configuration keys, types, defaults and regression suites; compare with the historical counts of 37 and 133.
+- [x] Audit accounting, transaction journal, recovery, statistics, research, worker and UI architecture; identify existing implementations and genuine gaps.
 - [x] Establish reproducible plugin-only compilation and validation baseline, recording commands, versions and results.
+
+Evidence: [Baseline audit](docs/BASELINE_AUDIT.md), PR #600 and verified local Java 11 validation. M00 complete; this does not certify live behavior.
 
 ### M01 — Opportunity selection
 
