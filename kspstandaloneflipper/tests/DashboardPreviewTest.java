@@ -78,7 +78,13 @@ public final class DashboardPreviewTest {
         assert tabs.getTabPlacement() == JTabbedPane.LEFT;
         assert tabs.getTabLayoutPolicy() == JTabbedPane.SCROLL_TAB_LAYOUT;
         assert tabs.indexOfTab("Overview and Performance") == 0;
-        assert tabs.getTabCount() == 11 && tabs.indexOfTab("Research Lab") == 7;
+        assert tabs.getTabCount() == 12 && tabs.indexOfTab("Research Lab") == 7;
+        assert tabs.indexOfTab("Portfolio") == 11;
+        History.PortfolioView portfolio = (History.PortfolioView) tabs.getComponentAt(11);
+        portfolio.render(new PresentationSnapshot(true, 3661, 1000, 900, 100, 25, 50, 25, 1, 2, 0, "Ready", List.of(), 100, 0, "10%", 12, "Connected", "Verified", "Ready", ""));
+        tabs.setSelectedIndex(11);
+        capture(root, "portfolio.png");
+        portfolio.render(PresentationSnapshot.unavailable(0, "Disconnected"));
         assert tabs.indexOfTab("Performance Analytics") == 10;
         History.PerformanceView analytics = (History.PerformanceView) tabs.getComponentAt(10);
         analytics.render(History.PerformanceView.build(trades, now));

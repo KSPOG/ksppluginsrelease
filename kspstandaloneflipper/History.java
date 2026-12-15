@@ -118,6 +118,114 @@ final class History {
     private RecoveryPanel recoveryPanel;
     private RecoveryPanel.JournalView recoveryJournal;
     private PerformanceView performanceView;
+    private PortfolioView portfolioView;
+
+    static final class PortfolioView extends JPanel {
+        private final DefaultTableModel balances = readOnly("Capital metric", "Value", "Interpretation");
+        private final DefaultTableModel exposure = new DefaultTableModel(new Object[] {"Item", "ID", "State", "Outstanding units", "Reserved GP", "Risk GP", "Remaining cost GP", "Risk share %", "Unresolved"}, 0) {
+            @Override public boolean isCellEditable(int row, int column) { return false; }
+            @Override public Class<?> getColumnClass(int column) {
+                switch (column) {
+                    case 1: case 3: return Integer.class;
+                    case 4: case 5: case 6: return Long.class;
+                    case 7: return Double.class;
+                    case 8: return Boolean.class;
+                    default: return String.class;
+                }
+            }
+        };
+        private final JLabel exposureStatus = new JLabel("Awaiting verified exposure records");
+
+        static Object[][] exposureRows(PresentationSnapshot s) {
+            return s.exposure.stream().map(p -> new Object[] {p.name, p.item, p.state, p.quantity, p.reserved, p.risk, p.remainingCost, p.concentration, p.unresolved}).toArray(Object[][]::new);
+        }
+
+        private JPanel exposurePanel() {
+            JPanel panel = new JPanel(new BorderLayout(4, 4));
+            JTable table = new JTable(exposure);
+            table.setRowHeight(26);
+            table.setAutoCreateRowSorter(true);
+            ((TableRowSorter<?>) table.getRowSorter()).setSortsOnUpdates(true);
+            table.getColumnModel().getColumn(0).setPreferredWidth(180);
+            panel.add(exposureStatus, BorderLayout.NORTH);
+            panel.add(new JScrollPane(table), BorderLayout.CENTER);
+            panel.add(new JLabel("Concentration uses recorded risk exposure, not market value. Review positions may be unresolved."), BorderLayout.SOUTH);
+            return panel;
+        }
+        private final JLabel status = new JLabel("Awaiting verified account data");
+        private final JProgressBar allocation = new JProgressBar(0, 1000);
+
+        PortfolioView() {
+            super(new BorderLayout(8, 8));
+            JPanel header = new JPanel(new BorderLayout(4, 4));
+            header.add(status, BorderLayout.NORTH);
+            allocation.setStringPainted(true);
+            allocation.setString("Allocation unavailable");
+            header.add(allocation, BorderLayout.CENTER);
+            add(header, BorderLayout.NORTH);
+            JTable table = new JTable(balances);
+            table.setRowHeight(26);
+            table.getColumnModel().getColumn(0).setPreferredWidth(230);
+            table.getColumnModel().getColumn(1).setPreferredWidth(160);
+            table.getColumnModel().getColumn(2).setPreferredWidth(480);
+            add(new JScrollPane(table), BorderLayout.CENTER);
+            JTabbedPane sections = new JTabbedPane();
+            JScrollPane balanceScroll = (JScrollPane) ((BorderLayout) getLayout()).getLayoutComponent(BorderLayout.CENTER);
+            remove(balanceScroll);
+            sections.addTab("Capital Allocation", balanceScroll);
+            sections.addTab("Item Concentration", exposurePanel());
+            add(sections, BorderLayout.CENTER);
+            add(new JLabel("Reserved, unresolved and recovery exposure overlap. Do not sum these measures."), BorderLayout.SOUTH);
+        }
+
+        static Object[][] rows(PresentationSnapshot s) {
+            return new Object[][] {
+                {"Inventory coins", gp(s, s.coins), "Observed liquid inventory balance"},
+                {"Available trading capital", gp(s, s.capital), "Spendable under existing budget and reserve limits"},
+                {"Committed / reserved GP", gp(s, s.committed), "Journal commitment; overlaps managed exposure"},
+                {"Managed exposure", gp(s, s.managedExposure), "Existing managed accounting basis"},
+                {"Managed capital at accounting basis", RecoverySnapshot.gp(s.managedCapital()), "Inventory coins plus managed exposure; excludes unrelated assets"},
+                {"Cash allocation", percent(s.cashAllocation()), "Share of managed accounting capital"},
+                {"Managed exposure allocation", percent(s.managedAllocation()), "Complement of cash allocation"},
+                {"Unresolved exposure", gp(s, s.unresolved), "Overlapping review exposure; not additive"},
+                {"Parked recovery cost", s.recovery.verified ? RecoverySnapshot.gp(s.recovery.cost) : PresentationSnapshot.UNAVAILABLE, "Outstanding recorded acquisition basis"},
+                {"Estimated recovery net value", RecoverySnapshot.gp(s.recovery.estimatedNetValue), "Fresh covered quotes after estimated fees"},
+                {"Recovery unrealized P&L", RecoverySnapshot.gp(s.recovery.unrealized), "Estimated recovery value less remaining cost"},
+                {"Recovery valuation coverage", s.recovery.coverage(), "Valued positions / parked positions"},
+                {"Recovery-adjusted managed capital", RecoverySnapshot.gp(s.recoveryAdjustedCapital()), "Accounting capital adjusted only for parked recovery P&L"},
+                {"Session realized P&L", s.gp(s.sessionNet), "Authoritative journal settlement results"},
+                {"Lifetime realized P&L", s.gp(s.lifetimeNet), "Authoritative lifetime journal results"},
+                {"Full portfolio market valuation", PresentationSnapshot.UNAVAILABLE, "Complete independent asset valuation not established"}
+            };
+        }
+
+        private static String gp(PresentationSnapshot s, long amount) {
+            return s.verified && amount >= 0 ? s.gp(amount) : PresentationSnapshot.UNAVAILABLE;
+        }
+
+        private static String percent(Double amount) {
+            return amount == null ? PresentationSnapshot.UNAVAILABLE : String.format(java.util.Locale.ROOT, "%.1f%%", amount);
+        }
+
+        void render(PresentationSnapshot s) {
+            refreshRows(balances, rows(s));
+            refreshRows(exposure, exposureRows(s));
+            if (!s.exposureVerified) {
+                exposureStatus.setText("Awaiting verified exposure records");
+            } else if (s.exposure.isEmpty()) {
+                exposureStatus.setText("No open journal positions");
+            } else {
+                long totalRisk = s.exposure.stream().mapToLong(p -> p.risk).sum();
+                long unresolvedCount = s.exposure.stream().filter(p -> p.unresolved).count();
+                exposureStatus.setText("Recorded risk exposure: " + RecoverySnapshot.gp(totalRisk)
+                        + " | Positions: " + s.exposure.size() + " | Unresolved: " + unresolvedCount);
+            }
+            status.setText(s.verified ? "Verified managed accounting balances" : "Awaiting verified account data");
+            Double exposure = s.managedAllocation();
+            allocation.setValue(exposure == null ? 0 : (int) Math.round(exposure * 10));
+            allocation.setString(exposure == null ? "Allocation unavailable" : "Managed exposure " + percent(exposure) + " / Cash " + percent(s.cashAllocation()));
+        }
+    }
 
     static final class PerformanceView extends JPanel {
         static final String[] PERIODS = {"Current Session", "24 hours", "7 days", "30 days", "90 days", "Today UTC", "Week UTC", "Month UTC", "Year UTC", "Lifetime"};
@@ -292,6 +400,7 @@ final class History {
             if (profits != null) profits.presentation(data);
             if (systemHealth != null) systemHealth.render(data);
             if (recoveryPanel != null) recoveryPanel.render(data);
+            if (portfolioView != null) portfolioView.render(data);
         });
     }
 
@@ -1155,6 +1264,8 @@ final class History {
         tabs.addTab("Hold & Recover", recoveryViews);
         performanceView = new PerformanceView();
         tabs.addTab("Performance Analytics", performanceView);
+        portfolioView = new PortfolioView();
+        tabs.addTab("Portfolio", portfolioView);
         JPanel root = new JPanel(new BorderLayout());
         root.add(tabs);
         root.add(profits.header, BorderLayout.NORTH);
@@ -1206,5 +1317,6 @@ final class History {
         recoveryPanel = null;
         recoveryJournal = null;
         performanceView = null;
+        portfolioView = null;
     }
 }
