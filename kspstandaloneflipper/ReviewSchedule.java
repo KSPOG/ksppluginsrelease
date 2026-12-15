@@ -64,6 +64,8 @@ final class ReviewSchedule {
     }
 
     void retain(SlotBook positions) {
+        matchingDelays.keySet().removeIf(id -> positions.open.stream()
+                .noneMatch(t -> t.phase == Trade.Phase.REVIEW && id.equals(t.id)));
         delays.keySet().removeIf(id -> positions.open.stream()
                 .noneMatch(t -> t.phase == Trade.Phase.REVIEW && id.equals(t.id)));
     }
