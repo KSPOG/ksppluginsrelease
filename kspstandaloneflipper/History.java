@@ -115,6 +115,55 @@ final class History {
     private JLabel scanLabel;
     private ProfitDashboard profits;
     private SystemHealthPanel systemHealth;
+    private ActivityView activityView;
+
+    static final class ActivityView extends JPanel {
+        private static final int MAX_EVENTS = 500;
+        private final DefaultTableModel events = readOnly("Observed UTC", "Category", "Message");
+        private final JTable table = new JTable(events);
+        private final java.util.Map<String, String> previous = new java.util.HashMap<>();
+        private final TableRowSorter<DefaultTableModel> sorter = new TableRowSorter<>(events);
+        private boolean verified;
+
+        ActivityView() {
+            super(new BorderLayout(8, 8));
+            JComboBox<String> filter = new JComboBox<>(new String[]{"All", "Status", "Blocker", "Market", "Journal", "Recovery"});
+            JPanel header = new JPanel(new BorderLayout(8, 8));
+            header.add(new JLabel("Recent observed activity | Current account"), BorderLayout.CENTER);
+            header.add(filter, BorderLayout.EAST);
+            add(header, BorderLayout.NORTH);
+            table.setRowHeight(26);
+            table.setRowSorter(sorter);
+            filter.addActionListener(e -> {
+                String category = String.valueOf(filter.getSelectedItem());
+                sorter.setRowFilter("All".equals(category) ? null : RowFilter.regexFilter("^" + java.util.regex.Pattern.quote(category) + "$", 1));
+            });
+            add(new JScrollPane(table), BorderLayout.CENTER);
+            add(new JLabel("Last 500 observed state changes. Not a complete or persistent client log."), BorderLayout.SOUTH);
+        }
+
+        void render(PresentationSnapshot snapshot) {
+            if (snapshot == null || !snapshot.verified) {
+                events.setRowCount(0);
+                previous.clear();
+                verified = false;
+                return;
+            }
+            verified = true;
+            String now = Instant.now().toString();
+            record(now, "Status", snapshot.status);
+            record(now, "Blocker", snapshot.blocker);
+            record(now, "Market", snapshot.marketStatus);
+            record(now, "Journal", snapshot.journalStatus);
+            record(now, "Recovery", snapshot.recoveryStatus);
+        }
+
+        private void record(String now, String category, String message) {
+            if (!verified || message == null || java.util.Objects.equals(previous.put(category, message), message)) return;
+            events.insertRow(0, new Object[]{now, category, message});
+            if (events.getRowCount() > MAX_EVENTS) events.removeRow(MAX_EVENTS);
+        }
+    }
     private RecoveryPanel recoveryPanel;
     private RecoveryPanel.JournalView recoveryJournal;
     private PerformanceView performanceView;
@@ -557,6 +606,7 @@ final class History {
         post(() -> {
             if (profits != null) profits.presentation(data);
             if (systemHealth != null) systemHealth.render(data);
+            if (activityView != null) activityView.render(data);
             if (recoveryPanel != null) recoveryPanel.render(data);
             if (portfolioView != null) portfolioView.render(data);
         });
@@ -1440,7 +1490,11 @@ final class History {
                 1, (java.util.Comparator<String>) ProfitDashboard::compareDecision);
         decisionSorter.setSortsOnUpdates(true);
         settings.setRowSorter(decisionSorter);
-        tabs.addTab("Trading Decisions", new JScrollPane(settings));
+        JPanel settingsView = new JPanel(new BorderLayout(8, 8));
+        settingsView.add(new JLabel("Effective configuration and decision sources"), BorderLayout.NORTH);
+        settingsView.add(new JScrollPane(settings), BorderLayout.CENTER);
+        settingsView.add(new JLabel("Read-only effective values. Edit plugin configuration through the Microbot configuration panel."), BorderLayout.SOUTH);
+        tabs.addTab("Settings", settingsView);
         profits = new ProfitDashboard();
         JPanel results = new JPanel(new BorderLayout());
         JPanel summary = new JPanel(new BorderLayout());
@@ -1480,6 +1534,9 @@ final class History {
         tabs.addTab("Portfolio", portfolioView);
         tabs.addTab("Market Intelligence", research.marketIntelligenceView());
         tabs.addTab("Paper Trading", research.paperTradingView());
+        tabs.addTab("Risk Management", research.riskManagementView());
+        activityView = new ActivityView();
+        tabs.addTab("Activity & Logs", activityView);
         JPanel root = new JPanel(new BorderLayout());
         root.add(tabs);
         root.add(profits.header, BorderLayout.NORTH);
@@ -1528,6 +1585,7 @@ final class History {
         bankRows = java.util.List.of();
         profits = null;
         systemHealth = null;
+        activityView = null;
         recoveryPanel = null;
         recoveryJournal = null;
         performanceView = null;

@@ -1628,7 +1628,7 @@ public final class StandaloneFlipperScript extends Script {
                     + "\n\nAutomatic research: " + market.automated.snapshot.status
                     + "\nWalk-forward evaluation: " + market.tape.strategies.status,
                     "Automatic paper trading: " + (config.automaticPaperTrading() ? "Enabled" : "Paused")
-                    + "\n\nManual virtual experiment\n" + research.paper(), research.paperPerformanceRows(), market.automated.snapshot.observationRows());
+                    + "\n\nManual virtual experiment\n" + research.paper(), research.paperPerformanceRows(), panel.marketObservationRows(market.automated.snapshot));
         }
         ResearchPanel.Request request = showing && !history.dismissed() && panel != null
                 ? panel.pending.getAndSet(null) : null;

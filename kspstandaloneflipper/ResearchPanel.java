@@ -37,6 +37,10 @@ final class ResearchPanel extends JPanel {
     private boolean closed;
     private final JPanel marketIntelligenceView = new JPanel(new BorderLayout(8, 8));
     private final JPanel paperTradingView = new JPanel(new BorderLayout(8, 8));
+    private final JPanel riskManagementView = new JPanel(new BorderLayout(8, 8));
+    private final JLabel riskFeedback = new JLabel("Awaiting verified account settings");
+
+    JPanel riskManagementView() { return riskManagementView; }
     private final JTextArea marketOverview = new JTextArea("Awaiting verified market observations");
     private final JTextArea paperOverview = new JTextArea("Awaiting account simulation records");
 
@@ -81,6 +85,16 @@ final class ResearchPanel extends JPanel {
     private String lastMarketSnapshot, lastPaperSnapshot;
     private Object[][] lastPaperRows;
     private Object[][] lastMarketRows;
+    private AutoResearch.Snapshot observationSource;
+    private Object[][] cachedObservationRows;
+
+    synchronized Object[][] marketObservationRows(AutoResearch.Snapshot snapshot) {
+        if (cachedObservationRows == null || observationSource != snapshot) {
+            cachedObservationRows = snapshot == null ? new Object[0][] : snapshot.observationRows();
+            observationSource = snapshot;
+        }
+        return cachedObservationRows;
+    }
     private final javax.swing.table.DefaultTableModel marketObservations = new javax.swing.table.DefaultTableModel(new Object[] {"Item ID", "Item", "Membership", "Samples", "Mean after-tax spread GP", "Mean flow/h", "Positive spread %", "Return volatility %", "First observation", "Last observation"}, 0) {
         @Override public boolean isCellEditable(int row, int column) { return false; }
         @Override public Class<?> getColumnClass(int column) {
@@ -340,9 +354,13 @@ final class ResearchPanel extends JPanel {
         risk.add(perGroup);
         risk.add(caps);
         controls.add(top);
-        controls.add(risk);
-        controls.add(saved);
+        JPanel riskHeader = new JPanel(new BorderLayout(4, 4));
+        riskHeader.add(risk, BorderLayout.NORTH);
+        riskHeader.add(saved, BorderLayout.SOUTH);
+        riskManagementView.add(riskHeader, BorderLayout.NORTH);
+        riskHeader.add(riskFeedback, BorderLayout.CENTER);
         controls.add(state);
+        state.addPropertyChangeListener("text", event -> riskFeedback.setText(state.getText()));
         add(controls, BorderLayout.NORTH);
         JTabbedPane views = new JTabbedPane();
         text.setEditable(false);
@@ -359,7 +377,8 @@ final class ResearchPanel extends JPanel {
         executionText.setEditable(false);
         views.addTab("Execution", new JScrollPane(executionText));
         riskText.setEditable(false);
-        views.addTab("Risk", new JScrollPane(riskText));
+        riskManagementView.add(new JScrollPane(riskText), BorderLayout.CENTER);
+        riskManagementView.add(new JLabel("Account risk limits require confirmation and verified persistence."), BorderLayout.SOUTH);
         views.setSelectedComponent(paper);
         add(views);
         for (JButton button : List.of(refresh, start, resume, stop, apply, caps)) button.addActionListener(e -> {
