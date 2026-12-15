@@ -78,7 +78,15 @@ public final class DashboardPreviewTest {
         assert tabs.getTabPlacement() == JTabbedPane.LEFT;
         assert tabs.getTabLayoutPolicy() == JTabbedPane.SCROLL_TAB_LAYOUT;
         assert tabs.indexOfTab("Overview and Performance") == 0;
-        assert tabs.getTabCount() == 12 && tabs.indexOfTab("Research Lab") == 7;
+        assert tabs.getTabCount() == 14 && tabs.indexOfTab("Research Lab") == 7;
+        assert tabs.indexOfTab("Market Intelligence") == 12;
+        assert tabs.indexOfTab("Paper Trading") == 13;
+        assert tabs.getComponentAt(12) == history.research.marketIntelligenceView();
+        assert tabs.getComponentAt(13) == history.research.paperTradingView();
+        tabs.setSelectedIndex(12);
+        capture(root, "market-intelligence.png");
+        tabs.setSelectedIndex(13);
+        capture(root, "paper-trading.png");
         assert tabs.indexOfTab("Portfolio") == 11;
         History.PortfolioView portfolio = (History.PortfolioView) tabs.getComponentAt(11);
         portfolio.render(new PresentationSnapshot(true, 3661, 1000, 900, 100, 25, 50, 25, 1, 2, 0, "Ready", List.of(), 100, 0, "10%", 12, "Connected", "Verified", "Ready", ""));

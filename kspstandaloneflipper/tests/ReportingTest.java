@@ -92,6 +92,50 @@ public final class ReportingTest {
         assert new History.Stats.Performance(List.of(endBoundary), range[0], range[1], null, false).completed == 1;
         endBoundary.updated++;
         assert new History.Stats.Performance(List.of(endBoundary), range[0], range[1], null, false).completed == 0;
+        var reportingSnapshot = History.PerformanceView.build(trades, NOW);
+        SwingUtilities.invokeAndWait(() -> {
+            var view = new History.PerformanceView();
+            try {
+                var type = History.PerformanceView.class;
+                var fields = new java.util.HashMap<String, java.lang.reflect.Field>();
+                for (String name : List.of("fromDate", "throughDate", "applyRange", "membership", "period", "model", "coverage")) {
+                    var field = type.getDeclaredField(name);
+                    field.setAccessible(true);
+                    fields.put(name, field);
+                }
+                var from = (JTextField) fields.get("fromDate").get(view);
+                var through = (JTextField) fields.get("throughDate").get(view);
+                var apply = (JButton) fields.get("applyRange").get(view);
+                var membership = (JComboBox<?>) fields.get("membership").get(view);
+                var period = (JComboBox<?>) fields.get("period").get(view);
+                var summary = (javax.swing.table.DefaultTableModel) fields.get("model").get(view);
+                var coverage = (JLabel) fields.get("coverage").get(view);
+                view.render(reportingSnapshot, trades, NOW);
+                assert apply.isEnabled();
+                from.setText("2026-03-01");
+                through.setText("2026-03-01");
+                apply.doClick(0);
+                assert summary.getValueAt(0, 1).equals(2L);
+                assert coverage.getText().contains("Custom UTC range");
+                membership.setSelectedIndex(1);
+                assert summary.getValueAt(0, 1).equals(1L);
+                view.render(reportingSnapshot, trades, NOW);
+                assert summary.getValueAt(0, 1).equals(1L);
+                through.setText("2026-02-28");
+                apply.doClick(0);
+                assert coverage.getText().contains("Invalid UTC range");
+                assert summary.getValueAt(0, 1).equals(1L);
+                period.setSelectedIndex(9);
+                membership.setSelectedIndex(0);
+                assert summary.getValueAt(0, 1).equals(3L);
+                view.render(null, null, 0);
+                assert !apply.isEnabled() && summary.getRowCount() == 0;
+                view.render(History.PerformanceView.build(List.of(), NOW), List.of(), NOW);
+                assert apply.isEnabled() && summary.getValueAt(0, 1).equals(0L);
+            } catch (ReflectiveOperationException ex) {
+                throw new AssertionError(ex);
+            }
+        });
         SwingUtilities.invokeAndWait(() -> {
             var model = History.readOnly("Item", "Matched GP");
             model.addRow(new Object[]{"=cmd\nmore", 5L});

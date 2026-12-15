@@ -1624,6 +1624,11 @@ public final class StandaloneFlipperScript extends Script {
             panel.publishExecution(execution, now, ExecutionModel.active(book.open));
             panel.publishSettings(research.lossLimit, research.caps, research.limitStatus());
             panel.publishRisk(policy(book), book, now);
+            panel.publishDedicatedViews("Market feed: " + market.status() + "\n" + market.metrics()
+                    + "\n\nAutomatic research: " + market.automated.snapshot.status
+                    + "\nWalk-forward evaluation: " + market.tape.strategies.status,
+                    "Automatic paper trading: " + (config.automaticPaperTrading() ? "Enabled" : "Paused")
+                    + "\n\nManual virtual experiment\n" + research.paper(), research.paperPerformanceRows(), market.automated.snapshot.observationRows());
         }
         ResearchPanel.Request request = showing && !history.dismissed() && panel != null
                 ? panel.pending.getAndSet(null) : null;

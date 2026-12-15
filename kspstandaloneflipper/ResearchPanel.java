@@ -35,6 +35,85 @@ final class ResearchPanel extends JPanel {
     private final JButton export = new JButton("Export report");
     private SwingWorker<Research.Report, Void> worker;
     private boolean closed;
+    private final JPanel marketIntelligenceView = new JPanel(new BorderLayout(8, 8));
+    private final JPanel paperTradingView = new JPanel(new BorderLayout(8, 8));
+    private final JTextArea marketOverview = new JTextArea("Awaiting verified market observations");
+    private final JTextArea paperOverview = new JTextArea("Awaiting account simulation records");
+
+    JPanel marketIntelligenceView() { return marketIntelligenceView; }
+    JPanel paperTradingView() { return paperTradingView; }
+
+    private void initializeDedicatedViews() {
+        marketOverview.setEditable(false);
+        paperOverview.setEditable(false);
+        marketOverview.setLineWrap(true);
+        marketOverview.setWrapStyleWord(true);
+        paperOverview.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
+        marketIntelligenceView.add(new JLabel("Market Intelligence | Observed market data and research estimates"), BorderLayout.NORTH);
+        JTable observations = new JTable(marketObservations);
+        observations.setRowHeight(26);
+        observations.setAutoCreateRowSorter(true);
+        ((javax.swing.table.TableRowSorter<?>) observations.getRowSorter()).setSortsOnUpdates(true);
+        javax.swing.table.DefaultTableCellRenderer utc = new javax.swing.table.DefaultTableCellRenderer() {
+            @Override protected void setValue(Object value) {
+                setText(value instanceof Number ? java.time.Instant.ofEpochMilli(((Number) value).longValue()).toString() : "Unavailable");
+            }
+        };
+        observations.getColumnModel().getColumn(8).setCellRenderer(utc);
+        observations.getColumnModel().getColumn(9).setCellRenderer(utc);
+        JTabbedPane marketSections = new JTabbedPane();
+        marketSections.addTab("Recorded Observations", new JScrollPane(observations));
+        marketSections.addTab("Feed Health", new JScrollPane(marketOverview));
+        marketIntelligenceView.add(marketSections, BorderLayout.CENTER);
+        marketIntelligenceView.add(new JLabel("Market observations and strategy estimates are not confirmed trade executions."), BorderLayout.SOUTH);
+        paperTradingView.add(new JLabel("Paper Trading | Virtual experiments only"), BorderLayout.NORTH);
+        JTable paperTable = new JTable(paperPerformance);
+        paperTable.setRowHeight(26);
+        paperTable.setAutoCreateRowSorter(true);
+        ((javax.swing.table.TableRowSorter<?>) paperTable.getRowSorter()).setSortsOnUpdates(true);
+        JTabbedPane paperSections = new JTabbedPane();
+        paperSections.addTab("Strategy Performance", new JScrollPane(paperTable));
+        paperSections.addTab("Experiment Details", new JScrollPane(paperOverview));
+        paperTradingView.add(paperSections, BorderLayout.CENTER);
+        paperTradingView.add(new JLabel("Virtual strategies are independent. Reserved bids are included in cash. No simulated results enter real accounting."), BorderLayout.SOUTH);
+    }
+
+    private String lastMarketSnapshot, lastPaperSnapshot;
+    private Object[][] lastPaperRows;
+    private Object[][] lastMarketRows;
+    private final javax.swing.table.DefaultTableModel marketObservations = new javax.swing.table.DefaultTableModel(new Object[] {"Item ID", "Item", "Membership", "Samples", "Mean after-tax spread GP", "Mean flow/h", "Positive spread %", "Return volatility %", "First observation", "Last observation"}, 0) {
+        @Override public boolean isCellEditable(int row, int column) { return false; }
+        @Override public Class<?> getColumnClass(int column) {
+            if (column == 0) return Integer.class;
+            if (column == 1 || column == 2) return String.class;
+            if (column >= 4 && column <= 7) return Double.class;
+            return Long.class;
+        }
+    };
+    private final javax.swing.table.DefaultTableModel paperPerformance = new javax.swing.table.DefaultTableModel(new Object[] {"Strategy", "Initial virtual GP", "Cash GP", "Reserved GP", "Held cost GP", "Virtual net GP", "Fees GP", "Completed", "Wins", "Win rate %", "ROI %", "Max drawdown GP"}, 0) {
+        @Override public boolean isCellEditable(int row, int column) { return false; }
+        @Override public Class<?> getColumnClass(int column) {
+            return column == 0 ? String.class : column == 9 || column == 10 ? Double.class : Long.class;
+        }
+    };
+
+    synchronized void publishDedicatedViews(String marketSnapshot, String paperSnapshot, Object[][] paperRows, Object[][] marketRows) {
+        if (java.util.Objects.equals(lastMarketSnapshot, marketSnapshot)
+                && java.util.Objects.equals(lastPaperSnapshot, paperSnapshot)
+                && java.util.Arrays.deepEquals(lastPaperRows, paperRows)
+                && java.util.Arrays.deepEquals(lastMarketRows, marketRows)) return;
+        lastMarketSnapshot = marketSnapshot;
+        lastPaperSnapshot = paperSnapshot;
+        lastPaperRows = paperRows;
+        lastMarketRows = marketRows;
+        SwingUtilities.invokeLater(() -> {
+            if (closed) return;
+            replaceReport(marketOverview, marketSnapshot == null ? "Market observations unavailable" : marketSnapshot);
+            replaceReport(paperOverview, paperSnapshot == null ? "Simulation records unavailable" : paperSnapshot);
+            History.refreshRows(paperPerformance, paperRows == null ? new Object[0][] : paperRows);
+            History.refreshRows(marketObservations, marketRows == null ? new Object[0][] : marketRows);
+        });
+    }
     final JTextArea executionText = new JTextArea("Waiting for the account journal");
     final JTextArea riskText = new JTextArea("Waiting for market observations");
     private long nextRisk;
@@ -238,6 +317,7 @@ final class ResearchPanel extends JPanel {
 
     ResearchPanel() {
         super(new BorderLayout());
+        initializeDedicatedViews();
         JPanel controls = new JPanel(new GridLayout(0, 1));
         JPanel top = new JPanel(), risk = new JPanel();
         for (JTextField field : List.of(limit, perItem, perGroup))

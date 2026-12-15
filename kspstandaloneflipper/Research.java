@@ -235,6 +235,10 @@ final class Research {
 
     synchronized String paperStatus() { return paper == null ? "No saved experiment" : paperStatus; }
 
+    synchronized Object[][] paperPerformanceRows() {
+        return paper == null ? new Object[0][] : paper.performanceRows();
+    }
+
     synchronized String paper() {
         return "Paper " + paperStatus + (paper == null ? "" : "\n" + paper.summary());
     }

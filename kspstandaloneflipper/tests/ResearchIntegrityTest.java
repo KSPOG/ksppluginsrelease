@@ -21,6 +21,7 @@ public final class ResearchIntegrityTest {
         journal.extra(Extra.PAPER, new Gson().toJson(paper));
         r.restore(journal);
         assert r.paper().contains("Invalid") && !r.paper().contains("Virtual GP");
+        assert r.paperPerformanceRows().length == 0;
         assert r.caps.item == 10;
         paper.books[0][0].last = 0;
         paper.books[1][0].requested = 1;
