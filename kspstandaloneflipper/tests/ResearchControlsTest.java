@@ -9,6 +9,8 @@ public final class ResearchControlsTest {
         var panel = panels[0];
         Object[][] market = {{558, "Mind rune", "F2P", 3L, 2.0, 100.0, 100.0, null, 1000L, 2000L}};
         Object[][] paper = {{"BALANCED", 1000L, 1000L, 0L, 0L, 0L, 0L, 0L, 0L, null, 0.0, 0L}};
+        assert panel.marketObservationRows(null).length == 0;
+        assert panel.marketObservationRows(null) == panel.marketObservationRows(null);
         panel.publishDedicatedViews("Observed feed", "Virtual experiment", paper, market);
         var paperTabs = (javax.swing.JTabbedPane) ((java.awt.BorderLayout) panel.paperTradingView().getLayout()).getLayoutComponent(java.awt.BorderLayout.CENTER);
         var marketTabs = (javax.swing.JTabbedPane) ((java.awt.BorderLayout) panel.marketIntelligenceView().getLayout()).getLayoutComponent(java.awt.BorderLayout.CENTER);
