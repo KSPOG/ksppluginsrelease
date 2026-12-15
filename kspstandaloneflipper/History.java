@@ -116,6 +116,7 @@ final class History {
     private ProfitDashboard profits;
     private SystemHealthPanel systemHealth;
     private RecoveryPanel recoveryPanel;
+    private RecoveryPanel.JournalView recoveryJournal;
     private DefaultTableModel periods, opportunities;
     private final java.util.concurrent.atomic.AtomicLong generation =
             new java.util.concurrent.atomic.AtomicLong();
@@ -579,11 +580,13 @@ final class History {
         }).toArray(Object[][]::new);
         Object[][] performance = ranking.itemRows();
         var records = java.util.List.copyOf(trades);
+        Object[][] recoveryRecords = RecoveryPanel.historyRows(records);
         Runnable render = () -> {
             if (generation.get() != epoch || dismissed || !enabled.getAsBoolean()) return;
             if (frame == null) create();
             legacyIds = legacy;
             tradeRows.refresh(model, records);
+            if (recoveryJournal != null) recoveryJournal.render(recoveryRecords);
             refreshRows(items, performance);
             refreshRows(managed, positions);
             committed.setText(
@@ -1007,7 +1010,11 @@ final class History {
         systemHealth = new SystemHealthPanel();
         tabs.addTab("System Health", systemHealth);
         recoveryPanel = new RecoveryPanel();
-        tabs.addTab("Hold & Recover", recoveryPanel);
+        recoveryJournal = new RecoveryPanel.JournalView();
+        JTabbedPane recoveryViews = new JTabbedPane();
+        recoveryViews.addTab("Parked Positions", recoveryPanel);
+        recoveryViews.addTab("Recovery History", recoveryJournal);
+        tabs.addTab("Hold & Recover", recoveryViews);
         JPanel root = new JPanel(new BorderLayout());
         root.add(tabs);
         root.add(profits.header, BorderLayout.NORTH);
@@ -1057,5 +1064,6 @@ final class History {
         profits = null;
         systemHealth = null;
         recoveryPanel = null;
+        recoveryJournal = null;
     }
 }

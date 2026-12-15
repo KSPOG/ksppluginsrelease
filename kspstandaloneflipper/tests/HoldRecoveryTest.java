@@ -81,5 +81,43 @@ public final class HoldRecoveryTest {
         t.settle(0, 5470, 2);
         assert t.phase == Trade.Phase.COMPLETE && t.net() == 470 && t.tax == 30;
         assert new SlotBook(List.of(t)).reserved == 0;
+
+        // Recovery presentation must distinguish settled results from outstanding exposure.
+        Trade completed = t;
+        Trade parked = held();
+        Trade relisted = held();
+        relisted.beginSale(2, 150);
+        Trade archived = held();
+        archived.recoveryRelisted = true;
+        archived.phase = Trade.Phase.ARCHIVED;
+        Trade ordinary = sale();
+        assert RecoveryPanel.hasRecoveryHistory(completed);
+        assert RecoveryPanel.hasRecoveryHistory(parked);
+        assert RecoveryPanel.hasRecoveryHistory(relisted);
+        assert !RecoveryPanel.hasRecoveryHistory(ordinary);
+        Object[][] history = RecoveryPanel.historyRows(List.of(completed, parked, relisted, archived, ordinary));
+        assert history.length == 4;
+        java.util.Map<String, Object[]> byId = new java.util.HashMap<>();
+        for (Object[] row : history) byId.put((String) row[15], row);
+        assert byId.get(completed.id)[8].equals(470L);
+        assert byId.get(completed.id)[9] == null;
+        assert byId.get(parked.id)[8] == null;
+        assert byId.get(parked.id)[9].equals(600L);
+        assert byId.get(parked.id)[10].equals("Parked");
+        assert byId.get(relisted.id)[10].equals("Previously relisted");
+        assert byId.get(relisted.id)[11].equals(PresentationSnapshot.UNAVAILABLE);
+        assert byId.get(archived.id)[8] == null;
+        assert byId.get(archived.id)[9] == null;
+        assert RecoveryPanel.historyRows(List.of()).length == 0;
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            RecoveryPanel.JournalView view = new RecoveryPanel.JournalView();
+            view.render(history);
+            assert view.rowCount() == 4;
+            view.render(RecoveryPanel.historyRows(List.of(parked)));
+            assert view.rowCount() == 1;
+            assert view.valueAt(0, 15).equals(parked.id);
+            view.render(new Object[0][]);
+            assert view.rowCount() == 0;
+        });
     }
 }

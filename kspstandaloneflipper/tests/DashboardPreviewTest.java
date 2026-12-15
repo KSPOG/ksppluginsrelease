@@ -81,7 +81,17 @@ public final class DashboardPreviewTest {
         assert tabs.getTabCount() == 10 && tabs.indexOfTab("Research Lab") == 7;
         assert tabs.indexOfTab("System Health") == 8;
         assert tabs.indexOfTab("Hold & Recover") == 9;
-        RecoveryPanel recovery = (RecoveryPanel) tabs.getComponentAt(9);
+        JTabbedPane recoveryViews = (JTabbedPane) tabs.getComponentAt(9);
+        assert recoveryViews.getTabCount() == 2;
+        assert recoveryViews.indexOfTab("Parked Positions") == 0;
+        assert recoveryViews.indexOfTab("Recovery History") == 1;
+        RecoveryPanel recovery = (RecoveryPanel) recoveryViews.getComponentAt(0);
+        RecoveryPanel.JournalView recoveryJournal = (RecoveryPanel.JournalView) recoveryViews.getComponentAt(1);
+        recoveryJournal.render(RecoveryPanel.historyRows(trades));
+        tabs.setSelectedIndex(9);
+        recoveryViews.setSelectedIndex(1);
+        capture(root, "recovery-history.png");
+        recoveryViews.setSelectedIndex(0);
         recovery.render(PresentationSnapshot.unavailable(0, "Disconnected"));
         assert recovery.rowCount() == 0;
         tabs.setSelectedIndex(9);
