@@ -78,7 +78,12 @@ public final class DashboardPreviewTest {
         assert tabs.getTabPlacement() == JTabbedPane.LEFT;
         assert tabs.getTabLayoutPolicy() == JTabbedPane.SCROLL_TAB_LAYOUT;
         assert tabs.indexOfTab("Overview and Performance") == 0;
-        assert tabs.getTabCount() == 10 && tabs.indexOfTab("Research Lab") == 7;
+        assert tabs.getTabCount() == 11 && tabs.indexOfTab("Research Lab") == 7;
+        assert tabs.indexOfTab("Performance Analytics") == 10;
+        History.PerformanceView analytics = (History.PerformanceView) tabs.getComponentAt(10);
+        analytics.render(History.PerformanceView.build(trades, now));
+        tabs.setSelectedIndex(10);
+        capture(root, "performance-analytics.png");
         assert tabs.indexOfTab("System Health") == 8;
         assert tabs.indexOfTab("Hold & Recover") == 9;
         JTabbedPane recoveryViews = (JTabbedPane) tabs.getComponentAt(9);

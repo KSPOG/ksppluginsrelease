@@ -50,6 +50,39 @@ public final class CapitalDashboardTest {
 
     public static void main(String[] args) throws Exception {
         statisticsIntegrity();
+        Trade gain = trade(101, Trade.Phase.COMPLETE, 1, 100, 0);
+        gain.sold = 1; gain.proceeds = 150; gain.updated = 1000;
+        gain.tax = 2;
+        Trade deficit = trade(102, Trade.Phase.COMPLETE, 1, 100, 1);
+        deficit.sold = 1; deficit.proceeds = 80; deficit.updated = 2000;
+        deficit.tax = -1;
+        Trade flat = trade(103, Trade.Phase.COMPLETE, 1, 100, 2);
+        flat.sold = 1; flat.proceeds = 100; flat.updated = 3000;
+        Trade incomplete = trade(104, Trade.Phase.COMPLETE, 1, 100, 3);
+        incomplete.cost = 0; incomplete.sold = 1; incomplete.proceeds = 500; incomplete.updated = 4000;
+        List<Trade> performance = List.of(deficit, incomplete, flat, gain);
+        History.Stats.Performance result = new History.Stats.Performance(performance, 0, 4000, null, false);
+        assert result.completed == 4 && result.wins == 1 && result.losses == 1;
+        assert result.breakEven == 1 && result.unclassified == 1;
+        assert result.grossGain == 50 && result.grossLoss == 20;
+        assert result.profitFactor == 2.5 && result.maximumDrawdown == 20;
+        assert result.largestGain == 50 && result.largestLoss == -20;
+        assert Math.abs(result.winRate - 100.0 / 3) < 0.000001;
+        assert result.meanGain == 50 && result.meanLoss == -20;
+        assert new History.Stats.Performance(performance, 2000, 3000, null, false).completed == 2;
+        assert new History.Stats.Performance(List.of(gain), 0, 4000, null, false).profitFactor == null;
+        assert new History.Stats.Performance(List.of(incomplete), 0, 4000, null, false).maximumDrawdown == null;
+        assert new History.Stats.Performance(List.of(), 0, 4000, null, false).winRate == null;
+        Object[][][][] analytics = History.PerformanceView.build(performance, 4000);
+        assert analytics.length == 10 && analytics[0].length == 4;
+        assert analytics[9][0][0][1].equals(4L);
+        assert analytics[9][0][13][1].equals(2.5);
+        SwingUtilities.invokeAndWait(() -> {
+            History.PerformanceView panel = new History.PerformanceView();
+            panel.render(analytics);
+            panel.render(null);
+            panel.render(analytics);
+        });
         List<Trade> trades = new ArrayList<>();
         // Two settlements with very different cost weights.
         Trade small = trade(1, Trade.Phase.COMPLETE, 1, 100, 0);
