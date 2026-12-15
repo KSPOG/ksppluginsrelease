@@ -78,8 +78,14 @@ public final class DashboardPreviewTest {
         assert tabs.getTabPlacement() == JTabbedPane.LEFT;
         assert tabs.getTabLayoutPolicy() == JTabbedPane.SCROLL_TAB_LAYOUT;
         assert tabs.indexOfTab("Overview and Performance") == 0;
-        assert tabs.getTabCount() == 9 && tabs.indexOfTab("Research Lab") == 7;
+        assert tabs.getTabCount() == 10 && tabs.indexOfTab("Research Lab") == 7;
         assert tabs.indexOfTab("System Health") == 8;
+        assert tabs.indexOfTab("Hold & Recover") == 9;
+        RecoveryPanel recovery = (RecoveryPanel) tabs.getComponentAt(9);
+        recovery.render(PresentationSnapshot.unavailable(0, "Disconnected"));
+        assert recovery.rowCount() == 0;
+        tabs.setSelectedIndex(9);
+        capture(root, "hold-recover.png");
         SystemHealthPanel health = (SystemHealthPanel) tabs.getComponentAt(8);
         health.render(new PresentationSnapshot(true, 3661, 1000, 900, 100, 25, 50, 25, 1, 2, 0, "Ready", List.of(), 100, 0, "10%", 12, "Connected", "Verified", "Ready", ""));
         assert health.valueAt(1).equals("01:01:01");

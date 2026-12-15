@@ -115,6 +115,7 @@ final class History {
     private JLabel scanLabel;
     private ProfitDashboard profits;
     private SystemHealthPanel systemHealth;
+    private RecoveryPanel recoveryPanel;
     private DefaultTableModel periods, opportunities;
     private final java.util.concurrent.atomic.AtomicLong generation =
             new java.util.concurrent.atomic.AtomicLong();
@@ -207,6 +208,7 @@ final class History {
         post(() -> {
             if (profits != null) profits.presentation(data);
             if (systemHealth != null) systemHealth.render(data);
+            if (recoveryPanel != null) recoveryPanel.render(data);
         });
     }
 
@@ -1004,6 +1006,8 @@ final class History {
         tabs.addTab("Research Lab", research);
         systemHealth = new SystemHealthPanel();
         tabs.addTab("System Health", systemHealth);
+        recoveryPanel = new RecoveryPanel();
+        tabs.addTab("Hold & Recover", recoveryPanel);
         JPanel root = new JPanel(new BorderLayout());
         root.add(tabs);
         root.add(profits.header, BorderLayout.NORTH);
@@ -1052,5 +1056,6 @@ final class History {
         bankRows = java.util.List.of();
         profits = null;
         systemHealth = null;
+        recoveryPanel = null;
     }
 }
