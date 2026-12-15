@@ -33,6 +33,17 @@ final class PresentationSnapshot {
             String status, List<String> positions, long managedExposure, long unresolved, String utilization,
             long marketAge, String marketStatus, String journalStatus, String recoveryStatus, String blocker,
             long sessionCount, long lifetimeCount) {
+        this(verified, seconds, coins, capital, committed, sessionNet, lifetimeNet, profitPerHour, occupied, free, holds, status, positions, managedExposure, unresolved, utilization, marketAge, marketStatus, journalStatus, recoveryStatus, blocker, sessionCount, lifetimeCount, RecoverySnapshot.UNAVAILABLE);
+    }
+
+    final RecoverySnapshot recovery;
+
+    PresentationSnapshot(boolean verified, long seconds, long coins, long capital, long committed,
+            long sessionNet, long lifetimeNet, long profitPerHour, int occupied, int free, int holds,
+            String status, List<String> positions, long managedExposure, long unresolved, String utilization,
+            long marketAge, String marketStatus, String journalStatus, String recoveryStatus, String blocker,
+            long sessionCount, long lifetimeCount, RecoverySnapshot recovery) {
+        this.recovery = verified ? recovery : RecoverySnapshot.UNAVAILABLE;
         this.sessionCount = verified ? sessionCount : -1;
         this.lifetimeCount = verified ? lifetimeCount : -1;
         this.managedExposure = verified ? managedExposure : -1;

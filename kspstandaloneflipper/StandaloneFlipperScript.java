@@ -500,7 +500,11 @@ public final class StandaloneFlipperScript extends Script {
         presentation = new PresentationSnapshot(true, seconds, availableCoins, capital(), positions.reserved,
                 current.net, lifetime.net, current.perHour(seconds), occupiedSlots, freeSlots, positions.parked(), status, rows,
                 positions.managedExposure, positions.unresolved, positions.utilization(availableCoins),
-                marketAgeSeconds(), marketStatus(), journalStatus(), recoveryStatus(), entryBlocker(), current.count, lifetime.count);
+                marketAgeSeconds(), marketStatus(), journalStatus(), recoveryStatus(), entryBlocker(), current.count, lifetime.count,
+                RecoverySnapshot.capture(positions, id -> {
+                    StandaloneFlipperMarket feed = market;
+                    return feed == null ? null : feed.quote(id);
+                }, System.currentTimeMillis(), config.maxAge()));
     }
 
     private volatile boolean presentationVerified;
