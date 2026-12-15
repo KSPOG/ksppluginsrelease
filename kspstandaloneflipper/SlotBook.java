@@ -310,6 +310,7 @@ final class SlotBook {
             boolean deferred) {
         if (t.phase == Trade.Phase.BUY_INTENT || t.phase == Trade.Phase.SELL_INTENT) return 0;
         if (t.phase == Trade.Phase.REVIEW) {
+            if (deferred) return Integer.MAX_VALUE;
             if (t.stockReview()
                     && v.inventory.getOrDefault(t.item, 0) == t.outstanding()
                     && !v.occupied.contains(t.item)) return Integer.MAX_VALUE;

@@ -69,7 +69,9 @@ final class OfferRecovery {
     }
 
     private static Trade match(Trade t, SlotBook book, StandaloneFlipperScript.View v) {
-        if (t.phase != Trade.Phase.REVIEW || !OrphanRecovery.MISSING.equals(t.reason)
+        boolean recoverableReason = OrphanRecovery.MISSING.equals(t.reason)
+                || "Offer identity or cumulative fill mismatch".equals(t.reason);
+        if (t.phase != Trade.Phase.REVIEW || !recoverableReason
                 || !t.dispatched || t.offerWorld <= 0 || t.offerWorld != v.world
                 || (t.reviewSide != Trade.Phase.BUYING && t.reviewSide != Trade.Phase.SELLING)
                 || t.receiptPhase != null || t.abortSent || t.abortAt != 0
