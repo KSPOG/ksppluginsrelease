@@ -119,6 +119,7 @@ Evidence: [Baseline audit](docs/BASELINE_AUDIT.md), PR #600 and verified local J
 
 - [ ] Reconcile verified inventory GP, available capital, committed and reserved GP, acquisition costs and remaining stock cost; distinguish unknown balances from zero.
 - [ ] Reconcile partial purchases/sales, outstanding versus collected proceeds, cancellations, fees and realized/unrealized profit. Uncollected proceeds are not available cash.
+- [ ] Collect completed GE offers through the main GE widget's global **Collect** control, selecting **inventory** as the destination instead of opening each offer's individual Offer Status widget. Inspect the actual Microbot/RuneLite widget implementation and IDs; verify the action against the active GE interface before dispatch. Reconcile every affected managed offer and its inventory/coin receipt, preserve unrelated/manual offers, and handle insufficient inventory capacity or ambiguous collection evidence without losing journal state.
 - [ ] Prevent double-counting holdings, acquisition costs and transactions across inventory, bank, recovery and active offers; verify account isolation and manual account activity reconciliation.
 - [ ] Verify existing concentration limits, daily loss limits, adaptive restrictions and duplicate item prevention. Represent supported GE slots independently using verified account capacity (historical objective: three F2P/eight Members; verify actual runtime capacity).
 - [ ] Passive recovery holdings must not occupy slot reservations unless associated with an actual active offer.
