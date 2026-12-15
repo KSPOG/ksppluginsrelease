@@ -52,6 +52,46 @@ public final class ReportingTest {
         assert metrics[4].equals(0L) && metrics[5].equals(0L);
         assert History.row(old)[26] == null && History.row(old)[27] == null;
         assert History.row(first)[30].equals(-40L);
+        long[] range = History.PerformanceView.utcRange("2026-03-01", "2026-03-01");
+        assert range[0] == Instant.parse("2026-03-01T00:00:00Z").toEpochMilli();
+        assert range[1] == Instant.parse("2026-03-01T23:59:59.999Z").toEpochMilli();
+        var performance = new History.Stats.Performance(trades, range[0], range[1], null, false);
+        assert performance.completed == 2;
+        assert Math.abs(performance.meanRoi - 2.25) < 0.000001;
+        assert Math.abs(performance.weightedRoi - 2.25) < 0.000001;
+        assert performance.meanDurationSeconds == 120.0 && performance.durationSamples == 2;
+        assert performance.bestItemNet == 60L && performance.worstItemNet == -15L;
+        assert performance.bestItem.equals("Item 1 (#1)") && performance.worstItem.equals("Item 2 (#2)");
+        var members = new History.Stats.Performance(trades, range[0], range[1], "Members", false);
+        assert members.completed == 1 && members.meanRoi == 6.0;
+        var free = new History.Stats.Performance(trades, range[0], range[1], "F2P", false);
+        assert free.completed == 1 && free.meanRoi == -1.5;
+        var unknown = new History.Stats.Performance(trades, range[0], range[1], "Unknown", false);
+        assert unknown.completed == 0 && unknown.meanRoi == null && unknown.weightedRoi == null;
+        assert unknown.meanDurationSeconds == null && unknown.bestItem == null && unknown.worstItemNet == null;
+        assert History.PerformanceView.customMetrics(trades, "2026-03-01", "2026-03-01", null, NOW)[0][1].equals(2L);
+        assert History.PerformanceView.customMetrics(trades, "2026-03-01", "2026-03-01", "Members", NOW)[0][1].equals(1L);
+        assert History.PerformanceView.customMetrics(trades, "2026-03-02", "2026-03-03", null, NOW)[0][1].equals(0L);
+        boolean reversed = false;
+        try { History.PerformanceView.utcRange("2026-03-02", "2026-03-01"); }
+        catch (IllegalArgumentException expected) { reversed = true; }
+        assert reversed;
+        boolean invalid = false;
+        try { History.PerformanceView.utcRange("2026-02-30", "2026-03-01"); }
+        catch (java.time.DateTimeException expected) { invalid = true; }
+        assert invalid;
+        Trade larger = flip(1, 100, true);
+        larger.cost = 2000;
+        larger.proceeds = larger.saleValue = 2100;
+        var weighted = new History.Stats.Performance(List.of(first, larger, second), range[0], range[1], null, false);
+        assert Math.abs(weighted.meanRoi - (6.0 + 5.0 - 1.5) / 3.0) < 0.000001;
+        assert Math.abs(weighted.weightedRoi - 3.625) < 0.000001;
+        assert weighted.bestItemNet == 160L && weighted.worstItemNet == -15L;
+        Trade endBoundary = flip(5, 25, true);
+        endBoundary.updated = range[1];
+        assert new History.Stats.Performance(List.of(endBoundary), range[0], range[1], null, false).completed == 1;
+        endBoundary.updated++;
+        assert new History.Stats.Performance(List.of(endBoundary), range[0], range[1], null, false).completed == 0;
         SwingUtilities.invokeAndWait(() -> {
             var model = History.readOnly("Item", "Matched GP");
             model.addRow(new Object[]{"=cmd\nmore", 5L});
