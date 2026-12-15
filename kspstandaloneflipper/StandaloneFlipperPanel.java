@@ -103,6 +103,11 @@ final class StandaloneFlipperPanel extends PluginPanel {
         finances.append("\nManaged exposure: ").append(data.managedExposure < 0 ? PresentationSnapshot.UNAVAILABLE : data.gp(data.managedExposure));
         finances.append("\nUnresolved value: ").append(data.unresolved < 0 ? PresentationSnapshot.UNAVAILABLE : data.gp(data.unresolved));
         finances.append("\nCapital utilization: ").append(data.utilization);
+        RecoverySnapshot recovery = data.recovery;
+        finances.append("\nRecovery cost: ").append(RecoverySnapshot.gp(recovery.verified ? recovery.cost : null));
+        finances.append("\nRecovery net value: ").append(RecoverySnapshot.gp(recovery.estimatedNetValue));
+        finances.append("\nRecovery unrealized P/L: ").append(RecoverySnapshot.gp(recovery.unrealized));
+        finances.append("\nValuation coverage: ").append(recovery.coverage());
         set(accounting, finances.toString());
         StringBuilder rows = new StringBuilder();
         rows.append("Occupied / free: ").append(data.slots());

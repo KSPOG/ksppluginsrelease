@@ -32,7 +32,7 @@ public final class ProfitDashboardTest {
                 .getText()
                 .equals("+2,400");
         view.presentation(new PresentationSnapshot(true, 1800, 100000, 80000, 20000, 1200, 1100, 2400, 2, 6, 1, "Ready", List.of(), 20000, 3000, "16.7%", 4, "Connected", "Healthy", "Ready", "", 1, 1234));
-        assert view.balances.getComponentCount() == 9;
+        assert view.balances.getComponentCount() == 12;
         JLabel sessionCount = (JLabel) ((JPanel) view.balances.getComponent(7)).getComponent(1);
         JLabel lifetimeCount = (JLabel) ((JPanel) view.balances.getComponent(8)).getComponent(1);
         assert sessionCount.getText().equals("1");
