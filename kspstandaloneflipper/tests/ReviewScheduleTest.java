@@ -62,5 +62,23 @@ public final class ReviewScheduleTest {
         delay.deferMatching(a, v, 66000);
         v.world = 302;
         assert delay.schedulingDelays(reviews, v, 66001, java.util.Map.of()).isEmpty();
+
+        // Deferrals must not survive account changes, position updates or lifecycle resets.
+        delay.deferMatching(a, v, 67000);
+        v.name = "Other account";
+        assert delay.schedulingDelays(reviews, v, 67001, java.util.Map.of()).isEmpty();
+        delay.deferMatching(a, v, 68000);
+        a.updated++;
+        assert delay.schedulingDelays(reviews, v, 68001, java.util.Map.of()).isEmpty();
+        delay.deferMatching(a, v, 69000);
+        delay.clear();
+        assert delay.schedulingDelays(reviews, v, 69001, java.util.Map.of()).isEmpty();
+        delay.deferMatching(a, v, 70000);
+        assert delay.schedulingDelays(reviews, v, 69999, java.util.Map.of()).isEmpty();
+
+        // Removed positions must not retain obsolete scheduling state.
+        delay.deferMatching(a, v, 71000);
+        delay.retain(new SlotBook(List.of(b)));
+        assert delay.schedulingDelays(reviews, v, 71001, java.util.Map.of()).isEmpty();
     }
 }
