@@ -43,6 +43,7 @@ public final class StandaloneFlipperOverlay extends OverlayPanel {
         }
         line("GE slots used / free", data.slots(), Color.WHITE);
         line("Recovery holds", data.recoveryHolds(), data.verified ? ACCENT : Color.ORANGE);
+        line("Recovery cost", RecoverySnapshot.gp(data.verified && data.recovery.verified ? data.recovery.cost : null), Color.WHITE);
         line("Committed capital", data.gp(data.committed), Color.WHITE);
         line("Managed exposure", data.managedExposure >= 0 ? data.gp(data.managedExposure) : PresentationSnapshot.UNAVAILABLE, Color.WHITE);
         title("Current status", Color.LIGHT_GRAY);

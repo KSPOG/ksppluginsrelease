@@ -53,6 +53,8 @@ public final class PresentationSnapshotTest {
         assert hidden.journalStatus.equals(PresentationSnapshot.UNAVAILABLE);
         assert hidden.recoveryStatus.equals(PresentationSnapshot.UNAVAILABLE);
         assert hidden.blocker.equals("Awaiting verified account data");
+        assert !hidden.recovery.verified;
+        assert RecoverySnapshot.gp(hidden.recovery.verified ? hidden.recovery.cost : null).equals(PresentationSnapshot.UNAVAILABLE);
         System.out.println("Presentation immutability, shared formatting and unavailable-account sanitization passed");
     }
 }
