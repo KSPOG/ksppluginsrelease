@@ -233,8 +233,117 @@ final class History {
         private final JComboBox<String> period = new JComboBox<>(PERIODS);
         private final JComboBox<String> membership = new JComboBox<>(MEMBERSHIPS);
         private final DefaultTableModel model = readOnly("Metric", "Value");
+        private final DefaultTableModel completedModel = new DefaultTableModel(new Object[] {"Settled UTC", "Item", "Item ID", "Membership", "Quantity", "Cost GP", "Proceeds GP", "Net GP", "ROI %", "Duration seconds", "Evidence"}, 0) {
+            @Override public boolean isCellEditable(int row, int column) { return false; }
+            @Override public Class<?> getColumnClass(int column) {
+                switch (column) {
+                    case 2: case 4: return Integer.class;
+                    case 5: case 6: case 7: case 9: return Long.class;
+                    case 8: return Double.class;
+                    default: return String.class;
+                }
+            }
+        };
+        private final JLabel completedCoverage = new JLabel("Awaiting verified journal data");
+
+        static Object[][] completedRows(Collection<Trade> trades, long since, long until, String membership, boolean currentSession) {
+            return Stats.Performance.scoped(trades, since, until, membership, currentSession).stream().map(t -> {
+                boolean classified = Stats.Performance.classified(t);
+                return new Object[] {
+                    Instant.ofEpochMilli(t.updated).toString(), t.name, t.item, marketName(t), t.sold,
+                    t.cost > 0 ? t.cost : null, t.proceeds >= 0 ? t.proceeds : null,
+                    classified ? t.net() : null,
+                    classified ? 100.0 * t.net() / t.cost : null,
+                    classified && t.created > 0 && t.updated >= t.created ? (t.updated - t.created) / 1000L : null,
+                    classified ? "Classified" : "Incomplete evidence"
+                };
+            }).toArray(Object[][]::new);
+        }
+
+        private JPanel completedPanel() {
+            JPanel panel = new JPanel(new BorderLayout(4, 4));
+            JTable table = new JTable(completedModel);
+            table.setRowHeight(26);
+            table.setAutoCreateRowSorter(true);
+            ((TableRowSorter<?>) table.getRowSorter()).setSortsOnUpdates(true);
+            table.getRowSorter().toggleSortOrder(0);
+            table.getRowSorter().toggleSortOrder(0);
+            panel.add(completedCoverage, BorderLayout.NORTH);
+            panel.add(new JScrollPane(table), BorderLayout.CENTER);
+            panel.add(new JLabel("Incomplete settlement evidence is excluded from classified ROI and realized outcome calculations."), BorderLayout.SOUTH);
+            return panel;
+        }
+
+        private void refreshCompletedRows() {
+            if (!reportingAvailable) {
+                completedModel.setRowCount(0);
+                completedCoverage.setText("Awaiting verified journal data");
+                return;
+            }
+            int selected = period.getSelectedIndex();
+            long now = reportingTime;
+            long[] starts = {0, now - 86400000L, now - 604800000L, now - 2592000000L,
+                    now - 7776000000L, start(now, 0), start(now, 1), start(now, 2), start(now, 3), 0};
+            long since = starts[selected], until = now;
+            if (customSelected) {
+                long[] range = utcRange(appliedFrom, appliedThrough);
+                since = range[0];
+                until = Math.min(now, range[1]);
+            }
+            String group = membership.getSelectedIndex() == 0 ? null : MEMBERSHIPS[membership.getSelectedIndex()];
+            Object[][] rows = completedRows(reportingRecords, since, until, group, !customSelected && selected == 0);
+            refreshRows(completedModel, rows);
+            completedCoverage.setText(rows.length + " completed journal transactions | " + membership.getSelectedItem());
+        }
         private final JLabel coverage = new JLabel("Awaiting verified journal data");
         private Object[][][][] snapshots;
+        private final JTextField fromDate = new JTextField(10);
+        private final JTextField throughDate = new JTextField(10);
+        private final JButton applyRange = new JButton("Apply UTC range");
+        private java.util.List<Trade> reportingRecords = java.util.List.of();
+        private long reportingTime;
+        private boolean reportingAvailable;
+        private boolean customSelected;
+        private String appliedFrom, appliedThrough;
+
+        private JPanel rangeControls() {
+            JPanel controls = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT));
+            controls.add(new JLabel("From UTC"));
+            controls.add(fromDate);
+            controls.add(new JLabel("Through UTC"));
+            controls.add(throughDate);
+            controls.add(applyRange);
+            fromDate.setToolTipText("YYYY-MM-DD, inclusive");
+            throughDate.setToolTipText("YYYY-MM-DD, inclusive");
+            applyRange.addActionListener(e -> applyCustomRange());
+            return controls;
+        }
+
+        private void applyCustomRange() {
+            if (!reportingAvailable) {
+                coverage.setText("Awaiting verified journal data");
+                return;
+            }
+            String from = fromDate.getText().trim();
+            String through = throughDate.getText().trim();
+            try {
+                utcRange(from, through);
+                appliedFrom = from;
+                appliedThrough = through;
+                customSelected = true;
+                refreshCustomRange();
+            } catch (java.time.DateTimeException | IllegalArgumentException | ArithmeticException ex) {
+                coverage.setText("Invalid UTC range. Use YYYY-MM-DD with start on or before end.");
+            }
+        }
+
+        private void refreshCustomRange() {
+            if (!reportingAvailable || !customSelected) return;
+            String group = membership.getSelectedIndex() == 0 ? null : MEMBERSHIPS[membership.getSelectedIndex()];
+            refreshRows(model, customMetrics(reportingRecords, appliedFrom, appliedThrough, group, reportingTime));
+            refreshCompletedRows();
+            coverage.setText("Custom UTC range: " + appliedFrom + " through " + appliedThrough + " | " + membership.getSelectedItem());
+        }
 
         PerformanceView() {
             super(new BorderLayout(8, 8));
@@ -245,15 +354,19 @@ final class History {
             controls.add(membership);
             JPanel header = new JPanel(new BorderLayout());
             header.add(controls, BorderLayout.NORTH);
+            header.add(rangeControls(), BorderLayout.CENTER);
             header.add(coverage, BorderLayout.SOUTH);
             add(header, BorderLayout.NORTH);
             JTable table = new JTable(model);
             table.setRowHeight(26);
             table.getColumnModel().getColumn(0).setPreferredWidth(260);
             table.getColumnModel().getColumn(1).setPreferredWidth(480);
-            add(new JScrollPane(table), BorderLayout.CENTER);
+            JTabbedPane sections = new JTabbedPane();
+            sections.addTab("Performance Summary", new JScrollPane(table));
+            sections.addTab("Completed Transactions", completedPanel());
+            add(sections, BorderLayout.CENTER);
             add(new JLabel("Realized journal results only. Drawdown excludes unrealized market movements."), BorderLayout.SOUTH);
-            period.addActionListener(e -> refreshSelection());
+            period.addActionListener(e -> { customSelected = false; refreshSelection(); });
             membership.addActionListener(e -> refreshSelection());
         }
 
@@ -265,23 +378,49 @@ final class History {
                 for (int m = 0; m < MEMBERSHIPS.length; m++) {
                     String group = m == 0 ? null : MEMBERSHIPS[m];
                     Stats.Performance stats = new Stats.Performance(trades, starts[p], now, group, p == 0);
-                    result[p][m] = new Object[][] {
-                        {"Completed transactions", stats.completed},
-                        {"Wins", stats.wins}, {"Losses", stats.losses},
-                        {"Break-even", stats.breakEven}, {"Unclassified", stats.unclassified},
-                        {"Win rate (%)", decimal(stats.winRate)},
-                        {"Gross gains (GP)", stats.grossGain}, {"Gross losses (GP)", stats.grossLoss},
-                        {"Classified realized net (GP)", stats.grossGain - stats.grossLoss},
-                        {"Mean gain (GP)", decimal(stats.meanGain)}, {"Mean loss (GP)", decimal(stats.meanLoss)},
-                        {"Largest gain (GP)", known(stats.largestGain)}, {"Largest loss (GP)", known(stats.largestLoss)},
-                        {"Profit factor", stats.grossLoss == 0 && stats.grossGain > 0 ? "No classified losses" : decimal(stats.profitFactor)},
-                        {"Maximum realized drawdown (GP)", known(stats.maximumDrawdown)},
-                        {"Known fees (GP)", known(stats.knownFees)},
-                        {"Fee coverage", stats.feeSamples + " / " + stats.completed}
-                    };
+                    result[p][m] = metricRows(stats);
                 }
             }
             return result;
+        }
+
+        static Object[][] metricRows(Stats.Performance stats) {
+            return new Object[][] {
+                {"Completed transactions", stats.completed},
+                {"Wins", stats.wins}, {"Losses", stats.losses},
+                {"Break-even", stats.breakEven}, {"Unclassified", stats.unclassified},
+                {"Win rate (%)", decimal(stats.winRate)},
+                {"Gross gains (GP)", stats.grossGain}, {"Gross losses (GP)", stats.grossLoss},
+                {"Classified realized net (GP)", stats.grossGain - stats.grossLoss},
+                {"Mean gain (GP)", decimal(stats.meanGain)}, {"Mean loss (GP)", decimal(stats.meanLoss)},
+                {"Largest gain (GP)", known(stats.largestGain)}, {"Largest loss (GP)", known(stats.largestLoss)},
+                {"Profit factor", stats.grossLoss == 0 && stats.grossGain > 0 ? "No classified losses" : decimal(stats.profitFactor)},
+                {"Maximum realized drawdown (GP)", known(stats.maximumDrawdown)},
+                {"Known fees (GP)", known(stats.knownFees)},
+                {"Fee coverage", stats.feeSamples + " / " + stats.completed},
+                {"Mean transaction ROI (%)", decimal(stats.meanRoi)},
+                {"Cost-weighted ROI (%)", decimal(stats.weightedRoi)},
+                {"Mean completed duration (seconds)", decimal(stats.meanDurationSeconds)},
+                {"Duration coverage", stats.durationSamples + " / " + stats.completed},
+                {"Best item by classified realized net", stats.bestItem == null ? PresentationSnapshot.UNAVAILABLE : stats.bestItem},
+                {"Best item realized net (GP)", known(stats.bestItemNet)},
+                {"Worst item by classified realized net", stats.worstItem == null ? PresentationSnapshot.UNAVAILABLE : stats.worstItem},
+                {"Worst item realized net (GP)", known(stats.worstItemNet)}
+            };
+        }
+
+        static long[] utcRange(String from, String through) {
+            java.time.LocalDate first = java.time.LocalDate.parse(from.trim());
+            java.time.LocalDate last = java.time.LocalDate.parse(through.trim());
+            if (last.isBefore(first)) throw new IllegalArgumentException("End date precedes start date");
+            long since = first.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli();
+            long until = Math.subtractExact(last.plusDays(1).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli(), 1L);
+            return new long[] {since, until};
+        }
+
+        static Object[][] customMetrics(Collection<Trade> trades, String from, String through, String membership, long now) {
+            long[] range = utcRange(from, through);
+            return metricRows(new Stats.Performance(trades, range[0], Math.min(now, range[1]), membership, false));
         }
 
         private static Object known(Number n) {
@@ -293,11 +432,27 @@ final class History {
         }
 
         void render(Object[][][][] data) {
+            render(data, null, 0);
+        }
+
+        void render(Object[][][][] data, java.util.List<Trade> records, long now) {
             snapshots = data;
+            reportingAvailable = data != null && records != null;
+            reportingRecords = reportingAvailable ? records : java.util.List.of();
+            reportingTime = now;
+            applyRange.setEnabled(reportingAvailable);
+            if (!reportingAvailable) customSelected = false;
+            if (reportingAvailable && fromDate.getText().isBlank()) {
+                java.time.LocalDate today = Instant.ofEpochMilli(now).atZone(java.time.ZoneOffset.UTC).toLocalDate();
+                fromDate.setText(today.minusDays(29).toString());
+                throughDate.setText(today.toString());
+            }
             refreshSelection();
         }
 
         private void refreshSelection() {
+            if (customSelected && reportingAvailable) { refreshCustomRange(); return; }
+            refreshCompletedRows();
             if (snapshots == null) {
                 model.setRowCount(0);
                 coverage.setText("Awaiting verified journal data");
@@ -432,14 +587,18 @@ final class History {
             periodSales = lifetime.bankSales;
             periodData = periods(trades, session, lifetime, now);
             performanceData = PerformanceView.build(trades, now);
+            reportingData = trades.stream().filter(t -> t.phase == Trade.Phase.COMPLETE).map(t -> Trade.read(t.snapshot())).collect(java.util.stream.Collectors.toUnmodifiableList());
+            reportingTime = now;
         }
         Object[][] data = periodData;
         Object[][][][] analytics = performanceData;
+        java.util.List<Trade> reporting = reportingData;
+        long reportTime = reportingTime;
         long[] sessionSeries = Stats.sessionProfitSeries(trades);
         post(epoch, () -> {
             if (frame == null) return;
             refreshRows(periods, data);
-            if (performanceView != null) performanceView.render(analytics);
+            if (performanceView != null) performanceView.render(analytics, reporting, reportTime);
             profits.renderHistory(snapshot, sessionSeries, session);
         });
     }
@@ -447,6 +606,8 @@ final class History {
     private long periodEpoch = -1, periodsDue, periodCount, periodReviews, periodRecovered, periodSales;
     private Object[][] periodData;
     private Object[][][][] performanceData;
+    private java.util.List<Trade> reportingData;
+    private long reportingTime;
 
     static Object[][] periods(Collection<Trade> trades, Stats session, Stats lifetime, long now) {
         return new Object[][] {
@@ -648,29 +809,64 @@ final class History {
             final Long largestGain, largestLoss, maximumDrawdown, knownFees;
             final Double winRate, meanGain, meanLoss, profitFactor;
             final long feeSamples, completed;
+            final Double meanRoi, weightedRoi, meanDurationSeconds;
+            final long durationSamples;
+            final String bestItem, worstItem;
+            final Long bestItemNet, worstItemNet;
+
+            static boolean classified(Trade trade) {
+                return trade.cost > 0 && trade.purchased > 0 && trade.sold == trade.purchased && trade.proceeds >= 0;
+            }
+
+            static java.util.List<Trade> scoped(Collection<Trade> trades, long since, long until, String membership, boolean currentSession) {
+                java.util.List<Trade> records = new java.util.ArrayList<>();
+                String session = ClientSession.identity();
+                long sessionStart = ClientSession.startedAtMillis();
+                for (Trade trade : trades) {
+                    if (trade.phase != Trade.Phase.COMPLETE || trade.updated < since || trade.updated > until) continue;
+                    if (membership != null && !membership.equals(marketName(trade))) continue;
+                    if (currentSession && !(trade.settlementSessionId != null ? session.equals(trade.settlementSessionId) : trade.updated >= sessionStart)) continue;
+                    records.add(trade);
+                }
+                records.sort(Ranking.SETTLEMENT_ORDER);
+                return records;
+            }
+
+            static final class ItemResult {
+                final int item;
+                final String name;
+                long net;
+
+                ItemResult(Trade trade) {
+                    item = trade.item;
+                    name = trade.name;
+                }
+            }
 
             Performance(Collection<Trade> trades, long since, long until, String membership, boolean currentSession) {
                 long w = 0, l = 0, b = 0, u = 0, gain = 0, loss = 0;
                 long fees = 0, feeCount = 0, cumulative = 0, peak = 0, drop = 0;
                 Long largestWin = null, largestDeficit = null;
-                String session = ClientSession.identity();
-                long sessionStart = ClientSession.startedAtMillis();
-                java.util.List<Trade> records = new java.util.ArrayList<>();
-                for (Trade trade : trades) {
-                    if (trade.phase != Trade.Phase.COMPLETE || trade.updated < since || trade.updated > until) continue;
-                    if (membership != null && !membership.equals(marketName(trade))) continue;
-                    if (currentSession && !(trade.settlementSessionId != null
-                            ? session.equals(trade.settlementSessionId) : trade.updated >= sessionStart)) continue;
-                    records.add(trade);
-                }
-                records.sort(Ranking.SETTLEMENT_ORDER);
+                double roiTotal = 0, costTotal = 0, netTotal = 0, durationTotal = 0;
+                long durationCount = 0;
+                java.util.Map<Integer, ItemResult> items = new java.util.TreeMap<>();
+                java.util.List<Trade> records = scoped(trades, since, until, membership, currentSession);
                 for (Trade trade : records) {
                     if (trade.tax >= 0) { fees += trade.tax; feeCount++; }
-                    if (trade.cost <= 0 || trade.purchased <= 0 || trade.sold != trade.purchased || trade.proceeds < 0) {
+                    if (!classified(trade)) {
                         u++;
                         continue;
                     }
                     long result = trade.net();
+                    roiTotal += 100.0 * result / trade.cost;
+                    costTotal += trade.cost;
+                    netTotal += result;
+                    if (trade.created > 0 && trade.updated >= trade.created) {
+                        durationTotal += (trade.updated - trade.created) / 1000.0;
+                        durationCount++;
+                    }
+                    ItemResult item = items.computeIfAbsent(trade.item, id -> new ItemResult(trade));
+                    item.net = Math.addExact(item.net, result);
                     if (result > 0) {
                         w++; gain += result;
                         largestWin = largestWin == null ? result : Math.max(largestWin, result);
@@ -691,6 +887,19 @@ final class History {
                 meanGain = w == 0 ? null : (double) gain / w;
                 meanLoss = l == 0 ? null : -(double) loss / l;
                 profitFactor = loss == 0 ? null : (double) gain / loss;
+                meanRoi = w + l + b == 0 ? null : roiTotal / (w + l + b);
+                weightedRoi = costTotal <= 0 ? null : 100.0 * netTotal / costTotal;
+                durationSamples = durationCount;
+                meanDurationSeconds = durationCount == 0 ? null : durationTotal / durationCount;
+                ItemResult best = null, worst = null;
+                for (ItemResult item : items.values()) {
+                    if (best == null || item.net > best.net) best = item;
+                    if (worst == null || item.net < worst.net) worst = item;
+                }
+                bestItem = best == null ? null : best.name + " (#" + best.item + ")";
+                worstItem = worst == null ? null : worst.name + " (#" + worst.item + ")";
+                bestItemNet = best == null ? null : best.net;
+                worstItemNet = worst == null ? null : worst.net;
             }
         }
 
