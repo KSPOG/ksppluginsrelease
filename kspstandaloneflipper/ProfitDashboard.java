@@ -166,7 +166,7 @@ final class ProfitDashboard {
     final JPanel header = new JPanel(new GridLayout(1, 5, 8, 0));
     final JPanel charts = new JPanel(new GridLayout(1, 3, 12, 0));
 
-    final JPanel balances = new JPanel(new GridLayout(3, 3, 16, 5));
+    final JPanel balances = new JPanel(new GridLayout(4, 3, 16, 5));
     private final JLabel inventory = balance("Inventory GP", "Coins in inventory at the latest refresh");
     private final JLabel committed = balance("Committed GP", "All open reservations, including reviews");
     private final JLabel available = balance("Available trading GP", "Remaining budget limited by inventory after reserve");
@@ -177,6 +177,9 @@ final class ProfitDashboard {
     private final JLabel utilization = balance("Utilization", "Managed exposure divided by total managed GP");
     private final JLabel sessionFlips = balance("Session flips", "Completed settlements in the current client session");
     private final JLabel lifetimeFlips = balance("Lifetime flips", "Completed settlements across all client sessions");
+    private final JLabel recoveryCost = balance("Recovery cost", "Remaining parked acquisition cost; already included in managed exposure");
+    private final JLabel recoveryValue = balance("Recovery net value", "Estimated proceeds after fees; unavailable unless all parked positions are valued");
+    private final JLabel recoveryUnrealized = balance("Recovery unrealized P/L", "Estimated net value minus remaining acquisition cost, not realized profit");
 
     private JLabel balance(String name, String description) {
         JPanel cell = new JPanel(new BorderLayout(6, 0));
@@ -266,6 +269,13 @@ final class ProfitDashboard {
         values[2].setToolTipText(values[2].getText() + " - Completed lifetime flips: " + data.count(data.lifetimeCount));
         sessionFlips.setText(data.count(data.sessionCount));
         lifetimeFlips.setText(data.count(data.lifetimeCount));
+        RecoverySnapshot recovery = data.recovery;
+        recoveryCost.setText(RecoverySnapshot.gp(recovery.verified ? recovery.cost : null));
+        recoveryValue.setText(RecoverySnapshot.gp(recovery.estimatedNetValue));
+        recoveryUnrealized.setText(RecoverySnapshot.gp(recovery.unrealized));
+        recoveryValue.setToolTipText("Valuation coverage: " + recovery.coverage());
+        recoveryUnrealized.setForeground(ink(recovery.unrealized == null ? 0 : recovery.unrealized,
+                recoveryUnrealized.getBackground(), UIManager.getColor("Label.foreground")));
     }
 
     void rate(History.Stats session, long seconds) {
