@@ -117,6 +117,88 @@ final class History {
     private SystemHealthPanel systemHealth;
     private RecoveryPanel recoveryPanel;
     private RecoveryPanel.JournalView recoveryJournal;
+    private PerformanceView performanceView;
+
+    static final class PerformanceView extends JPanel {
+        static final String[] PERIODS = {"Current Session", "24 hours", "7 days", "30 days", "90 days", "Today UTC", "Week UTC", "Month UTC", "Year UTC", "Lifetime"};
+        static final String[] MEMBERSHIPS = {"All", "Members", "F2P", "Unknown"};
+        private final JComboBox<String> period = new JComboBox<>(PERIODS);
+        private final JComboBox<String> membership = new JComboBox<>(MEMBERSHIPS);
+        private final DefaultTableModel model = readOnly("Metric", "Value");
+        private final JLabel coverage = new JLabel("Awaiting verified journal data");
+        private Object[][][][] snapshots;
+
+        PerformanceView() {
+            super(new BorderLayout(8, 8));
+            JPanel controls = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT));
+            controls.add(new JLabel("Period"));
+            controls.add(period);
+            controls.add(new JLabel("Membership"));
+            controls.add(membership);
+            JPanel header = new JPanel(new BorderLayout());
+            header.add(controls, BorderLayout.NORTH);
+            header.add(coverage, BorderLayout.SOUTH);
+            add(header, BorderLayout.NORTH);
+            JTable table = new JTable(model);
+            table.setRowHeight(26);
+            table.getColumnModel().getColumn(0).setPreferredWidth(260);
+            table.getColumnModel().getColumn(1).setPreferredWidth(480);
+            add(new JScrollPane(table), BorderLayout.CENTER);
+            add(new JLabel("Realized journal results only. Drawdown excludes unrealized market movements."), BorderLayout.SOUTH);
+            period.addActionListener(e -> refreshSelection());
+            membership.addActionListener(e -> refreshSelection());
+        }
+
+        static Object[][][][] build(Collection<Trade> trades, long now) {
+            long[] starts = {0, now - 86400000L, now - 604800000L, now - 2592000000L,
+                    now - 7776000000L, start(now, 0), start(now, 1), start(now, 2), start(now, 3), 0};
+            Object[][][][] result = new Object[PERIODS.length][MEMBERSHIPS.length][][];
+            for (int p = 0; p < PERIODS.length; p++) {
+                for (int m = 0; m < MEMBERSHIPS.length; m++) {
+                    String group = m == 0 ? null : MEMBERSHIPS[m];
+                    Stats.Performance stats = new Stats.Performance(trades, starts[p], now, group, p == 0);
+                    result[p][m] = new Object[][] {
+                        {"Completed transactions", stats.completed},
+                        {"Wins", stats.wins}, {"Losses", stats.losses},
+                        {"Break-even", stats.breakEven}, {"Unclassified", stats.unclassified},
+                        {"Win rate (%)", decimal(stats.winRate)},
+                        {"Gross gains (GP)", stats.grossGain}, {"Gross losses (GP)", stats.grossLoss},
+                        {"Classified realized net (GP)", stats.grossGain - stats.grossLoss},
+                        {"Mean gain (GP)", decimal(stats.meanGain)}, {"Mean loss (GP)", decimal(stats.meanLoss)},
+                        {"Largest gain (GP)", known(stats.largestGain)}, {"Largest loss (GP)", known(stats.largestLoss)},
+                        {"Profit factor", stats.grossLoss == 0 && stats.grossGain > 0 ? "No classified losses" : decimal(stats.profitFactor)},
+                        {"Maximum realized drawdown (GP)", known(stats.maximumDrawdown)},
+                        {"Known fees (GP)", known(stats.knownFees)},
+                        {"Fee coverage", stats.feeSamples + " / " + stats.completed}
+                    };
+                }
+            }
+            return result;
+        }
+
+        private static Object known(Number n) {
+            return n == null ? PresentationSnapshot.UNAVAILABLE : n;
+        }
+
+        private static Object decimal(Double n) {
+            return n == null ? PresentationSnapshot.UNAVAILABLE : Math.round(n * 100.0) / 100.0;
+        }
+
+        void render(Object[][][][] data) {
+            snapshots = data;
+            refreshSelection();
+        }
+
+        private void refreshSelection() {
+            if (snapshots == null) {
+                model.setRowCount(0);
+                coverage.setText("Awaiting verified journal data");
+                return;
+            }
+            refreshRows(model, snapshots[period.getSelectedIndex()][membership.getSelectedIndex()]);
+            coverage.setText("Journal-backed results • classified outcomes exclude incomplete evidence");
+        }
+    }
     private DefaultTableModel periods, opportunities;
     private final java.util.concurrent.atomic.AtomicLong generation =
             new java.util.concurrent.atomic.AtomicLong();
@@ -240,18 +322,22 @@ final class History {
             periodRecovered = lifetime.recovered;
             periodSales = lifetime.bankSales;
             periodData = periods(trades, session, lifetime, now);
+            performanceData = PerformanceView.build(trades, now);
         }
         Object[][] data = periodData;
+        Object[][][][] analytics = performanceData;
         long[] sessionSeries = Stats.sessionProfitSeries(trades);
         post(epoch, () -> {
             if (frame == null) return;
             refreshRows(periods, data);
+            if (performanceView != null) performanceView.render(analytics);
             profits.renderHistory(snapshot, sessionSeries, session);
         });
     }
 
     private long periodEpoch = -1, periodsDue, periodCount, periodReviews, periodRecovered, periodSales;
     private Object[][] periodData;
+    private Object[][][][] performanceData;
 
     static Object[][] periods(Collection<Trade> trades, Stats session, Stats lifetime, long now) {
         return new Object[][] {
@@ -259,6 +345,7 @@ final class History {
             metrics("24 hours", new Stats(trades, now - 86400000L)),
             metrics("7 days", new Stats(trades, now - 604800000L)),
             metrics("30 days", new Stats(trades, now - 2592000000L)),
+            metrics("90 days", new Stats(trades, now - 7776000000L)),
             metrics("Today UTC", new Stats(trades, start(now, 0))),
             metrics("Week UTC", new Stats(trades, start(now, 1))),
             metrics("Month UTC", new Stats(trades, start(now, 2))),
@@ -444,6 +531,57 @@ final class History {
                 String label = names.get(entry.getKey()) + " (" + n + " GP)";
                 if (n > max) { best = label; max = n; }
                 if (n < min) { worst = label; min = n; }
+            }
+        }
+
+        static final class Performance {
+            final long wins, losses, breakEven, unclassified, grossGain, grossLoss;
+            final Long largestGain, largestLoss, maximumDrawdown, knownFees;
+            final Double winRate, meanGain, meanLoss, profitFactor;
+            final long feeSamples, completed;
+
+            Performance(Collection<Trade> trades, long since, long until, String membership, boolean currentSession) {
+                long w = 0, l = 0, b = 0, u = 0, gain = 0, loss = 0;
+                long fees = 0, feeCount = 0, cumulative = 0, peak = 0, drop = 0;
+                Long largestWin = null, largestDeficit = null;
+                String session = ClientSession.identity();
+                long sessionStart = ClientSession.startedAtMillis();
+                java.util.List<Trade> records = new java.util.ArrayList<>();
+                for (Trade trade : trades) {
+                    if (trade.phase != Trade.Phase.COMPLETE || trade.updated < since || trade.updated > until) continue;
+                    if (membership != null && !membership.equals(marketName(trade))) continue;
+                    if (currentSession && !(trade.settlementSessionId != null
+                            ? session.equals(trade.settlementSessionId) : trade.updated >= sessionStart)) continue;
+                    records.add(trade);
+                }
+                records.sort(Ranking.SETTLEMENT_ORDER);
+                for (Trade trade : records) {
+                    if (trade.tax >= 0) { fees += trade.tax; feeCount++; }
+                    if (trade.cost <= 0 || trade.purchased <= 0 || trade.sold != trade.purchased || trade.proceeds < 0) {
+                        u++;
+                        continue;
+                    }
+                    long result = trade.net();
+                    if (result > 0) {
+                        w++; gain += result;
+                        largestWin = largestWin == null ? result : Math.max(largestWin, result);
+                    } else if (result < 0) {
+                        l++; loss -= result;
+                        largestDeficit = largestDeficit == null ? result : Math.min(largestDeficit, result);
+                    } else b++;
+                    cumulative += result;
+                    peak = Math.max(peak, cumulative);
+                    drop = Math.max(drop, peak - cumulative);
+                }
+                wins = w; losses = l; breakEven = b; unclassified = u;
+                completed = records.size(); grossGain = gain; grossLoss = loss;
+                largestGain = largestWin; largestLoss = largestDeficit;
+                maximumDrawdown = w + l + b == 0 ? null : drop;
+                feeSamples = feeCount; knownFees = feeCount == 0 ? null : fees;
+                winRate = w + l + b == 0 ? null : 100.0 * w / (w + l + b);
+                meanGain = w == 0 ? null : (double) gain / w;
+                meanLoss = l == 0 ? null : -(double) loss / l;
+                profitFactor = loss == 0 ? null : (double) gain / loss;
             }
         }
 
@@ -1015,6 +1153,8 @@ final class History {
         recoveryViews.addTab("Parked Positions", recoveryPanel);
         recoveryViews.addTab("Recovery History", recoveryJournal);
         tabs.addTab("Hold & Recover", recoveryViews);
+        performanceView = new PerformanceView();
+        tabs.addTab("Performance Analytics", performanceView);
         JPanel root = new JPanel(new BorderLayout());
         root.add(tabs);
         root.add(profits.header, BorderLayout.NORTH);
@@ -1065,5 +1205,6 @@ final class History {
         systemHealth = null;
         recoveryPanel = null;
         recoveryJournal = null;
+        performanceView = null;
     }
 }
