@@ -375,3 +375,9 @@ Progress: <verified DONE count>/19
 ```
 
 Progress reporting is not a stopping condition. Continue independent work where possible, within available tools and execution limits. Stop when release qualification succeeds or genuine technical blockers prevent further meaningful work. Never invent observations, tests, historical records or completion percentages.
+
+### Verified checkpoint — 2026-12-15 (v4.7.28)
+
+- v4.7.28 merged via [PR #613](https://github.com/KSPOG/ksppluginsrelease/pull/613), squash merge `563bc43c4c49e1be1bda6f2d995713af3d3d2c76`. PR head `5b9d8a364b280d07802593625ca835e134ae7b04` was the exact local checkout validated with exit code 0; pinned Microbot 2.6.74 and Source Loader 2.3.3 JARs were SHA-256 verified before validation. Java 11 validation passed, including ValidationIsolationProbe, ActivityLogTest, the regression suites and DebugProbe. GitHub reported no PR workflow runs or status checks; this was local validation, not a CI pass.
+- M14 partial: bounded 100-event process-local activity feed, five-second repeat aggregation, severity/category/item context, control-character cleanup and token/password/authorization/secret redaction; latest eight events appear in the collapsible Recent Activity sidebar section. Activity history is not persisted across client restarts. Persistent history, filtering/export, broader structured operational event coverage and live visual qualification remain outstanding. No additional full milestone completed.
+- The validated build preserved the existing 37 configuration keys and defaults; no configuration migration was introduced.
