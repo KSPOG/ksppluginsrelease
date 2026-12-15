@@ -109,6 +109,75 @@ final class RecoveryPanel extends JPanel {
         for (int row = common; row < rows.size(); row++) model.addRow(rows.get(row).toArray());
     }
 
+    static boolean hasRecoveryHistory(Trade trade) {
+        return trade.bankUnits == 0 && (trade.recoveryHold() || trade.recoveryRelisted || trade.holdAt > 0);
+    }
+
+    static Object[][] historyRows(java.util.Collection<Trade> records) {
+        return records.stream().filter(RecoveryPanel::hasRecoveryHistory)
+                .sorted(java.util.Comparator.comparingLong((Trade t) -> t.updated).reversed().thenComparing(t -> t.id))
+                .map(t -> new Object[]{
+                    t.name == null ? Integer.toString(t.item) : t.name,
+                    t.item, t.phase.name(), t.purchased, t.sold,
+                    t.finished() ? null : t.outstanding(), t.cost, t.proceeds,
+                    t.phase == Trade.Phase.COMPLETE ? t.net() : null,
+                    t.finished() ? null : t.invested(),
+                    t.recoveryHold() ? "Parked" : t.recoveryRelisted ? "Previously relisted" : "Hold marker recorded",
+                    t.holdAt > 0 ? java.time.Instant.ofEpochMilli(t.holdAt).toString() : PresentationSnapshot.UNAVAILABLE,
+                    java.time.Instant.ofEpochMilli(t.updated).toString(),
+                    History.marketName(t), t.reason == null ? "" : t.reason, t.id
+                }).toArray(Object[][]::new);
+    }
+
+    static final class JournalView extends JPanel {
+        private final JLabel description = new JLabel("Recovery records unavailable");
+        private final DefaultTableModel records = new DefaultTableModel(new Object[]{
+            "Item", "Item ID", "State", "Purchased", "Sold", "Remaining", "Original cost GP",
+            "Collected GP", "Realized net GP", "Remaining cost GP", "Recovery evidence",
+            "Recorded hold UTC", "Updated UTC", "Market", "Journal reason", "Transaction ID"
+        }, 0) {
+            @Override public boolean isCellEditable(int row, int column) { return false; }
+            @Override public Class<?> getColumnClass(int column) {
+                return column == 1 || (column >= 3 && column <= 5) ? Integer.class
+                        : column >= 6 && column <= 9 ? Long.class : String.class;
+            }
+        };
+
+        JournalView() {
+            super(new BorderLayout(8, 8));
+            JTable table = new JTable(records);
+            table.setRowHeight(26);
+            table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
+            table.setAutoCreateRowSorter(true);
+            ((javax.swing.table.TableRowSorter<?>) table.getRowSorter()).setSortsOnUpdates(true);
+            for (int i = 0; i < table.getColumnCount(); i++) {
+                table.getColumnModel().getColumn(i).setPreferredWidth(i >= 14 ? 280 : 155);
+            }
+            JPanel header = new JPanel(new GridLayout(0, 1, 0, 4));
+            header.add(description);
+            header.add(new JLabel("Latest journal state per transaction; historical hold timestamps may be unavailable."));
+            header.add(new JLabel("Realized net applies only to completed trades. Blank numeric values are unavailable."));
+            add(header, BorderLayout.NORTH);
+            add(new JScrollPane(table), BorderLayout.CENTER);
+        }
+
+        void render(Object[][] rows) {
+            description.setText("Recorded recovery transactions: " + rows.length);
+            while (records.getRowCount() > rows.length) records.removeRow(records.getRowCount() - 1);
+            for (int i = 0; i < rows.length; i++) {
+                if (i >= records.getRowCount()) records.addRow(rows[i]);
+                else for (int j = 0; j < rows[i].length; j++) {
+                    if (!java.util.Objects.equals(records.getValueAt(i, j), rows[i][j])) {
+                        records.setValueAt(rows[i][j], i, j);
+                    }
+                }
+            }
+        }
+
+        int rowCount() { return records.getRowCount(); }
+        Object valueAt(int row, int column) { return records.getValueAt(row, column); }
+    }
+
     String summaryText() { return summary.getText(); }
     String coverageText() { return coverage.getText(); }
     int rowCount() { return model.getRowCount(); }
