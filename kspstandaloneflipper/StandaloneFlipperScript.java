@@ -504,7 +504,7 @@ public final class StandaloneFlipperScript extends Script {
                 RecoverySnapshot.capture(positions, id -> {
                     StandaloneFlipperMarket feed = market;
                     return feed == null ? null : feed.quote(id);
-                }, System.currentTimeMillis(), config.maxAge()));
+                }, System.currentTimeMillis(), config.maxAge()), PresentationSnapshot.exposurePositions(positions));
     }
 
     private volatile boolean presentationVerified;
