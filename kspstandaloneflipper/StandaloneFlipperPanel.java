@@ -25,6 +25,7 @@ final class StandaloneFlipperPanel extends PluginPanel {
     private final JTextArea accounting;
     private final JTextArea positions;
     private final JTextArea diagnostics;
+    private final JTextArea recentActivity;
 
     StandaloneFlipperPanel(StandaloneFlipperScript script, Runnable openDashboard) {
         this.script = script;
@@ -43,6 +44,7 @@ final class StandaloneFlipperPanel extends PluginPanel {
         accounting = section("CAPITAL AND PERFORMANCE");
         positions = section("OFFERS AND RECOVERY");
         diagnostics = section("MARKET & DIAGNOSTICS");
+        recentActivity = section("RECENT ACTIVITY");
         JButton advanced = new JButton("Open Advanced Dashboard");
         advanced.setAlignmentX(LEFT_ALIGNMENT);
         advanced.setMaximumSize(new Dimension(Integer.MAX_VALUE, 32));

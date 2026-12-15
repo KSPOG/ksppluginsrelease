@@ -117,6 +117,11 @@ public final class StandaloneFlipperScript extends Script {
         if (!running) return;
         nextLogoutCheck = checkAt;
         status = value;
+        if (!value.equals(previousStatus)) {
+            String severity = value.toLowerCase(Locale.ROOT).matches(".*(error|failed|blocked|review).*")
+                    ? "WARN" : "INFO";
+            ActivityLog.record("STATUS", severity, value, active == null ? 0 : active.item);
+        }
         publishPresentation();
         long now = System.currentTimeMillis();
         if (!value.equals(previousStatus) || now >= nextStatusLog) {
@@ -185,6 +190,8 @@ public final class StandaloneFlipperScript extends Script {
                         status = "Initialization failed - retry in 30s";
                         presentationVerified = false;
                         presentation = PresentationSnapshot.unavailable(runtimeSeconds(), status);
+                        ActivityLog.record("ERROR", "ERROR",
+                                "Initialization failed: " + failure.getClass().getSimpleName(), 0);
                         LOG.warn("Standalone Flipper | initialization failed", failure);
                         return;
                     }
