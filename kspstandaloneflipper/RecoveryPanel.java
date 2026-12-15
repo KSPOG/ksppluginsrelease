@@ -27,7 +27,34 @@ final class RecoveryPanel extends JPanel {
         JTable table = new JTable(model);
         table.setRowHeight(26);
         table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
-        table.setAutoCreateRowSorter(true);
+        javax.swing.table.TableRowSorter<DefaultTableModel> sorter = new javax.swing.table.TableRowSorter<>(model);
+        java.util.function.Function<Object, java.math.BigDecimal> numeric = value -> {
+            if (value == null) return null;
+            String text = value.toString().replace(",", "").replace(" GP", "").replaceFirst("s$", "").trim();
+            try {
+                if (text.contains(":")) {
+                    String[] parts = text.split(":", -1);
+                    if (parts.length != 3) return null;
+                    return new java.math.BigDecimal(parts[0]).multiply(java.math.BigDecimal.valueOf(3600))
+                            .add(new java.math.BigDecimal(parts[1]).multiply(java.math.BigDecimal.valueOf(60)))
+                            .add(new java.math.BigDecimal(parts[2]));
+                }
+                return new java.math.BigDecimal(text);
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        };
+        java.util.Comparator<Object> comparator = (first, second) -> {
+            java.math.BigDecimal a = numeric.apply(first);
+            java.math.BigDecimal b = numeric.apply(second);
+            if (a == null) return b == null ? 0 : 1;
+            return b == null ? -1 : a.compareTo(b);
+        };
+        for (int column : new int[]{1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15}) {
+            sorter.setComparator(column, comparator);
+        }
+        sorter.setSortsOnUpdates(true);
+        table.setRowSorter(sorter);
         for (int i = 0; i < table.getColumnCount(); i++) {
             table.getColumnModel().getColumn(i).setPreferredWidth(i == 16 || i == 17 ? 280 : i == 0 ? 180 : 145);
         }

@@ -86,6 +86,29 @@ public final class RecoverySnapshotTest {
 
         SwingUtilities.invokeAndWait(() -> {
             RecoveryPanel panel = new RecoveryPanel();
+            javax.swing.JScrollPane scroll = (javax.swing.JScrollPane) ((java.awt.BorderLayout) panel.getLayout()).getLayoutComponent(java.awt.BorderLayout.CENTER);
+            javax.swing.JTable table = (javax.swing.JTable) scroll.getViewport().getView();
+            javax.swing.table.TableRowSorter<?> sorter = (javax.swing.table.TableRowSorter<?>) table.getRowSorter();
+            java.util.Comparator<Object> numeric = (java.util.Comparator<Object>) sorter.getComparator(3);
+            assert numeric.compare("900 GP", "1,200 GP") < 0;
+            assert numeric.compare("-1,200 GP", "-96 GP") < 0;
+            assert numeric.compare("0 GP", "-96 GP") > 0;
+            assert numeric.compare("100.00 GP", "99.99 GP") > 0;
+            assert numeric.compare("9", "10") < 0;
+            assert numeric.compare("9s", "121s") < 0;
+            assert numeric.compare("99:59:59", "100:00:00") < 0;
+            assert numeric.compare("600 GP", PresentationSnapshot.UNAVAILABLE) < 0;
+            assert numeric.compare(PresentationSnapshot.UNAVAILABLE, PresentationSnapshot.UNAVAILABLE) == 0;
+            assert sorter.getSortsOnUpdates();
+            for (int column : new int[]{1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15}) {
+                assert sorter.getComparator(column) == numeric;
+            }
+            panel.render(presentation(mixed));
+            sorter.setSortKeys(List.of(new javax.swing.RowSorter.SortKey(8, javax.swing.SortOrder.DESCENDING)));
+            assert table.convertRowIndexToModel(0) == 1;
+            sorter.setSortKeys(List.of(new javax.swing.RowSorter.SortKey(8, javax.swing.SortOrder.ASCENDING)));
+            assert table.convertRowIndexToModel(0) == 0;
+            sorter.setSortKeys(List.of());
             panel.render(presentation(loss));
             assert panel.rowCount() == 1;
             assert panel.valueAt(0, 3).equals("600 GP");
