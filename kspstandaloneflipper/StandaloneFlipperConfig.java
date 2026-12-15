@@ -8,9 +8,15 @@ public interface StandaloneFlipperConfig extends Config {
             description = "Collect public data separately from live trading decisions", position = 3)
     String intelligenceSection = "intelligence";
 
+    @ConfigSection(name = "Paper Trading", description = "Virtual experiments only; separate from actual accounting.", closedByDefault = true, position = 6)
+    String paperSection = "paper";
+
+    @ConfigSection(name = "Risk Management", description = "Loss and exposure safeguards.", closedByDefault = true, position = 7)
+    String riskSection = "risk";
+
     @ConfigItem(keyName = "automaticPaperTrading", name = "Automatic Paper Trading",
             description = "Run automatic virtual wallets while collecting market observations. Manual experiments are separate.",
-            position = 0, section = intelligenceSection)
+            position = 0, section = paperSection)
     default boolean automaticPaperTrading() {
         return true;
     }
@@ -54,13 +60,13 @@ public interface StandaloneFlipperConfig extends Config {
     String capitalSection = "capital";
 
     @ConfigSection(
-            name = "Trading and Market Filters",
+            name = "Trading & Market Filters",
             description = "Manual quote filters and pricing",
             closedByDefault = true,
             position = 2)
     String marketSection = "market";
 
-    @ConfigSection(name = "Dashboard and Display", description = "Presentation preferences only; session resets automatically on client restart. Historical statistics are retained.", position = 5)
+    @ConfigSection(name = "Session Statistics & Display", description = "Controls visible statistics and dashboard presentation only. Session statistics reset automatically on client restart; lifetime and historical records are retained.", position = 5)
     String statisticsSection = "statistics";
 
     @ConfigItem(
@@ -184,7 +190,7 @@ public interface StandaloneFlipperConfig extends Config {
             keyName = "execute",
             name = "Enable automatic execution",
             description = "Off: scan and display recommendations only",
-            position = 7,
+            position = -1,
             section = generalSection)
     default boolean execute() {
         return false;
@@ -281,7 +287,7 @@ public interface StandaloneFlipperConfig extends Config {
     }
 
     @ConfigSection(
-            name = "Session and Offer Management",
+            name = "Session & Offer Management",
             description = "Optional automatic session actions",
             position = 4)
     String sessionSection = "session";
@@ -293,7 +299,7 @@ public interface StandaloneFlipperConfig extends Config {
                     "Once per start, withdraw only the missing GP up to the configured cap plus"
                             + " reserve.",
             position = 17,
-            section = sessionSection)
+            section = capitalSection)
     default boolean fundFromBank() {
         return false;
     }
@@ -380,7 +386,7 @@ public interface StandaloneFlipperConfig extends Config {
                     "Projected net loss allowed across all sale attempts after estimated tax. Zero"
                             + " requires break-even or better.",
             position = 25,
-            section = sessionSection)
+            section = riskSection)
     default int maxLossGp() {
         return 0;
     }

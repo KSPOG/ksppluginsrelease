@@ -49,6 +49,18 @@ public final class SidebarLifecycleTest {
                     assert accounting.getText().contains("Available to trade: Unavailable");
                     assert positions.getText().contains("Occupied / free: Unavailable");
                     assert !accounting.isEditable();
+                    javax.swing.JToggleButton disclosure = find(accounting.getParent(), javax.swing.JToggleButton.class);
+                    assert disclosure != null;
+                    assert disclosure.isSelected();
+                    assert accounting.isVisible();
+                    disclosure.doClick(0);
+                    assert !disclosure.isSelected();
+                    assert !accounting.isVisible();
+                    assert disclosure.getAccessibleContext().getAccessibleDescription().equals("Collapsed");
+                    disclosure.doClick(0);
+                    assert disclosure.isSelected();
+                    assert accounting.isVisible();
+                    assert disclosure.getAccessibleContext().getAccessibleDescription().equals("Expanded");
                     assert accounting.getText().contains("Managed exposure: Unavailable");
                     assert accounting.getText().contains("Unresolved value: Unavailable");
                     assert accounting.getText().contains("Capital utilization: Unavailable");

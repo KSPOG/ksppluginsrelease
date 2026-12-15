@@ -64,7 +64,14 @@ final class StandaloneFlipperPanel extends PluginPanel {
         label.setForeground(ACCENT);
         label.setFont(label.getFont().deriveFont(Font.BOLD));
         label.setAlignmentX(LEFT_ALIGNMENT);
-        section.add(label);
+        javax.swing.JToggleButton disclosure = new javax.swing.JToggleButton(heading, true);
+        disclosure.setForeground(ACCENT);
+        disclosure.setFont(label.getFont());
+        disclosure.setHorizontalAlignment(javax.swing.SwingConstants.LEFT);
+        disclosure.setAlignmentX(LEFT_ALIGNMENT);
+        disclosure.setMaximumSize(new Dimension(Integer.MAX_VALUE, 28));
+        disclosure.setToolTipText("Expand or collapse " + heading.toLowerCase(Locale.ROOT));
+        section.add(disclosure);
         JTextArea area = new JTextArea(2, 18);
         area.setEditable(false);
         area.setLineWrap(true);
@@ -75,6 +82,14 @@ final class StandaloneFlipperPanel extends PluginPanel {
         area.setBorder(BorderFactory.createEmptyBorder(5, 0, 0, 0));
         area.setAlignmentX(LEFT_ALIGNMENT);
         section.add(area);
+        disclosure.addActionListener(event -> {
+            boolean expanded = disclosure.isSelected();
+            area.setVisible(expanded);
+            disclosure.getAccessibleContext().setAccessibleDescription(expanded ? "Expanded" : "Collapsed");
+            section.revalidate();
+            section.repaint();
+        });
+        disclosure.getAccessibleContext().setAccessibleDescription("Expanded");
         add(section);
         return area;
     }

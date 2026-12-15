@@ -2,6 +2,7 @@ package net.runelite.client.plugins.microbot.kspstandaloneflipper;
 
 import net.runelite.api.GrandExchangeOffer;
 import net.runelite.client.config.ConfigItem;
+import net.runelite.client.config.ConfigSection;
 import net.runelite.client.plugins.microbot.util.grandexchange.GrandExchangeSlots;
 import net.runelite.client.plugins.microbot.util.grandexchange.Rs2GrandExchange;
 
@@ -109,6 +110,16 @@ public final class CompatibilityTest {
             assert f.getType() == String.class
                     && java.lang.reflect.Modifier.isVolatile(f.getModifiers());
         }
+        assert StandaloneFlipperConfig.class.getField("paperSection").getAnnotation(ConfigSection.class).name().equals("Paper Trading");
+        assert StandaloneFlipperConfig.class.getField("riskSection").getAnnotation(ConfigSection.class).name().equals("Risk Management");
+        assert StandaloneFlipperConfig.class.getMethod("automaticPaperTrading").getAnnotation(ConfigItem.class).section().equals("paper");
+        assert StandaloneFlipperConfig.class.getMethod("maxLossGp").getAnnotation(ConfigItem.class).section().equals("risk");
+        assert StandaloneFlipperConfig.class.getMethod("fundFromBank").getAnnotation(ConfigItem.class).section().equals("capital");
+        StandaloneFlipperConfig layoutDefaults = new StandaloneFlipperConfig() {};
+        assert layoutDefaults.automaticPaperTrading();
+        assert layoutDefaults.maxLossGp() == 0;
+        assert !layoutDefaults.fundFromBank();
+        assert !layoutDefaults.execute();
         Set<String> keys =
                 Arrays.stream(StandaloneFlipperConfig.class.getDeclaredMethods())
                         .map(m -> m.getAnnotation(ConfigItem.class).keyName())
