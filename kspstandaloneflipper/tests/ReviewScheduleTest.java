@@ -44,5 +44,23 @@ public final class ReviewScheduleTest {
         assert !book.hasReadyCollection(v);
         v.offers.put(0, new Trade.Offer(live.item, 0, 10, 10, 10, 100, "BOUGHT"));
         assert book.hasReadyCollection(v) && book.next(v, 5000, 10, true, 0) == live;
+
+        // Unchanged REVIEW entries yield without delaying independent receipts.
+        delay.deferMatching(a, v, 5000);
+        delay.deferMatching(b, v, 5000);
+        var pending = delay.schedulingDelays(book, v, 5001, java.util.Map.of());
+        assert pending.size() == 2;
+        assert pending.get(a.id) == 65000L;
+        assert book.next(v, 5001, 10, true, 0, pending) == live;
+        var reviews = new SlotBook(List.of(a, b));
+        assert reviews.next(v, 5001, 10, true, 0, pending) == null;
+        v.offers.put(1, new Trade.Offer(b.item, 1, 10, 0, 12, 0, "SELLING"));
+        pending = delay.schedulingDelays(reviews, v, 5002, java.util.Map.of());
+        assert pending.containsKey(a.id) && !pending.containsKey(b.id);
+        assert reviews.next(v, 5002, 10, true, 0, pending) == b;
+        assert delay.schedulingDelays(reviews, v, 65000, java.util.Map.of()).isEmpty();
+        delay.deferMatching(a, v, 66000);
+        v.world = 302;
+        assert delay.schedulingDelays(reviews, v, 66001, java.util.Map.of()).isEmpty();
     }
 }

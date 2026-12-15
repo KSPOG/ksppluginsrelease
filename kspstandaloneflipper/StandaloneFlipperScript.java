@@ -2062,7 +2062,8 @@ public final class StandaloneFlipperScript extends Script {
         }
         if (valid) compareOpportunity(v, now);
         Trade next =
-                positions.next(v, now, this::staleMinutes, config.abortStale(), cursor, retryAfter,
+                positions.next(v, now, this::staleMinutes, config.abortStale(), cursor,
+                        reviewSchedule.schedulingDelays(positions, v, now, retryAfter),
                         this::protectedSale, t -> valid && recoveryPrice(t, market.quote(t.item), v, now) > 0);
         if (next != null && next.phase == Trade.Phase.REVIEW && !Rs2Bank.isOpen()) {
             // Pin a potential match across scheduler rotations, without preempting collections.
@@ -2125,7 +2126,8 @@ public final class StandaloneFlipperScript extends Script {
                     // zero-fill bank sweep immediately after a failed purchase inspection.
                     report("Waiting for purchase evidence - " + active.name);
                 } else if (AutomaticReview.matching(active, v)) {
-                    report("Matching offer still present - " + active.name);
+                    reviewSchedule.deferMatching(active, v, now);
+                    report("Review awaiting verified offer evidence - " + active.name + " - " + active.reason + " - retry in 60s");
                 } else {
                     String pending = reviewSchedule.pending(active, v.world, now);
                     if (pending == null) recoverReview(v, now);
@@ -2772,6 +2774,17 @@ public final class StandaloneFlipperScript extends Script {
         if (!t.terminal.isEmpty() && !t.terminal.equals(offer.state)) {
             review("Terminal state changed");
             return;
+        }
+        // A newly dispatched sale may temporarily expose an earlier offer snapshot.
+        // Allow a bounded confirmation window without changing cumulative accounting.
+        if (t.phase == Trade.Phase.SELL_INTENT && t.dispatched
+                && now >= t.updated && now - t.updated < 10000) {
+            Trade observed = Trade.read(t.snapshot());
+            observed.observe(offer);
+            if (observed.phase == Trade.Phase.REVIEW) {
+                report("Waiting for consistent sale confirmation - " + t.name);
+                return;
+            }
         }
         boolean firstDebit = t.phase == Trade.Phase.BUY_INTENT;
         t.observe(offer);
