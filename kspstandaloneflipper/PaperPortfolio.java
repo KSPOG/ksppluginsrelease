@@ -111,6 +111,28 @@ final class PaperPortfolio {
         }
     }
 
+    Object[][] performanceRows() {
+        Object[][] rows = new Object[books.length][];
+        for (int k = 0; k < books.length; k++) {
+            long cash = 0, net = 0, fees = 0, heldCost = 0, reserved = 0;
+            long completed = 0, wins = 0;
+            for (PaperStrategy p : books[k]) {
+                cash += p.cash;
+                net += p.realized;
+                fees += p.fees;
+                heldCost += (long) p.held * p.bid;
+                reserved += (long) p.requested * p.bid;
+                completed += p.count;
+                wins += p.wins;
+            }
+            rows[k] = new Object[] {Pricing.values()[k].name(), (long) capital, cash,
+                    reserved, heldCost, net, fees, completed, wins,
+                    completed == 0 ? null : 100.0 * wins / completed,
+                    100.0 * net / capital, drops[k]};
+        }
+        return rows;
+    }
+
     String summary() {
         StringBuilder text = new StringBuilder("Virtual GP " + capital + "   items " + Arrays.toString(ids));
         for (int k = 0; k < books.length; k++) {

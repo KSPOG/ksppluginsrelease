@@ -436,6 +436,9 @@ final class History {
         }
 
         void render(Object[][][][] data, java.util.List<Trade> records, long now) {
+            boolean available = data != null && records != null;
+            if (snapshots == data && reportingAvailable == available
+                    && (!available || (reportingRecords == records && reportingTime == now))) return;
             snapshots = data;
             reportingAvailable = data != null && records != null;
             reportingRecords = reportingAvailable ? records : java.util.List.of();
@@ -1475,6 +1478,8 @@ final class History {
         tabs.addTab("Performance Analytics", performanceView);
         portfolioView = new PortfolioView();
         tabs.addTab("Portfolio", portfolioView);
+        tabs.addTab("Market Intelligence", research.marketIntelligenceView());
+        tabs.addTab("Paper Trading", research.paperTradingView());
         JPanel root = new JPanel(new BorderLayout());
         root.add(tabs);
         root.add(profits.header, BorderLayout.NORTH);

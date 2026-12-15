@@ -191,6 +191,17 @@ final class AutoResearch {
             ranked = List.copyOf(sorted);
         }
 
+        Object[][] observationRows() {
+            return profiles.values().stream()
+                    .sorted(Comparator.comparingLong((Profile p) -> p.samples).reversed().thenComparingInt(p -> p.id))
+                    .map(p -> new Object[] {
+                            p.id, p.name, p.members ? "Members" : "F2P",
+                            p.samples, p.meanMargin, p.meanFlow,
+                            p.samples == 0 ? null : 100.0 * p.positive / p.samples,
+                            p.volatility(), p.first, p.lastObservation()
+                    }).toArray(Object[][]::new);
+        }
+
         String describe(int item) {
             Profile p = profiles.get(item);
             if (p == null) return "No automatic samples retained for #" + item;
