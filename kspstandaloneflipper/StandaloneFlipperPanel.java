@@ -140,7 +140,7 @@ final class StandaloneFlipperPanel extends PluginPanel {
                 + "\nRecovery: " + (verified ? data.recoveryStatus : "Unavailable")
                 + "\nBlocker: " + (!verified ? "Awaiting verified account data" : blocker.isEmpty() ? "None reported" : blocker));
         java.util.List<String> events = ActivityLog.recent(8);
-        set(recentActivity, events.isEmpty() ? "No activity recorded yet" : String.join("\\n", events));
+        set(recentActivity, events.isEmpty() ? "No activity recorded yet" : String.join("\n", events));
     }
 
     private static void set(JTextArea target, String value) {
