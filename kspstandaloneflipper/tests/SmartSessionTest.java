@@ -77,6 +77,62 @@ public final class SmartSessionTest {
                 120, 500, 10, 10, 5, false).millis == 0;
     }
 
+    private static void departureRegression() {
+        Trade first = new Trade(1655, "A", 272, 100, 150, 0);
+        first.phase = Trade.Phase.BUYING;
+        first.updated = NOW - 12 * 60000L;
+        Trade second = new Trade(1656, "B", 272, 100, 150, 1);
+        second.phase = Trade.Phase.BUYING;
+        second.updated = NOW - 120000;
+        var book = new SlotBook(List.of(first, second));
+        var both = SessionPolicy.Wait.shortest(book, t ->
+                SessionPolicy.departure(t, t == first ? quote(t.item, 100) : null,
+                        NOW, 120, 500, 10, 5, 5, false, false, false));
+        assert both.millis == 60000 : both.reason;
+        assert both.reason.contains("Slot 1") || both.reason.contains("Slot 2");
+        assert SessionPolicy.departure(first, null, NOW, 120, 500, 10, 5, 5,
+                false, false, false).millis == 60000;
+        assert SessionPolicy.departure(first, quote(first.item, 0), NOW,
+                120, 500, 10, 5, 5, false, false, false).millis == 60000;
+        assert SessionPolicy.departure(first, quote(first.item, 0), NOW,
+                120, 500, 10, 5, 5, false, true, false).millis == 0;
+        assert SessionPolicy.decideAt(first, NOW, false, 5, true, NOW - 1000)
+                == SessionPolicy.Action.STALE;
+        assert SessionPolicy.decideAt(first, NOW, true, 5, true, NOW - 1000)
+                == SessionPolicy.Action.ABORT;
+        assert SessionPolicy.departure(first, quote(first.item, 100), NOW,
+                120, 500, 10, 5, 5, true, false, false).millis == 0;
+        Trade protectedSale = new Trade(1657, "Protected sale", 10, 100, 150, 3);
+        protectedSale.phase = Trade.Phase.SELLING;
+        protectedSale.purchased = 10;
+        protectedSale.updated = NOW - 12 * 60000L;
+        assert SessionPolicy.departure(protectedSale, quote(protectedSale.item, 100),
+                NOW, 120, 500, 10, 5, 5, true, true, true).millis == 60000;
+        assert SessionPolicy.departure(protectedSale, null,
+                NOW, 120, 500, 10, 5, 5, true, true, true).millis == 60000;
+        var bad = new StandaloneFlipperMarket.Quote(first.item, "A", false, 1000, 100, 150,
+                100, NOW / 1000 - 7200, NOW / 1000 - 7200, 0, 47, 47);
+        assert SessionPolicy.departure(first, bad, NOW, 120, 500, 10, 5, 5,
+                false, false, false).millis == 60000;
+        first.abortAt = NOW - 1000;
+        assert SessionPolicy.departure(first, null, NOW, 120, 500, 10, 5, 5,
+                false, false, false).urgent;
+        first.abortAt = 0;
+        Trade sale = new Trade(2000, "Sale", 10, 100, 150, 2);
+        sale.phase = Trade.Phase.SELLING;
+        sale.purchased = 10;
+        sale.bankUnits = 10;
+        assert SessionPolicy.departure(sale, null, NOW, 120, 500, 10, 5, 5,
+                false, false, false).millis == 0;
+        assert SessionPolicy.departure(first, quote(first.item, 100), NOW,
+                120, 500, 10, 5, 5, true, false, false).reason.contains("cancellation");
+        // The confirmed offer and buy/sell accounting never mutate during a departure check.
+        String snapshot = first.snapshot().toString();
+        SessionPolicy.departure(first, quote(first.item, 100), NOW,
+                120, 500, 10, 5, 5, false, false, false);
+        assert first.snapshot().toString().equals(snapshot);
+    }
+
     private static void returns() {
         SessionPolicy.Rest rest = new SessionPolicy.Rest();
         assert !rest.beginReturn(1L, NOW, 0);
@@ -122,6 +178,7 @@ public final class SmartSessionTest {
         assert LoginIndex.of(33) == LoginIndex.TOO_MANY_ATTEMPTS;
         assert SessionPolicy.returnScreen(0) && SessionPolicy.returnScreen(10);
         slots();
+        departureRegression();
         returns();
         System.out.println("Smart timing, multi-slot blockers, single return and idle diagnostics passed");
     }

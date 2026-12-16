@@ -255,6 +255,68 @@ final class SessionPolicy {
         return null;
     }
 
+    /**
+     * A departure is permitted only for a separately verified, unchanged standing
+     * offer. Price availability is an estimate, never a transaction receipt.
+     * An overdue stale check cannot be bypassed when cancellation is actionable.
+     */
+    static Wait departure(Trade t, StandaloneFlipperMarket.Quote q, long now,
+            int ageSeconds, int minVolume, int crashPercent, int staleMinutes,
+            int restMinutes, boolean abortStale, boolean deviation, boolean protectedSale) {
+        if (t.abortAt != 0 || !t.terminal.isEmpty())
+            return Wait.urgent(t, "settlement or cancellation pending");
+        if (t.phase != Trade.Phase.BUYING && t.phase != Trade.Phase.SELLING)
+            return Wait.blocked(t, "offer not active");
+        if (t.bankUnits > 0 || t.awaitingReceipt() || t.uncertainIntent())
+            return Wait.blocked(t, "unresolved stock or transaction evidence");
+        if (t.outstanding() <= 0 && !t.buying())
+            return Wait.blocked(t, "sale completion requires reconciliation");
+        long untilStale = minutes(staleMinutes) - (now - t.updated) - 15000;
+        boolean actionableStale = abortStale && !protectedSale;
+        if (actionableStale && untilStale <= 0)
+            return Wait.blocked(t, "stale cancellation due - reconcile slot");
+        if (actionableStale && untilStale < 60000)
+            return Wait.blocked(t, "stale cancellation approaching - reconcile slot");
+
+        long rest = minutes(restMinutes);
+        if (q == null || q.id != t.item)
+            return new Wait(Math.min(rest, 60000),
+                    "Slot " + (t.slot + 1) + " - no quote; verified standing offer recheck");
+        if (q.analysis.fiveMinuteOnly
+                || !StandaloneFlipperStrategy.fresh(q.lowTime, now / 1000, ageSeconds)
+                || !StandaloneFlipperStrategy.fresh(q.highTime, now / 1000, ageSeconds))
+            return new Wait(Math.min(rest, 60000),
+                    "Slot " + (t.slot + 1) + " - incomplete or stale quote; recheck");
+        if (q.analysis.blocked(crashPercent)) {
+            int threshold = Math.max(1, Math.min(100, crashPercent)) * 100;
+            return q.analysis.materialDropBps >= threshold
+                    ? Wait.urgent(t, "material price drop") : Wait.blocked(t, "price drop");
+        }
+        if (deviation && !protectedSale) return Wait.blocked(t, "price deviation");
+        int left = t.buying() ? t.requested - t.purchased : t.outstanding();
+        long fill = q.analysis.fillMillis(t.buying(), left);
+        if (fill > 0 && fill < 60000)
+            return Wait.blocked(t, "estimated fill under one minute");
+        if (fill <= 0) {
+            // No usable flow estimate is not proof of an imminent fill.
+            // The confirmed standing offer can be rechecked after a bounded rest.
+            return new Wait(Math.min(rest, 60000),
+                    "Slot " + (t.slot + 1) + " - fill estimate unavailable; recheck");
+        }
+        long bound = Math.min(rest, fill);
+        if (actionableStale) {
+            // Reserve at least a minute to return before the next cancellation check.
+            if (untilStale < 60000)
+                return Wait.blocked(t, "stale cancellation approaching - reconcile slot");
+            bound = Math.min(bound, untilStale);
+        } else if (protectedSale || q.analysis.liquidity < Math.max(1, minVolume)
+                || deviation || untilStale <= 0) {
+            bound = Math.min(bound, 60000);
+        }
+        return new Wait(Math.max(0, bound), "Slot " + (t.slot + 1)
+                + (protectedSale ? " - protected standing sale" : " - standing offer"));
+    }
+
     /** Return before the stale check. Avoid logging out for a likely imminent fill. */
     static long restMillis(
             Trade t,
