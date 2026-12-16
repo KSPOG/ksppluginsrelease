@@ -78,6 +78,33 @@ public final class CancelledSaleReconciliationTest {
         assert !StandaloneFlipperScript.singleCollectable(collectView, 1);
         assert !StandaloneFlipperScript.singleCollectable(collectView, 2);
 
+        // Global collection includes a previously failed sale receipt and a new buy.
+        Trade old = cancelled(42, 16380, 196368);
+        Trade buy = new Trade(561, "Nature rune", 100, 137, 145, 0);
+        buy.phase = Trade.Phase.BUYING;
+        buy.dispatched = true;
+        buy.offerWorld = 301;
+        var batchView = view(0, 196368);
+        batchView.inventory.clear();
+        batchView.offers.put(1, new Trade.Offer(1656, 1, 42, 42, 390, 16380, "CANCELLED_SELL"));
+        batchView.offers.put(0, new Trade.Offer(561, 0, 100, 100, 137, 13700, "BOUGHT"));
+        var batch = GlobalCollection.prepare(new SlotBook(List.of(old, buy)), batchView, NOW);
+        assert batch.size() == 2;
+        assert GlobalCollection.live(batch, batchView);
+        assert !GlobalCollection.prepare(new SlotBook(List.of(buy)), batchView, NOW).iterator().hasNext();
+        batchView.offers.clear();
+        batchView.inventory.put(561, 100);
+        batchView.coins += 42L * (390 - StandaloneFlipperStrategy.tax(390));
+        assert GlobalCollection.received(batch, batchView);
+        batchView.coins++;
+        assert !GlobalCollection.received(batch, batchView);
+        batchView.coins--;
+        for (Trade leg : batch) {
+            Trade settled = GlobalCollection.settle(leg, batchView, 2);
+            assert settled.phase == (leg.item == 561 ? Trade.Phase.HELD : Trade.Phase.REVIEW);
+            if (leg.item == 1656) assert settled.proceeds == leg.batchCredit;
+        }
+
         var missingStock = view(41, 196368);
         assert new ReceiptRecovery().observe(book, missingStock, NOW + 1000, 2) == null;
         var wrongGp = view(42, 196369);
