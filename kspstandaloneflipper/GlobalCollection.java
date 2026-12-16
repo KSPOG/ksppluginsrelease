@@ -158,6 +158,41 @@ final class GlobalCollection {
         return fresh;
     }
 
+    /**
+     * Verify the subset delivered so far using exact combined GP movement and
+     * the absence of the original offers. A still-present GP-bearing offer
+     * may have delivered coins partially; do not attribute such a delta.
+     * Settled siblings remain part of the proof until the batch is finished.
+     */
+    static List<Trade> verifiedSubset(List<Trade> rows, StandaloneFlipperScript.View v) {
+        if (rows.isEmpty() || rows.size() != rows.get(0).batchSize) return List.of();
+        Trade first = rows.get(0);
+        if (first.collectBatch == null || v.coins < 0 || v.coins > Integer.MAX_VALUE)
+            return List.of();
+        List<Trade> delivered = new ArrayList<>();
+        Set<Integer> items = new HashSet<>(), slots = new HashSet<>();
+        long expected = first.batchBase;
+        for (Trade t : rows) {
+            if (!Objects.equals(first.collectBatch, t.collectBatch)
+                    || t.batchSize != rows.size() || t.batchBase != first.batchBase
+                    || t.receiptStarted != first.receiptStarted || t.receiptWorld != v.world
+                    || !items.add(t.item) || !slots.add(t.slot) || t.batchCredit < 0)
+                return List.of();
+            Trade.Offer offer = v.offers.get(t.slot);
+            int stock = v.inventory.getOrDefault(t.item, 0);
+            if (offer != null) {
+                if (!t.collecting() || !t.sameCollection(offer) || stock != 0)
+                    return List.of();
+                continue;
+            }
+            if (v.occupied.contains(t.item) || stock != t.batchStock) return List.of();
+            if (t.batchCredit > Integer.MAX_VALUE - expected) return List.of();
+            expected += t.batchCredit;
+            if (t.collecting()) delivered.add(t);
+        }
+        return v.coins == expected ? delivered : List.of();
+    }
+
     static String pendingBlocker(List<Trade> rows, StandaloneFlipperScript.View v) {
         if (rows.isEmpty()) return "No persisted collection members";
         Trade first = rows.get(0);
