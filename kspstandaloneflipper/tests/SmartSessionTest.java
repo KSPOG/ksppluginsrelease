@@ -104,10 +104,12 @@ public final class SmartSessionTest {
         assert SessionPolicy.departure(first, null, NOW, 120, 500, 10, 5, 5,
                 false, false, false).urgent;
         first.abortAt = 0;
-        first.bankUnits = 10;
-        assert SessionPolicy.departure(first, null, NOW, 120, 500, 10, 5, 5,
+        Trade sale = new Trade(2000, "Sale", 10, 100, 150, 2);
+        sale.phase = Trade.Phase.SELLING;
+        sale.purchased = 10;
+        sale.bankUnits = 10;
+        assert SessionPolicy.departure(sale, null, NOW, 120, 500, 10, 5, 5,
                 false, false, false).millis == 0;
-        first.bankUnits = 0;
         assert SessionPolicy.departure(first, quote(first.item, 100), NOW,
                 120, 500, 10, 5, 5, true, false, false).reason.contains("cancellation");
         // The confirmed offer and buy/sell accounting never mutate during a departure check.
