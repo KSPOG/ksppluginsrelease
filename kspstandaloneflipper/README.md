@@ -1,5 +1,14 @@
 # KSP Standalone GE Flipper 4.7.32
 
+## Smart Logout reliability (v4.7.32)
+
+- Evaluate all live, unchanged GE offers before departure, not just the selected scheduler slot. A stale offer that is *not* eligible for cancellation can still enter a bounded Smart Logout rest.
+- Keep actionable stale cancellations, unsettled collections, bank transfers, reviews, offer intents, unsafe interfaces and login/account verification online for reconciliation. Never cancel or reprice a confirmed protected sale just to log out.
+- Treat missing, incomplete and expired price quotes or unknown fill estimates as reasons for a short recheck, rather than permanently blocking a verified standing offer. Actual material price drops remain blocking or urgent.
+- Preserve the verified GE interface closure, one-time logout request and confirmed login-screen transition before starting the offline timer. The return still uses the original profile and world.
+- Both OSRS Wiki and Flipping Copilot providers remain unchanged.
+
+
 ## Public price provider
 
 Choose **Trading & Market Filters → Price Source → Flipping Copilot** to select the public OSRS price stream used by the Live Prices website. No Copilot credentials, API key, account details, cookies, or separate plugin are required or sent.
