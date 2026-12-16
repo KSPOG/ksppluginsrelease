@@ -3029,6 +3029,17 @@ public final class StandaloneFlipperScript extends Script {
                         + " persisted=" + rows.size() + " expected=" + committedSize);
                 return true;
             }
+            List<Trade> missing = GlobalCollection.missingReceipts(rows, trades.values(), v, retryLimit());
+            if (!missing.isEmpty()) {
+                for (Trade result : missing) {
+                    active = result;
+                    RebidLedger staged = refunds.copy();
+                    staged.clear();
+                    persist(staged);
+                }
+                report("Global collection recovered - " + missing.size() + " missing receipts");
+                return true;
+            }
             long earlyCredit = 0;
             for (Trade t : trades.values())
                 if (pending.collectBatch.equals(t.earlySaleBatch)) earlyCredit += t.earlySaleBatchCredit;
