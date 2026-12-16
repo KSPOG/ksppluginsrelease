@@ -53,8 +53,8 @@ public final class SmartSessionTest {
                 .reason.contains("no current quote");
         assert SessionPolicy.waitFor(buy, quote(42, 100), NOW, 120, 500, 10, 5, 5, true)
                 .reason.contains("low liquidity");
-        // Logged regression: thin and expired quotes must allow a bounded session
-        // without masking a real pending cancellation or an immediate fill.
+        // Low liquidity permits a bounded session; expired prices and pending
+        // cancellations must still prevent an unverified departure.
         buy.updated = NOW - 120000;
         SessionPolicy.Wait thin = SessionPolicy.waitFor(buy, quote(42, 100), NOW,
                 120, 500, 10, 10, 5, false);
