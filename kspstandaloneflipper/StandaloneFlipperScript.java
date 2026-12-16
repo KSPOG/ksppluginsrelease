@@ -2081,6 +2081,8 @@ public final class StandaloneFlipperScript extends Script {
             report("GE history visible - waiting for exchange view");
             return;
         }
+        if (!Rs2Bank.isOpen() && transfer == null && withdrawing == null && !closingBank
+                && !bankReceipts.sampling() && globalCollect(v, now)) return;
         Trade bankResult = bankReceipts.observe(positions, v, lateReceipt, now, retryLimit());
         if (bankReceipts.sampling()) {
             report("Verifying bank receipt against recorded balances");
@@ -2958,43 +2960,74 @@ public final class StandaloneFlipperScript extends Script {
             return;
         }
         if (!open() || !ready()) return;
-        GrandExchangeSlots collectionSlot = Rs2GrandExchange.getSlotFromIndex(t.slot);
-        if (collectionSlot == null || collectionSlot.ordinal() != t.slot) {
-            review("Invalid GE collection slot");
-            return;
-        }
-        t.receiptStarted = now;
-        t.receiptWorld = v.world;
-        t.beginCollection(v.coins);
-        bankReceipts.capture(t, v, now);
-        persist();
-        View latest = snapshot();
-        Trade.Offer check = latest == null ? null : latest.offers.get(t.slot);
-        if (!ready()
-                || check == null
-                || !account.equals(latest.name)
-                || latest.coins != t.coinsBefore
-                || latest.inventory.containsKey(t.item)
-                || latest.offers.values().stream()
-                        .anyMatch(o -> o.item == t.item && o.slot != t.slot)
-                || latest.world != v.world
-                || !SlotBook.canCollect(check, latest)
-                || !t.sameCollection(check)) {
-            review("Collection evidence changed");
-            return;
-        }
-        report("Collecting " + t.name);
-        // The global button collects every terminal offer. Never mix receipts
-        // (including unmanaged offers) under a single transaction checkpoint.
-        if (singleCollectable(latest, t.slot) && collectInventoryButton(t)) {
-            LOG.info("Standalone Flipper | collect slot={} via widget=30474246 action=Collect to inventory", t.slot);
+        globalCollect(v, now);
+    }
+
+    private boolean globalCollect(View v, long now) throws java.io.IOException {
+        Trade pending = book.open.stream().filter(t -> t.collecting() && t.collectBatch != null)
+                .findFirst().orElse(null);
+        List<Trade> rows = new ArrayList<>();
+        if (pending != null) {
+            for (Trade t : trades.values()) if (pending.collectBatch.equals(t.collectBatch)) rows.add(t);
+            if (GlobalCollection.received(rows, v)) {
+                // Validate every member before committing any share.
+                List<Trade> results = new ArrayList<>();
+                for (Trade t : rows) if (t.collecting()) {
+                    Trade result = GlobalCollection.settle(t, v, retryLimit());
+                    if (result.phase == Trade.Phase.REVIEW && !result.stockReview()) {
+                        report("Global collection receipt requires verification");
+                        return true;
+                    }
+                    results.add(result);
+                }
+                for (Trade result : results) {
+                    active = result;
+                    RebidLedger staged = refunds.copy();
+                    staged.clear(); // No individual rebid permission from a combined GP movement.
+                    persist(staged);
+                }
+                report("Global collection reconciled - " + rows.size() + " offers");
+                return true;
+            }
+            if (!GlobalCollection.live(rows, v)) {
+                report("Global collection pending - verify combined inventory and GP");
+                return true;
+            }
+            if (now - pending.receiptStarted < 5000) return true;
         } else {
-            // Multiple receipts require isolated per-slot inventory collection.
-            boolean sent = Rs2GrandExchange.collectOffer(collectionSlot, false);
-            if (!sent) report("Collection unconfirmed - checking slot and inventory");
-            LOG.info("Standalone Flipper | collect slot={} screenClosed={}", t.slot, sent);
+            if (v.offers.values().stream().noneMatch(GlobalCollection::terminal)) return false;
+            if (book.open.stream().anyMatch(t -> t.collecting() && !t.sameCollection(v.offers.get(t.slot))))
+                return false; // Finish a legacy isolated receipt before collecting again.
+            rows = GlobalCollection.prepare(book, v, now);
+            if (rows.isEmpty()) {
+                report("Global collection blocked - ownership, receipt or inventory capacity");
+                return true;
+            }
+            if (!open() || !ready() || collectInventoryBounds() == null) {
+                report("Waiting for Collect to inventory widget");
+                return true;
+            }
+            for (Trade t : rows) {
+                active = t;
+                persist();
+            }
         }
-        nextAction = System.currentTimeMillis() + 2500;
+        View current = snapshot();
+        if (current != null && account.equals(current.name) && ready()
+                && GlobalCollection.live(rows, current)) {
+            java.awt.Rectangle bounds = collectInventoryBounds();
+            if (bounds != null && !bounds.isEmpty()) {
+                Microbot.doInvoke(new NewMenuEntry()
+                        .option("Collect to inventory").target("").identifier(1)
+                        .type(MenuAction.CC_OP).param0(0).param1(30474246)
+                        .itemId(-1).forceLeftClick(false), bounds);
+                LOG.info("Standalone Flipper | global collect widget=30474246 action=Collect to inventory offers={}", rows.size());
+                nextAction = System.currentTimeMillis() + 5000;
+                return true;
+            }
+        }
+        report("Global collection waiting for verified overview widget");
+        return true;
     }
 
     static boolean singleCollectable(View v, int slot) {
@@ -3006,29 +3039,16 @@ public final class StandaloneFlipperScript extends Script {
         return true;
     }
 
-    private boolean collectInventoryButton(Trade t) {
-        // Interface 465:6, dynamic child 0, as exposed by the widget inspector.
-        java.awt.Rectangle bounds = Microbot.getClientThread().runOnClientThreadOptional(() -> {
+    private java.awt.Rectangle collectInventoryBounds() {
+        return Microbot.getClientThread().runOnClientThreadOptional(() -> {
             Widget root = client.getWidget(465, 6);
-            Widget action = root == null ? null : root.getChild(0);
-            if (root == null || root.isHidden() || action == null || action.isHidden()
-                    || action.getActions() == null || action.getActions().length == 0
+            if (root == null || root.isHidden()) return null;
+            Widget action = root.getChild(0);
+            if (action == null || action.isHidden() || action.getActions() == null
+                    || action.getActions().length == 0
                     || !"Collect to inventory".equalsIgnoreCase(action.getActions()[0])) return null;
             return action.getBounds();
         }).orElse(null);
-        if (bounds == null || bounds.isEmpty()) return false;
-        View current = snapshot();
-        if (!ready() || current == null || !account.equals(current.name)
-                || current.world != t.receiptWorld || current.coins != t.coinsBefore
-                || current.inventory.containsKey(t.item)
-                || !singleCollectable(current, t.slot)
-                || !t.sameCollection(current.offers.get(t.slot))
-                || !SlotBook.canCollect(current.offers.get(t.slot), current)) return false;
-        Microbot.doInvoke(new NewMenuEntry()
-                .option("Collect to inventory").target("").identifier(1)
-                .type(MenuAction.CC_OP).param0(0).param1(30474246)
-                .itemId(-1).forceLeftClick(false), bounds);
-        return true;
     }
 
     private boolean open() {
