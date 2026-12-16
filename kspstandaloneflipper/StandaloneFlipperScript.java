@@ -2988,7 +2988,9 @@ public final class StandaloneFlipperScript extends Script {
         List<Trade> rows = new ArrayList<>();
         if (pending != null) {
             for (Trade t : trades.values()) if (pending.collectBatch.equals(t.collectBatch)) rows.add(t);
-            if (rows.size() < pending.batchSize) {
+            int committedSize = rows.stream().mapToInt(t -> t.batchSize).max().orElse(0);
+            boolean inconsistentSize = rows.stream().anyMatch(t -> t.batchSize != committedSize);
+            if (rows.size() < committedSize || inconsistentSize) {
                 // A crash during preparation cannot have dispatched the widget.
                 // Rebuild only when every persisted receipt is still present,
                 // the inventory is unchanged, and the original GP baseline matches.
@@ -2999,26 +3001,33 @@ public final class StandaloneFlipperScript extends Script {
                     return true;
                 }
                 List<Trade> rebuilt = GlobalCollection.prepare(book, v, now);
-                if (rebuilt.size() < pending.batchSize || rows.stream().anyMatch(t ->
+                if (rebuilt.size() < committedSize || rows.stream().anyMatch(t ->
                         rebuilt.stream().noneMatch(n -> n.id.equals(t.id)))) {
                     report("Incomplete global batch - waiting for all terminal receipts");
                     return true;
                 }
                 // Preserve group identity while appending missing checkpoints.
                 // Existing rows retain their original common timestamp and count.
-                if (rebuilt.size() != pending.batchSize) {
+                if (rebuilt.size() != committedSize) {
                     report("Incomplete global batch - terminal offer set changed");
                     return true;
                 }
                 for (Trade t : rebuilt) {
                     t.collectBatch = pending.collectBatch;
                     t.receiptStarted = pending.receiptStarted;
-                    if (rows.stream().noneMatch(old -> old.id.equals(t.id))) {
+                    if (rows.stream().noneMatch(old -> old.id.equals(t.id))
+                            || rows.stream().anyMatch(old -> old.id.equals(t.id)
+                                    && old.batchSize != committedSize)) {
                         active = t;
                         persist();
                     }
                 }
                 rows = rebuilt;
+            }
+            if (rows.size() != committedSize || rows.stream().anyMatch(t -> t.batchSize != committedSize)) {
+                report("Global collection checkpoint incomplete - batch=" + pending.collectBatch
+                        + " persisted=" + rows.size() + " expected=" + committedSize);
+                return true;
             }
             if (GlobalCollection.received(rows, v)) {
                 // Validate every member before committing any share.
