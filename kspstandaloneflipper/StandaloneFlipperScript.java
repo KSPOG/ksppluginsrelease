@@ -1408,7 +1408,8 @@ public final class StandaloneFlipperScript extends Script {
                 SessionPolicy.decideAt(t, now, config.abortStale(), staleMinutes(t), smart, checkAt);
         // A scheduled session check spans the entire book, not merely the last
         // selected slot. Do not ignore a newly terminal or unconfirmed transaction.
-        if (smart && now >= checkAt && action == SessionPolicy.Action.MONITOR
+        if (smart && now >= checkAt
+                && (action == SessionPolicy.Action.MONITOR || action == SessionPolicy.Action.STALE)
                 && t.terminal.isEmpty() && !t.collecting() && t.abortAt == 0
                 && (t.phase == Trade.Phase.BUYING || t.phase == Trade.Phase.SELLING))
             action = SessionPolicy.Action.LOGOUT;
