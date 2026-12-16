@@ -16,6 +16,22 @@ on:
 permissions:
   contents: read
 jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Parse all plugin and regression Java sources as Java 11
+        run: |
+          mkdir -p "$RUNNER_TEMP/syntax"
+          javac --release 11 -d "$RUNNER_TEMP/syntax" kspstandaloneflipper/tools/Java11SyntaxCheck.java
+          java -cp "$RUNNER_TEMP/syntax" Java11SyntaxCheck kspstandaloneflipper
   validate:
     if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/dev' && (github.event_name == 'workflow_dispatch' || vars.KSP_FLIPPER_CI == 'true'))
     runs-on: ubuntu-latest
