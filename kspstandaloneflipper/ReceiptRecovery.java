@@ -117,7 +117,7 @@ final class ReceiptRecovery {
         for (Trade t : book.open) {
             if (!t.awaitingReceipt()) continue;
             Long base = balances.get(t.id);
-            Trade candidate = base == null ? null : verify(t, view, now, retries, base);
+            Trade candidate = base == null ? null : verify(t, book, view, now, retries, base);
             if (candidate == null || book.ambiguousCredit(t, view)) {
                 samples.remove(t.id);
                 continue;
@@ -190,10 +190,18 @@ final class ReceiptRecovery {
         return result;
     }
 
-    private Trade verify(Trade t, StandaloneFlipperScript.View view, long now, int retries, long base) {
+    private Trade verify(Trade t, SlotBook book, StandaloneFlipperScript.View view, long now, int retries, long base) {
         if (view.world != t.receiptWorld || t.slot >= view.capacity || now < t.receiptStarted
                 || AutomaticReview.matching(t, view)
                 || base < 0 || base > Integer.MAX_VALUE || view.coins > Integer.MAX_VALUE)
+            return null;
+        // A cancelled sale without new fills has no GP credit; exact inventory,
+        // baseline GP and terminal offer identity establish its stock receipt.
+        if (t.receiptPhase == Trade.Phase.COLLECT_SELL && t.cancelledSaleReview()
+                && t.sold == t.soldBefore && t.saleValue == t.valueBefore
+                && (view.coins != base || view.inventory.getOrDefault(t.item, 0) != t.outstanding()
+                    || book.open.stream().anyMatch(other -> !other.id.equals(t.id)
+                            && other.awaitingReceipt() && other.expectsCredit())))
             return null;
         Trade candidate = Trade.read(t.snapshot());
         candidate.phase = t.receiptPhase;
@@ -202,6 +210,11 @@ final class ReceiptRecovery {
         candidate.coinsBefore = base;
         candidate.settle(view.inventory.getOrDefault(t.item, 0), view.coins, retries);
         candidate.coinsBefore = t.coinsBefore;
+        if (candidate.phase == Trade.Phase.HELD) {
+            candidate.receiptPhase = null;
+            candidate.reason = "Delayed cancelled sale receipt verified; "
+                    + view.inventory.getOrDefault(t.item, 0) + " units returned";
+        }
         return candidate.phase != Trade.Phase.REVIEW || candidate.stockReview() ? candidate : null;
     }
 
