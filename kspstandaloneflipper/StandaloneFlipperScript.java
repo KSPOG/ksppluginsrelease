@@ -3029,13 +3029,13 @@ public final class StandaloneFlipperScript extends Script {
                         + " persisted=" + rows.size() + " expected=" + committedSize);
                 return true;
             }
-            if (GlobalCollection.received(rows, v)) {
-                // Validate every member before committing any share.
+            List<Trade> delivered = GlobalCollection.verifiedSubset(rows, v);
+            if (!delivered.isEmpty()) {
                 List<Trade> results = new ArrayList<>();
-                for (Trade t : rows) if (t.collecting()) {
+                for (Trade t : delivered) {
                     Trade result = GlobalCollection.settle(t, v, retryLimit());
                     if (result.phase == Trade.Phase.REVIEW && !result.stockReview()) {
-                        report("Global collection receipt requires verification");
+                        report("Global collection receipt requires verification - " + t.name);
                         return true;
                     }
                     results.add(result);
@@ -3043,10 +3043,11 @@ public final class StandaloneFlipperScript extends Script {
                 for (Trade result : results) {
                     active = result;
                     RebidLedger staged = refunds.copy();
-                    staged.clear(); // No individual rebid permission from a combined GP movement.
+                    staged.clear();
                     persist(staged);
                 }
-                report("Global collection reconciled - " + rows.size() + " offers");
+                report("Global collection reconciled - " + results.size()
+                        + " newly verified of " + rows.size() + " offers");
                 return true;
             }
             if (!GlobalCollection.live(rows, v)) {

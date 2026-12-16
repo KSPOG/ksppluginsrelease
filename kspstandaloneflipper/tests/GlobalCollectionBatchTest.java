@@ -59,6 +59,17 @@ public final class GlobalCollectionBatchTest {
         try { new SlotBook(List.of(first,second)); throw new AssertionError("Accepted unrelated receipts"); }
         catch (IllegalStateException expected) { }
         second.collectBatch = first.collectBatch;
+        Trade.Offer remaining = v.offers.get(second.slot);
+        v.offers.remove(first.slot);
+        v.inventory.put(first.item, first.batchStock);
+        assert GlobalCollection.verifiedSubset(List.of(first,second),v).size()==1;
+        v.coins += 1085;
+        assert GlobalCollection.verifiedSubset(List.of(first,second),v).isEmpty();
+        v.coins -= 1085;
+        Trade partial = GlobalCollection.settle(first,v,2);
+        assert GlobalCollection.verifiedSubset(List.of(partial,second),v).isEmpty();
+        assert GlobalCollection.live(List.of(partial,second),v);
+        assert remaining != null;
         v.offers.clear(); v.inventory.put(560,302); v.inventory.put(1660,34);
         assert GlobalCollection.received(List.of(first,second),v);
         Trade settled = GlobalCollection.settle(first,v,2);
