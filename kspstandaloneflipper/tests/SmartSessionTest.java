@@ -94,8 +94,14 @@ public final class SmartSessionTest {
                 false, false, false).millis == 60000;
         assert SessionPolicy.departure(first, quote(first.item, 100), NOW,
                 120, 500, 10, 5, 5, true, false, false).millis == 0;
-        assert SessionPolicy.departure(first, quote(first.item, 100), NOW,
-                120, 500, 10, 5, 5, true, false, true).millis == 60000;
+        Trade protectedSale = new Trade(1657, "Protected sale", 10, 100, 150, 3);
+        protectedSale.phase = Trade.Phase.SELLING;
+        protectedSale.purchased = 10;
+        protectedSale.updated = NOW - 12 * 60000L;
+        assert SessionPolicy.departure(protectedSale, quote(protectedSale.item, 100),
+                NOW, 120, 500, 10, 5, 5, true, true, true).millis == 60000;
+        assert SessionPolicy.departure(protectedSale, null,
+                NOW, 120, 500, 10, 5, 5, true, true, true).millis == 60000;
         var bad = new StandaloneFlipperMarket.Quote(first.item, "A", false, 1000, 100, 150,
                 100, NOW / 1000 - 7200, NOW / 1000 - 7200, 0, 47, 47);
         assert SessionPolicy.departure(first, bad, NOW, 120, 500, 10, 5, 5,
