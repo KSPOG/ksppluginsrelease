@@ -53,8 +53,8 @@ final class SlotBook {
                         || firstReceipt.receiptStarted != t.receiptStarted))
                     throw new IllegalStateException("Ambiguous collection receipts");
             }
-            if (AutomaticReview.eligible(t) && reviews.containsKey(t.id))
-                checked.put(t.id, reviews.get(t.id));
+            if (AutomaticReview.eligible(t) && (reviews.containsKey(t.id) || t.missingStockQuarantined))
+                checked.put(t.id, reviews.getOrDefault(t.id, "Missing stock quarantined; cost reserved"));
             positions.add(t);
             if (t.recoveryHold()) {
                 held = Math.addExact(held, t.invested());
@@ -78,7 +78,7 @@ final class SlotBook {
         isolated = Map.copyOf(checked);
         // Eight active slots plus up to eight detached recovery records. A receipt
         // dispute must remain loadable even if another offer has reused its slot.
-        if (positions.stream().filter(t -> t.holdAt == 0).count() > 8
+        if (positions.stream().filter(t -> t.holdAt == 0 && !t.missingStockQuarantined).count() > 8
                 || positions.stream().filter(Trade::recoveryHold).count() > 8)
             throw new IllegalStateException("Too many active transactions");
         open = List.copyOf(positions);
