@@ -118,7 +118,7 @@ final class GlobalCollection {
      */
     static List<Trade> expand(SlotBook book, List<Trade> old,
                               StandaloneFlipperScript.View v, long now) {
-        if (old.size() != 1 || old.get(0).batchSize != 1) return List.of();
+        if (old.isEmpty() || old.size() != old.get(0).batchSize) return List.of();
         Trade first = old.get(0);
         if (first.collectBatch == null || v.coins != first.batchBase) return List.of();
         for (Trade t : old) {
@@ -139,9 +139,9 @@ final class GlobalCollection {
             t.collectBatch = first.collectBatch;
             t.receiptStarted = first.receiptStarted;
         }
-        // Commit the original member first; a restart then sees an incomplete
-        // batch and cannot dispatch until all new members are persisted.
-        fresh.sort(Comparator.comparing(t -> !t.id.equals(first.id)));
+        // Persist old members before newcomers. Mixed batch-size checkpoints are
+        // accepted only when they share an identical receipt identity/base.
+        fresh.sort(Comparator.comparing(t -> old.stream().noneMatch(o -> o.id.equals(t.id))));
         return fresh;
     }
 
