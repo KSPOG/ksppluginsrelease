@@ -2238,7 +2238,13 @@ public final class StandaloneFlipperScript extends Script {
             report("Check world, inventory and managed GE slots");
             return;
         }
+        // Once departure is due, do not let fresh buy intents win over a
+        // verified standing book. Collections and reconciliation above retain priority.
+        boolean departureDue = config.smartWaiting() && !exchangeReturn.pending()
+                && positions.stable(v)
+                && now >= SessionPolicy.checkAt(positions, onlineSince, policy(positions).waitMinutes);
         if (valid
+                && !departureDue
                 && freeSlots > 0
                 && v.spaces >= 2
                 && positions.entrySlots(v) > 0
