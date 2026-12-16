@@ -182,6 +182,10 @@ final class GlobalCollection {
 
     static boolean live(List<Trade> rows, StandaloneFlipperScript.View v) {
         if (rows.isEmpty() || rows.size() != rows.get(0).batchSize
+                || rows.stream().anyMatch(t -> t.batchSize != rows.size()
+                        || !Objects.equals(t.collectBatch, rows.get(0).collectBatch)
+                        || t.receiptStarted != rows.get(0).receiptStarted
+                        || t.batchBase != rows.get(0).batchBase)
                 || v.coins != rows.get(0).batchBase) return false;
         int terminal = 0;
         for (Trade.Offer o : v.offers.values()) {
@@ -202,7 +206,10 @@ final class GlobalCollection {
     }
 
     static boolean received(List<Trade> rows, StandaloneFlipperScript.View v) {
-        if (rows.isEmpty() || rows.size() != rows.get(0).batchSize) return false;
+        if (rows.isEmpty() || rows.size() != rows.get(0).batchSize
+                || rows.stream().anyMatch(t -> t.batchSize != rows.size()
+                        || !Objects.equals(t.collectBatch, rows.get(0).collectBatch)
+                        || t.receiptStarted != rows.get(0).receiptStarted)) return false;
         long base = rows.get(0).batchBase, total = 0;
         Set<Integer> items = new HashSet<>();
         for (Trade t : rows) {
