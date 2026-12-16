@@ -3,11 +3,11 @@ package net.runelite.client.plugins.microbot.kspseasonalevents;
 /** Ordered checkpoints from A Change of Claus. Coordinates are search anchors unless explicitly player-verified. */
 public enum KspChristmas2026Step {
     INTRO("Talk to Anti-Santa at the castle gates", Kind.TALK, "Anti-Santa", 3212, 3434, 12),
-    // Player-confirmed world tile (3210, 3438, 0), object ID 63574. Radius 0 is exact.
-    DECORATE_GATE("Open decoration box by Anti-Santa", Kind.DECORATION, "", 3210, 3438, 0),
-    DECORATE_STORE("Open decoration box by the General Store", Kind.DECORATION, "", 3216, 3416, 9),
-    DECORATE_CAGES("Open decoration box by Toby and the cages", Kind.DECORATION, "", 3228, 3402, 10),
-    DECORATE_INN("Open decoration box by the Blue Moon Inn", Kind.DECORATION, "", 3216, 3403, 9),
+    // Player-confirmed world tile (3210, 3438, 0), scene ID 63575, active definition 63574. Radius 0 is exact.
+    DECORATE_GATE("Interact with decoration box by Anti-Santa", Kind.DECORATION, "", 3210, 3438, 0),
+    DECORATE_STORE("Interact with decoration box by the General Store", Kind.DECORATION, "", 3216, 3416, 9),
+    DECORATE_CAGES("Interact with decoration box by Toby and the cages", Kind.DECORATION, "", 3228, 3402, 10),
+    DECORATE_INN("Interact with decoration box by the Blue Moon Inn", Kind.DECORATION, "", 3216, 3403, 9),
     REPORT_DECORATIONS("Return to Anti-Santa for Santa's letter", Kind.TALK, "Anti-Santa", 3212, 3428, 15),
     READ_LETTER("Read Santa's letter", Kind.LETTER, "", 0, 0, 0),
     OPEN_PRESENTS("Open the present box near Horvik (JOLLY)", Kind.LOCK, "", 3224, 3428, 14),

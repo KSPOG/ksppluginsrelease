@@ -6,7 +6,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import net.runelite.api.Client;
+import net.runelite.api.GameObject;
 import net.runelite.api.GroundObject;
+import net.runelite.api.WallObject;
 import net.runelite.api.ObjectComposition;
 import net.runelite.api.Scene;
 import net.runelite.api.Tile;
@@ -44,15 +46,22 @@ public final class KspChristmasDecorationSceneTest {
     }
 
     private static Tile tile(TileObject object) {
-        return object == null ? proxy(Tile.class, Map.of())
-                : proxy(Tile.class, Map.of("getGroundObject", object));
+        if (object == null) return proxy(Tile.class, Map.of());
+        if (object instanceof GameObject) return proxy(Tile.class,
+                Map.of("getGameObjects", new GameObject[]{(GameObject) object},
+                        "getGroundObject", proxy(GroundObject.class, Map.of("getId", 42913)),
+                        "getWallObject", proxy(WallObject.class, Map.of("getId", 23779))));
+        return proxy(Tile.class, Map.of("getGroundObject", object));
     }
 
     public static void main(String[] args) {
         WorldPoint anchor = new WorldPoint(3210, 3438, 0);
         WorldPoint other = new WorldPoint(3211, 3438, 0);
-        int id = KspChristmasDecorationScene.DECORATION_BOX_ID;
-        GroundObject exact = box(id, anchor, true);
+        int id = KspChristmasDecorationScene.DECORATION_BOX_SCENE_ID;
+        int activeId = KspChristmasDecorationScene.DECORATION_BOX_ACTIVE_ID;
+        check(id == 63575 && activeId == 63574, "Use verified raw and active IDs");
+        GameObject exact = proxy(GameObject.class, Map.of(
+                "getId", id, "getWorldLocation", anchor, "shown", true));
         GroundObject fallback = box(9999, other, true);
         Tile[][][] tiles = new Tile[1][32][40];
         tiles[0][10][38] = tile(exact);
@@ -61,7 +70,16 @@ public final class KspChristmasDecorationSceneTest {
         WorldView view = proxy(WorldView.class, Map.of("getScene", scene,
                 "getBaseX", 3200, "getBaseY", 3400));
         Map<Integer, ObjectComposition> definitions = new HashMap<>();
-        definitions.put(id, definition(id, "null", "Open"));
+        ObjectComposition active = definition(activeId, "Decoration box", "Interact");
+        definitions.put(id, proxy(ObjectComposition.class,
+                Map.of("getId", id, "getImpostorIds", new int[]{activeId}, "getImpostor", active)));
+        definitions.put(activeId, active);
+        definitions.put(23779, definition(23779, "null", ""));
+        definitions.put(42913, definition(42913, "null", ""));
+        check("Interact".equals(KspChristmasDecorationScene.availableAction(exact, active)),
+                "Use the observed native Interact option, never Examine");
+        check(KspChristmasDecorationScene.availableAction(exact, definition(activeId, "Decoration box", "Examine")) == null,
+                "Examine must not be used to progress decoration");
         definitions.put(9999, definition(9999, "Decoration box", "Open"));
         Client client = (Client) Proxy.newProxyInstance(Client.class.getClassLoader(),
                 new Class<?>[]{Client.class}, (instance, method, arguments) -> {
@@ -71,7 +89,7 @@ public final class KspChristmasDecorationSceneTest {
                 });
         List<Rs2TileObjectModel> candidates = KspChristmasDecorationScene.scan(client, view, anchor, 8, Set.of());
         check(candidates.size() == 1 && candidates.get(0).getId() == id,
-                "Verified raw ID must win even if name is unavailable");
+                "Verified scene ID and active Interact must win over the named fallback and unrelated objects");
         // Simulate another same-ID box immediately adjacent: exact gate checkpoint
         // must never select it, even when the expected tile has already been excluded.
         tiles[0][11][38] = tile(box(id, other, true));
@@ -85,29 +103,32 @@ public final class KspChristmasDecorationSceneTest {
         check(candidates.size() == 1 && candidates.get(0).getId() == 9999,
                 "Previously completed tiles are excluded; named variants remain supported");
         check(KspChristmasDecorationScene.inspect(client, view, anchor, id)
-                == KspChristmasDecorationScene.Observation.OPEN, "Open box is not complete");
+                == KspChristmasDecorationScene.Observation.ACTIONABLE, "Interact is still available; box is not complete");
         definitions.remove(id);
         check(KspChristmasDecorationScene.inspect(client, view, anchor, id)
                 == KspChristmasDecorationScene.Observation.UNKNOWN, "Missing definition is not completion evidence");
-        definitions.put(id, definition(id, "Decoration box", "Examine"));
+        definitions.put(id, proxy(ObjectComposition.class,
+                Map.of("getId", id, "getImpostorIds", new int[]{activeId},
+                        "getImpostor", definition(activeId, "Decoration box", "Examine"))));
         check(KspChristmasDecorationScene.inspect(client, view, anchor, id)
-                == KspChristmasDecorationScene.Observation.NO_OPEN, "Loaded box with Open removed");
+                == KspChristmasDecorationScene.Observation.NO_ACTION, "Loaded box with Interact and Open removed");
         tiles[0][10][38] = null;
         check(KspChristmasDecorationScene.inspect(client, view, anchor, id)
                 == KspChristmasDecorationScene.Observation.UNKNOWN, "Unloaded tile cannot confirm completion");
         tiles[0][10][38] = tile(null);
         check(KspChristmasDecorationScene.inspect(client, view, anchor, id)
-                == KspChristmasDecorationScene.Observation.NO_OPEN, "Loaded tile with box removed");
-        ObjectComposition active = definition(id, "null", "Open");
+                == KspChristmasDecorationScene.Observation.NO_ACTION, "Loaded tile with box removed");
         definitions.put(7777, proxy(ObjectComposition.class,
-                Map.of("getId", 7777, "getImpostorIds", new int[]{id}, "getImpostor", active)));
+                Map.of("getId", 7777, "getImpostorIds", new int[]{activeId}, "getImpostor", active)));
         tiles[0][10][38] = tile(box(7777, anchor, true));
         candidates = KspChristmasDecorationScene.scan(client, view, anchor, 8, Set.of());
         check(candidates.size() == 1 && candidates.get(0).getId() == 7777,
                 "Match only the currently active morph's verified ID");
         tiles[0][10][38] = tile(box(7777, anchor, false));
         check(KspChristmasDecorationScene.inspect(client, view, anchor, 7777)
-                == KspChristmasDecorationScene.Observation.NO_OPEN, "Hidden Open is not actionable");
+                == KspChristmasDecorationScene.Observation.NO_ACTION, "Hidden Interact is not actionable");
+        check("Open".equals(KspChristmasDecorationScene.availableAction(fallback, definitions.get(9999))),
+                "Retain the exact Open fallback for other variants");
         System.out.println("Christmas decoration scene regression tests passed.");
     }
 }

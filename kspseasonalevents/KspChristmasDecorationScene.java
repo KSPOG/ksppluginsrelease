@@ -17,8 +17,10 @@ import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectM
 
 /** Direct loaded-scene discovery for decoration boxes, independent of Microbot's object cache. */
 final class KspChristmasDecorationScene {
-    static final int DECORATION_BOX_ID = 63574;
-    enum Observation { OPEN, NO_OPEN, UNKNOWN }
+    // Verified by native menu and loaded scene inspection, not inferred from the name.
+    static final int DECORATION_BOX_SCENE_ID = 63575;
+    static final int DECORATION_BOX_ACTIVE_ID = 63574;
+    enum Observation { ACTIONABLE, NO_ACTION, UNKNOWN }
 
     private KspChristmasDecorationScene() {}
 
@@ -51,7 +53,7 @@ final class KspChristmasDecorationScene {
                     ObjectComposition definition = visibleDefinition(client, object);
                     boolean known = knownId(object.getId(), definition);
                     if (!known && !decorationName(definition == null ? null : definition.getName())) continue;
-                    if (openState(object, definition) != Observation.OPEN) continue;
+                    if (actionState(object, definition) != Observation.ACTIONABLE) continue;
                     Rs2TileObjectModel model = new Rs2TileObjectModel(object);
                     WorldPoint tile = model.getWorldLocation();
                     if (tile == null || tile.getPlane() != anchor.getPlane()
@@ -60,7 +62,7 @@ final class KspChristmasDecorationScene {
                 }
             }
         }
-        // The user verified this ID on one box; do not assume all four use it.
+        // The user verified the scene/active ID pair on one box; do not assume all four use it.
         // Prefer authoritative identifiers; other exact names remain a compatibility fallback.
         return exact.isEmpty() ? named : exact;
     }
@@ -84,11 +86,11 @@ final class KspChristmasDecorationScene {
             ObjectComposition definition = visibleDefinition(client, object);
             if (object.getId() != pendingId && !knownId(object.getId(), definition)
                     && !decorationName(definition == null ? null : definition.getName())) continue;
-            Observation state = openState(object, definition);
-            if (state == Observation.OPEN) return state;
+            Observation state = actionState(object, definition);
+            if (state == Observation.ACTIONABLE) return state;
             if (state == Observation.UNKNOWN) unknown = true;
         }
-        return unknown ? Observation.UNKNOWN : Observation.NO_OPEN;
+        return unknown ? Observation.UNKNOWN : Observation.NO_ACTION;
     }
 
     private static Tile[][] plane(WorldView view, WorldPoint point) {
@@ -116,7 +118,8 @@ final class KspChristmasDecorationScene {
     }
 
     static boolean knownId(int rawId, ObjectComposition visible) {
-        return rawId == DECORATION_BOX_ID || visible != null && visible.getId() == DECORATION_BOX_ID;
+        return rawId == DECORATION_BOX_SCENE_ID
+                || visible != null && visible.getId() == DECORATION_BOX_ACTIVE_ID;
     }
 
     static boolean decorationName(String name) {
@@ -129,16 +132,36 @@ final class KspChristmasDecorationScene {
                 || "Box of Christmas decorations".equalsIgnoreCase(cleaned);
     }
 
-    private static Observation openState(TileObject object, ObjectComposition definition) {
+    /** Re-read the exact available action before dispatching; never click Examine. */
+    static String actionFor(Rs2TileObjectModel model) {
+        if (model == null) return null;
+        return Microbot.getClientThread().runOnClientThreadOptional(() -> {
+            Client client = Microbot.getClient();
+            return client == null ? null : availableAction(model.getTileObject(),
+                    visibleDefinition(client, model.getTileObject()));
+        }).orElse(null);
+    }
+
+    private static Observation actionState(TileObject object, ObjectComposition definition) {
         if (definition == null || definition.getActions() == null) return Observation.UNKNOWN;
+        return availableAction(object, definition) != null ? Observation.ACTIONABLE : Observation.NO_ACTION;
+    }
+
+    static String availableAction(TileObject object, ObjectComposition definition) {
+        if (object == null || definition == null || definition.getActions() == null) return null;
+        String fallback = null;
         String[] actions = definition.getActions();
         for (int i = 0; i < actions.length; i++) {
             String action = actions[i];
             String override = object.getOpOverride(i);
             if (override != null) action = override;
-            if (action != null && "Open".equalsIgnoreCase(action.replaceAll("<[^>]*>", "").trim())
-                    && object.isOpShown(i)) return Observation.OPEN;
+            if (action == null || !object.isOpShown(i)) continue;
+            String cleaned = action.replaceAll("<[^>]*>", "").trim();
+            // The first box actually offers Interact (object option 1, opcode 3).
+            if ("Interact".equalsIgnoreCase(cleaned)) return "Interact";
+            // Keep the older exact Open option only for unverified variants.
+            if ("Open".equalsIgnoreCase(cleaned)) fallback = "Open";
         }
-        return Observation.NO_OPEN;
+        return fallback;
     }
 }

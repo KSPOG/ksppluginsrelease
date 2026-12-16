@@ -1,18 +1,17 @@
-# KSP Seasonal Events v0.3.4
+# KSP Seasonal Events v0.3.5
 
-The first decoration box (ID `63574`) is player-confirmed at world tile
-`(3210, 3438, 0)`. DECORATE_GATE now uses that exact tile rather than the
-castle-gate search radius. The other three decoration locations remain
-approximate until verified in-game.
-
-Christmas decoration box: prioritize the player-confirmed native object ID
-`63574` (including its active morph) in each decoration checkpoint's local
-landmark area, without relying on the Microbot object cache. Preserve exact
-name matching for other boxes whose IDs have not yet been confirmed. Log
-Open interactions with the raw object ID and world tile. Confirm an Open
-option's disappearance only on the loaded scene tile; an unavailable scene
-or definition does not count as completion. Live event completion still
-requires in-game validation.
+The first decoration box's native interaction was verified in-game:
+world tile `(3210,3438,0)`, raw scene ID `63575`, active definition ID
+`63574`. Its native menu offers **Interact** (first object option, opcode 3,
+target ID 63575) and **Examine** (opcode 1002, target ID 63574).
+The previous Open-only lookup could not find this object. The runner now
+prioritizes the verified scene/active ID pair, selects the available exact
+Interact action, and uses the native scene object for dispatch. Other
+decoration boxes retain an exact Open fallback and name-based identification
+if their IDs differ. The present-box lock still uses its existing Open logic.
+Confirmation checks that neither supported action remains on the loaded
+tile; missing scene/definition is not confirmation. The other three decoration
+coordinates and post-interaction completion behavior remain live-unverified.
 
 Christmas dialogue progression: after an observed Anti-Santa Continue page and
 two seconds of closed dialogue (outside cutscenes), advance from INTRO to

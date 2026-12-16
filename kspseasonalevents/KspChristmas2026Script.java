@@ -300,10 +300,10 @@ public final class KspChristmas2026Script extends Script {
                 KspChristmasDecorationScene.Observation observation =
                         KspChristmasDecorationScene.observe(pendingTile, pendingDecorationId);
                 // Neither a missing object cache entry nor an unavailable scene proves success.
-                if (observation != KspChristmasDecorationScene.Observation.NO_OPEN) missingSince = 0L;
+                if (observation != KspChristmasDecorationScene.Observation.NO_ACTION) missingSince = 0L;
                 else if (missingSince == 0L) missingSince = now;
                 else if (now - missingSince >= 1_200L) {
-                    advance("Decoration box Open action removed in nearby scene");
+                    advance("Decoration box interaction no longer available on loaded tile");
                     return;
                 }
             } else if (exactDecoration) missingSince = 0L;
@@ -348,7 +348,7 @@ public final class KspChristmas2026Script extends Script {
                                 && presentsBoxName(o.getName()) && o.hasActionContaining("Open"))
                         .toListOnClientThread();
             if (candidates.size() > 1) {
-                needsReview("Multiple matching boxes; open the one at the stated landmark manually");
+                needsReview("Multiple matching boxes; interact with the one at the stated landmark manually");
                 return;
             }
             if (candidates.size() == 1) {
@@ -363,15 +363,21 @@ public final class KspChristmas2026Script extends Script {
                 }
                 Rs2Walker.clearWalkingRoute("ksp_christmas_box");
                 beforeItems = quantity(observedItems());
-                LOG.info("Christmas box Open | step={} objectId={} tile={} player={}",
-                        step, target.getId(), target.getWorldLocation(), player);
-                if (target.click(decoration ? "Open" : target.findAction("Open"))) {
+                String action = decoration ? KspChristmasDecorationScene.actionFor(target)
+                        : target.findAction("Open");
+                if (action == null) {
+                    needsReview("Box interaction is no longer available; inspect the target and Resume");
+                    return;
+                }
+                LOG.info("Christmas box action={} | step={} rawObjectId={} tile={} player={}",
+                        action, step, target.getId(), target.getWorldLocation(), player);
+                if (target.click(action)) {
                     actionAt = now;
                     pendingTile = target.getWorldLocation();
                     exactDecoration = decoration;
                     pendingDecorationId = decoration ? target.getId() : -1;
                     status = decoration ? "Waiting for decoration confirmation" : "Unlock code: JOLLY";
-                } else needsReview("Open the specified event box manually");
+                } else needsReview("Use the " + action + " action on the specified event box manually");
                 return;
             }
         } else {
