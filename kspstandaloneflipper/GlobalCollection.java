@@ -9,6 +9,36 @@ final class GlobalCollection {
                 || "CANCELLED_BUY".equals(o.state) || "CANCELLED_SELL".equals(o.state);
     }
 
+    // A vanished historical review is not a live collection member.
+    // Keep its accounting unresolved; do not let unrelated new receipts
+    // reuse its historical cash baseline.
+    static boolean detachedReview(Trade t, StandaloneFlipperScript.View v) {
+        return t.awaitingReceipt() && !AutomaticReview.matching(t, v);
+    }
+
+    static Trade stockOnlyReview(SlotBook book, StandaloneFlipperScript.View v) {
+        if (v.coins < 0 || v.coins > Integer.MAX_VALUE || v.world <= 0) return null;
+        for (Trade t : book.open) {
+            if (!detachedReview(t, v) || t.receiptPhase != Trade.Phase.COLLECT_BUY
+                    || t.receiptWorld != v.world || t.purchased <= 0
+                    || t.cost != (long) t.buy * t.requested
+                    || t.purchased != t.requested || !"BOUGHT".equals(t.terminal)
+                    || v.inventory.getOrDefault(t.item, 0) != t.purchased
+                    || book.open.stream().anyMatch(other -> !other.id.equals(t.id) && other.item == t.item))
+                continue;
+            Trade result = Trade.read(t.snapshot());
+            result.phase = Trade.Phase.COLLECT_BUY;
+            result.receiptPhase = null;
+            result.coinsBefore = v.coins;
+            result.settle(t.purchased, v.coins);
+            result.coinsBefore = t.coinsBefore;
+            if (result.phase != Trade.Phase.HELD) continue;
+            result.reason = "Verified historical stock-only purchase; unrelated GP not attributed";
+            return result;
+        }
+        return null;
+    }
+
     static String blocker(SlotBook book, StandaloneFlipperScript.View v) {
         Trade intent = StandaloneFlipperScript.pendingCollectionIntent(book);
         if (intent != null) return "Awaiting " + intent.phase + " confirmation - " + intent.name;
@@ -37,7 +67,7 @@ final class GlobalCollection {
                 if (o.value != o.price * o.filled) return t.name + " - ambiguous price-improved proceeds";
         }
         for (Trade t : book.open)
-            if ((t.collecting() || t.awaitingReceipt()) && !t.sameCollection(v.offers.get(t.slot)))
+            if ((t.collecting() || (t.awaitingReceipt() && !detachedReview(t, v))) && !t.sameCollection(v.offers.get(t.slot)))
                 return t.name + " - earlier receipt still unresolved";
         return "Combined inventory capacity, GP limit or offer state requires verification";
     }
@@ -103,7 +133,7 @@ final class GlobalCollection {
             return List.of();
         for (Trade t : book.open) {
             if (t.phase == Trade.Phase.BUY_INTENT || t.phase == Trade.Phase.SELL_INTENT
-                    || ((t.collecting() || t.awaitingReceipt()) && !t.sameCollection(v.offers.get(t.slot))))
+                    || ((t.collecting() || (t.awaitingReceipt() && !detachedReview(t, v))) && !t.sameCollection(v.offers.get(t.slot))))
                 return List.of();
         }
         String id = UUID.randomUUID().toString();
