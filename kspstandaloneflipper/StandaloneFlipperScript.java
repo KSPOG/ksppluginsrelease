@@ -2984,11 +2984,51 @@ public final class StandaloneFlipperScript extends Script {
             return;
         }
         report("Collecting " + t.name);
-        // false collects to inventory. The return value only indicates screen closure.
-        boolean sent = Rs2GrandExchange.collectOffer(collectionSlot, false);
-        if (!sent) report("Collection unconfirmed - checking slot and inventory");
-        LOG.info("Standalone Flipper | collect slot={} screenClosed={}", t.slot, sent);
+        // The global button collects every terminal offer. Never mix receipts
+        // (including unmanaged offers) under a single transaction checkpoint.
+        if (singleCollectable(latest, t.slot) && collectInventoryButton(t)) {
+            LOG.info("Standalone Flipper | collect slot={} via widget=30474246 action=Collect to inventory", t.slot);
+        } else {
+            // Multiple receipts require isolated per-slot inventory collection.
+            boolean sent = Rs2GrandExchange.collectOffer(collectionSlot, false);
+            if (!sent) report("Collection unconfirmed - checking slot and inventory");
+            LOG.info("Standalone Flipper | collect slot={} screenClosed={}", t.slot, sent);
+        }
         nextAction = System.currentTimeMillis() + 2500;
+    }
+
+    static boolean singleCollectable(View v, int slot) {
+        if (v == null || !v.offers.containsKey(slot)) return false;
+        for (Trade.Offer offer : v.offers.values()) {
+            if (offer.slot != slot && !"BUYING".equals(offer.state) && !"SELLING".equals(offer.state))
+                return false;
+        }
+        return true;
+    }
+
+    private boolean collectInventoryButton(Trade t) {
+        // Interface 465:6, dynamic child 0, as exposed by the widget inspector.
+        java.awt.Rectangle bounds = Microbot.getClientThread().runOnClientThreadOptional(() -> {
+            Widget root = client.getWidget(465, 6);
+            Widget action = root == null ? null : root.getChild(0);
+            if (root == null || root.isHidden() || action == null || action.isHidden()
+                    || action.getActions() == null || action.getActions().length == 0
+                    || !"Collect to inventory".equalsIgnoreCase(action.getActions()[0])) return null;
+            return action.getBounds();
+        }).orElse(null);
+        if (bounds == null || bounds.isEmpty()) return false;
+        View current = snapshot();
+        if (!ready() || current == null || !account.equals(current.name)
+                || current.world != t.receiptWorld || current.coins != t.coinsBefore
+                || current.inventory.containsKey(t.item)
+                || !singleCollectable(current, t.slot)
+                || !t.sameCollection(current.offers.get(t.slot))
+                || !SlotBook.canCollect(current.offers.get(t.slot), current)) return false;
+        Microbot.doInvoke(new NewMenuEntry()
+                .option("Collect to inventory").target("").identifier(1)
+                .type(MenuAction.CC_OP).param0(0).param1(30474246)
+                .itemId(-1).forceLeftClick(false), bounds);
+        return true;
     }
 
     private boolean open() {
