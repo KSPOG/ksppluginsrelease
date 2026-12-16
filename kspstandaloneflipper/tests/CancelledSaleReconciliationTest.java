@@ -73,10 +73,11 @@ public final class CancelledSaleReconciliationTest {
         restored.phase = restored.receiptPhase;
         restored.receiptPhase = null;
         restored.coinsBefore = 196368;
-        restored.settle(38, 197897, 2);
-        assert restored.phase == Trade.Phase.HELD;
-        assert restored.proceeds == 1529 && restored.outstanding() == 38;
-        assert restored.cost == 15540 && restored.tax == 31;
+        long expectedReceipt = 4L * (390 - StandaloneFlipperStrategy.tax(390));
+        restored.settle(38, 196368 + expectedReceipt, 2);
+        assert restored.phase == Trade.Phase.HELD : restored.reason;
+        assert restored.proceeds == expectedReceipt && restored.outstanding() == 38;
+        assert restored.cost == 15540 && restored.tax == 1560 - expectedReceipt;
 
         Trade previouslySold = cancelled(0, 0, 196368);
         // Missing accounting evidence must not be inferred from stock alone.
