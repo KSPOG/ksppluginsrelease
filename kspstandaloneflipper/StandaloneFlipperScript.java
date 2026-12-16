@@ -2988,6 +2988,38 @@ public final class StandaloneFlipperScript extends Script {
         List<Trade> rows = new ArrayList<>();
         if (pending != null) {
             for (Trade t : trades.values()) if (pending.collectBatch.equals(t.collectBatch)) rows.add(t);
+            if (rows.size() < pending.batchSize) {
+                // A crash during preparation cannot have dispatched the widget.
+                // Rebuild only when every persisted receipt is still present,
+                // the inventory is unchanged, and the original GP baseline matches.
+                if (v.coins != pending.batchBase || rows.stream().anyMatch(t ->
+                        !t.collecting() || !t.sameCollection(v.offers.get(t.slot))
+                                || t.receiptWorld != v.world || v.inventory.containsKey(t.item))) {
+                    report("Incomplete global batch - original receipt evidence missing");
+                    return true;
+                }
+                List<Trade> rebuilt = GlobalCollection.prepare(book, v, now);
+                if (rebuilt.size() < pending.batchSize || rows.stream().anyMatch(t ->
+                        rebuilt.stream().noneMatch(n -> n.id.equals(t.id)))) {
+                    report("Incomplete global batch - waiting for all terminal receipts");
+                    return true;
+                }
+                // Preserve group identity while appending missing checkpoints.
+                // Existing rows retain their original common timestamp and count.
+                if (rebuilt.size() != pending.batchSize) {
+                    report("Incomplete global batch - terminal offer set changed");
+                    return true;
+                }
+                for (Trade t : rebuilt) {
+                    t.collectBatch = pending.collectBatch;
+                    t.receiptStarted = pending.receiptStarted;
+                    if (rows.stream().noneMatch(old -> old.id.equals(t.id))) {
+                        active = t;
+                        persist();
+                    }
+                }
+                rows = rebuilt;
+            }
             if (GlobalCollection.received(rows, v)) {
                 // Validate every member before committing any share.
                 List<Trade> results = new ArrayList<>();
