@@ -89,7 +89,7 @@ final class GlobalCollection {
                 long gross = t.saleValue - t.valueBefore;
                 int units = t.sold - t.soldBefore;
                 if (gross != (long) t.sell * units) return List.of();
-                t.batchCredit = gross - StandaloneFlipperStrategy.tax(t.sell) * units;
+                t.batchCredit = gross - StandaloneFlipperStrategy.tax(t.sell) * units - t.earlySaleCredit;
             }
             if (t.batchCredit < 0 || t.batchCredit > Integer.MAX_VALUE - v.coins - total)
                 return List.of();
@@ -166,13 +166,18 @@ final class GlobalCollection {
      * Settled siblings remain part of the proof until the batch is finished.
      */
     static List<Trade> verifiedSubset(List<Trade> rows, StandaloneFlipperScript.View v) {
+        return verifiedSubset(rows, v, 0);
+    }
+
+    static List<Trade> verifiedSubset(List<Trade> rows, StandaloneFlipperScript.View v, long earlyCredit) {
         if (rows.isEmpty() || rows.size() != rows.get(0).batchSize) return List.of();
         Trade first = rows.get(0);
         if (first.collectBatch == null || v.coins < 0 || v.coins > Integer.MAX_VALUE)
             return List.of();
         List<Trade> delivered = new ArrayList<>();
         Set<Integer> items = new HashSet<>(), slots = new HashSet<>();
-        long expected = first.batchBase;
+        if (earlyCredit < 0 || earlyCredit > Integer.MAX_VALUE - first.batchBase) return List.of();
+        long expected = first.batchBase + earlyCredit;
         for (Trade t : rows) {
             if (!Objects.equals(first.collectBatch, t.collectBatch)
                     || t.batchSize != rows.size() || t.batchBase != first.batchBase
@@ -203,7 +208,7 @@ final class GlobalCollection {
             if (sales.size() == 1) {
                 Trade sale = sales.get(0);
                 long actual = v.coins - (expected - sale.batchCredit);
-                long gross = sale.saleValue - sale.valueBefore;
+                long gross = sale.saleValue - sale.valueBefore - sale.earlySaleCredit;
                 // Only a plausible tax difference is attributable. A receipt
                 // above recorded gross or below the listed net remains disputed.
                 int units = sale.sold - sale.soldBefore;
@@ -223,6 +228,49 @@ final class GlobalCollection {
                 .filter(t -> t.phase == Trade.Phase.COLLECT_BUY && t.batchCredit == 0
                         && t.batchStock > 0)
                 .collect(java.util.stream.Collectors.toList());
+    }
+
+    /**
+     * Recover a partial sale collected by the same global button as a
+     * terminal batch. Only a uniquely matching persisted fill is accepted.
+     * A checkpoint on the seller is durable before the refund is settled.
+     */
+    static Trade earlySaleReceipt(List<Trade> rows, Collection<Trade> all,
+                                  StandaloneFlipperScript.View v) {
+        if (rows.isEmpty()) return null;
+        Trade first = rows.get(0);
+        if (first.collectBatch == null || rows.size() != first.batchSize) return null;
+        long expected = first.batchBase;
+        for (Trade t : rows) {
+            if (v.offers.containsKey(t.slot) || t.batchCredit < 0) return null;
+            expected += t.batchCredit;
+        }
+        long extra = v.coins - expected;
+        if (extra <= 0 || verifiedSubset(rows, v, extra).size()
+                != rows.stream().filter(Trade::collecting).count()) return null;
+        Trade found = null;
+        for (Trade t : all) {
+            if (t.phase != Trade.Phase.SELLING || t.offerWorld != v.world
+                    || !t.dispatched || rows.stream().anyMatch(x -> x.id.equals(t.id))) continue;
+            if (first.collectBatch.equals(t.earlySaleBatch)) return null;
+            Trade.Offer offer = v.offers.get(t.slot);
+            int units = t.sold - t.soldBefore;
+            long gross = t.saleValue - t.valueBefore;
+            if (offer == null || offer.item != t.item || offer.price != t.sell
+                    || offer.quantity != t.units() - t.soldBefore
+                    || offer.filled < units || offer.value < gross
+                    || !("SELLING".equals(offer.state) || terminal(offer))
+                    || units <= 0 || gross != (long) t.sell * units
+                    || v.inventory.containsKey(t.item)) continue;
+            long unpaid = gross - StandaloneFlipperStrategy.tax(t.sell) * units - t.earlySaleCredit;
+            if (unpaid != extra) continue;
+            if (found != null) return null;
+            found = Trade.read(t.snapshot());
+            found.earlySaleCredit += extra;
+            found.earlySaleBatchCredit = extra;
+            found.earlySaleBatch = first.collectBatch;
+        }
+        return found;
     }
 
     static String pendingBlocker(List<Trade> rows, StandaloneFlipperScript.View v) {

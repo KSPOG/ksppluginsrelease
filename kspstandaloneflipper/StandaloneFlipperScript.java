@@ -3029,7 +3029,20 @@ public final class StandaloneFlipperScript extends Script {
                         + " persisted=" + rows.size() + " expected=" + committedSize);
                 return true;
             }
-            List<Trade> delivered = GlobalCollection.verifiedSubset(rows, v);
+            long earlyCredit = 0;
+            for (Trade t : trades.values())
+                if (pending.collectBatch.equals(t.earlySaleBatch)) earlyCredit += t.earlySaleBatchCredit;
+            if (earlyCredit == 0) {
+                Trade early = GlobalCollection.earlySaleReceipt(rows, trades.values(), v);
+                if (early != null) {
+                    active = early;
+                    persist();
+                    earlyCredit = early.earlySaleBatchCredit;
+                    LOG.info("Standalone Flipper | verified early sale receipt item={} credit={} batch={}",
+                            early.item, earlyCredit, pending.collectBatch);
+                }
+            }
+            List<Trade> delivered = GlobalCollection.verifiedSubset(rows, v, earlyCredit);
             if (!delivered.isEmpty()) {
                 List<Trade> results = new ArrayList<>();
                 for (Trade t : delivered) {
