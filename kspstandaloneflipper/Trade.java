@@ -63,6 +63,9 @@ final class Trade {
     long receiptStarted;
     String collectBatch;
     long batchBase, batchCredit;
+    // Cash already received during this sale leg via global collection.
+    long earlySaleCredit;
+    String earlySaleBatch;
     int batchSize, batchStock;
 
     boolean cancelledSaleReview() {
@@ -275,6 +278,8 @@ final class Trade {
         sell = price;
         soldBefore = sold;
         valueBefore = saleValue;
+        earlySaleCredit = 0;
+        earlySaleBatch = null;
         abortAt = 0;
         abortSent = dispatched = false;
         terminal = "";
@@ -426,11 +431,13 @@ final class Trade {
             }
             phase = purchased == 0 ? Phase.CANCELLED : Phase.HELD;
         } else if (phase == Phase.COLLECT_SELL) {
-            long received = coins - coinsBefore;
+            long newlyReceived = coins - coinsBefore;
+            long received = newlyReceived + earlySaleCredit;
             long gross = saleValue - valueBefore;
             int units = sold - soldBefore;
             long maxFee = Math.min(5_000_000L * units, gross / 50);
             if (held != outstanding()
+                    || newlyReceived < 0 || earlySaleCredit < 0
                     || received < gross - maxFee
                     || received < (sell - StandaloneFlipperStrategy.tax(sell)) * units
                     || received > gross
@@ -439,6 +446,8 @@ final class Trade {
                 return;
             }
             proceeds = Math.addExact(proceeds, received);
+            earlySaleCredit = 0;
+            earlySaleBatch = null;
             if (units > 0)
                 tax = received < gross && (soldBefore == 0 || tax >= 0) ? saleValue - proceeds : -1;
             if (bankUnits > 0 && "CANCELLED_SELL".equals(terminal)) {
@@ -515,6 +524,7 @@ final class Trade {
                 || t.reprices < 0
                 || t.reprices > 10
                 || t.cost < 0
+                || t.earlySaleCredit < 0 || t.earlySaleCredit > t.saleValue - t.valueBefore
                 || t.proceeds < 0
                 || t.saleValue < 0
                 || (t.phase == Phase.COMPLETE
