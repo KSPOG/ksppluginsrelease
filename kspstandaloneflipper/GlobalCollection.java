@@ -190,7 +190,14 @@ final class GlobalCollection {
             expected += t.batchCredit;
             if (t.collecting()) delivered.add(t);
         }
-        return v.coins == expected ? delivered : List.of();
+        if (v.coins == expected) return delivered;
+        // Inventory-only purchases have no monetary receipt to allocate.
+        // Their exact stock and vanished offer prove delivery independently
+        // of a disputed cash movement. Never credit the unexplained balance.
+        return delivered.stream()
+                .filter(t -> t.phase == Trade.Phase.COLLECT_BUY && t.batchCredit == 0
+                        && t.batchStock > 0)
+                .collect(java.util.stream.Collectors.toList());
     }
 
     static String pendingBlocker(List<Trade> rows, StandaloneFlipperScript.View v) {
