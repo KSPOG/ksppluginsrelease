@@ -92,6 +92,14 @@ public final class SmartSessionTest {
         assert both.reason.contains("Slot 1") || both.reason.contains("Slot 2");
         assert SessionPolicy.departure(first, null, NOW, 120, 500, 10, 5, 5,
                 false, false, false).millis == 60000;
+        assert SessionPolicy.departure(first, quote(first.item, 0), NOW,
+                120, 500, 10, 5, 5, false, false, false).millis == 60000;
+        assert SessionPolicy.departure(first, quote(first.item, 0), NOW,
+                120, 500, 10, 5, 5, false, true, false).millis == 0;
+        assert SessionPolicy.decideAt(first, NOW, false, 5, true, NOW - 1000)
+                == SessionPolicy.Action.STALE;
+        assert SessionPolicy.decideAt(first, NOW, true, 5, true, NOW - 1000)
+                == SessionPolicy.Action.ABORT;
         assert SessionPolicy.departure(first, quote(first.item, 100), NOW,
                 120, 500, 10, 5, 5, true, false, false).millis == 0;
         Trade protectedSale = new Trade(1657, "Protected sale", 10, 100, 150, 3);
