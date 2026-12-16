@@ -281,19 +281,9 @@ final class SessionPolicy {
         Wait blocker = precheck(t, q);
         if (blocker != null) return blocker;
         if (q.analysis.fiveMinuteOnly) return Wait.blocked(t, "hourly feed unavailable");
-        // Expired quotes have no reliable fill estimate. Allow only a short
-        // check before the next required stale-offer inspection.
         if (!StandaloneFlipperStrategy.fresh(q.lowTime, now / 1000, ageSeconds)
-                || !StandaloneFlipperStrategy.fresh(q.highTime, now / 1000, ageSeconds)) {
-            // Expired quotes do not prove an imminent fill, but they also cannot
-            // justify delaying a due stale cancellation. A short offline recheck
-            // is safe only while the normal stale inspection is not imminent.
-            long untilStale = minutes(staleMinutes) - (now - t.updated) - 15000;
-            if (untilStale <= 0 || (!offline && untilStale < 60000))
-                return Wait.blocked(t, "stale check due");
-            return new Wait(Math.min(60000L, Math.min(minutes(restMinutes), untilStale)),
-                    "Slot " + (t.slot + 1) + " - recheck stale price");
-        }
+                || !StandaloneFlipperStrategy.fresh(q.highTime, now / 1000, ageSeconds))
+            return Wait.blocked(t, "stale price");
         if (q.analysis.blocked(crashPercent)) {
             // Retain the strict departure check. A one-tick swing alone cannot recall a session.
             int threshold = Math.max(1, Math.min(100, crashPercent)) * 100;
