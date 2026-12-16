@@ -341,7 +341,7 @@ public final class KspChristmas2026Script extends Script {
         if (step.kind == KspChristmas2026Step.Kind.DECORATION || step.kind == KspChristmas2026Step.Kind.LOCK) {
             boolean decoration = step.kind == KspChristmas2026Step.Kind.DECORATION;
             List<Rs2TileObjectModel> candidates = decoration
-                    ? KspChristmasDecorationScene.find(anchor(), step.radius, decorationTiles)
+                    ? KspChristmasDecorationScene.find(step, decorationTiles)
                     : Microbot.getRs2TileObjectCache().query().fromWorldView()
                         .where(o -> o != null && nearAnchor(o.getWorldLocation())
                                 && !decorationTiles.contains(o.getWorldLocation())
@@ -426,7 +426,9 @@ public final class KspChristmas2026Script extends Script {
         if (player.distanceTo(anchor()) > 5) walk(player, anchor(), 4, now);
         else status = step == KspChristmas2026Step.INTRO
                 ? "Looking for Anti-Santa (17006)"
-                : "Looking for the exact event target near its Wiki landmark";
+                : step.kind == KspChristmas2026Step.Kind.DECORATION
+                    ? "Looking for " + step.instruction + " near " + anchor()
+                    : "Looking for the exact event target near its Wiki landmark";
     }
 
     private Rs2NpcModel findNpc() {
@@ -457,7 +459,8 @@ public final class KspChristmas2026Script extends Script {
             lastWalkAt = now;
             Rs2Walker.walkTo(destination, distance);
         }
-        status = "Traveling to approximate Wiki landmark";
+        status = step.kind == KspChristmas2026Step.Kind.DECORATION
+                ? "Traveling to decoration landmark " + anchor() : "Traveling to approximate Wiki landmark";
     }
 
     @Override public synchronized void shutdown() {

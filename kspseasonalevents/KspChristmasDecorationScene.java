@@ -18,18 +18,54 @@ import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectM
 /** Direct loaded-scene discovery for decoration boxes, independent of Microbot's object cache. */
 final class KspChristmasDecorationScene {
     // Verified by native menu and loaded scene inspection, not inferred from the name.
-    static final int DECORATION_BOX_SCENE_ID = 63575;
+    static final int DECORATION_BOX_SCENE_ID = KspChristmas2026Step.DECORATE_GATE.decorationObjectId;
     static final int DECORATION_BOX_ACTIVE_ID = 63574;
     enum Observation { ACTIONABLE, NO_ACTION, UNKNOWN }
 
     private KspChristmasDecorationScene() {}
 
-    static List<Rs2TileObjectModel> find(WorldPoint anchor, int radius, Set<WorldPoint> excluded) {
+    static List<Rs2TileObjectModel> find(KspChristmas2026Step step, Set<WorldPoint> excluded) {
         return Microbot.getClientThread().runOnClientThreadOptional(() -> {
             Client client = Microbot.getClient();
             WorldView view = playerView(client);
-            return scan(client, view, anchor, radius, excluded);
+            return scanCheckpoint(client, view, step, excluded);
         }).orElseGet(Collections::emptyList);
+    }
+
+    static List<Rs2TileObjectModel> scanCheckpoint(Client client, WorldView view,
+                                                   KspChristmas2026Step step, Set<WorldPoint> excluded) {
+        WorldPoint anchor = new WorldPoint(step.x, step.y, 0);
+        List<Rs2TileObjectModel> candidates = scan(client, view, anchor, step.radius,
+                excluded, step.decorationObjectId, step);
+        if (candidates.size() < 2) return candidates;
+
+        // Prefer the candidate nearest the requested landmark, not the player.
+        // On an equal-distance tie prefer an exact previously observed ID/tile;
+        // if still tied, retain the ambiguous list so the caller pauses for review.
+        List<Rs2TileObjectModel> closest = new ArrayList<>();
+        int bestDistance = Integer.MAX_VALUE;
+        boolean bestObserved = false;
+        for (Rs2TileObjectModel candidate : candidates) {
+            WorldPoint tile = candidate.getWorldLocation();
+            int distance = step.distanceToLandmark(tile.getX(), tile.getY());
+            boolean observed = KspChristmas2026Step.observedDecoration(candidate.getId(),
+                    tile.getX(), tile.getY(), tile.getPlane());
+            if (distance < bestDistance || distance == bestDistance && observed && !bestObserved) {
+                closest.clear();
+                closest.add(candidate);
+                bestDistance = distance;
+                bestObserved = observed;
+            } else if (distance == bestDistance && observed == bestObserved) {
+                closest.add(candidate);
+            }
+        }
+        if (step == KspChristmas2026Step.DECORATE_STORE && closest.size() > 1) {
+            // The walkthrough explicitly permits any of the Store boxes;
+            // ties among the observed Store tiles are not an ambiguity.
+            closest.sort(java.util.Comparator.comparingInt(Rs2TileObjectModel::getId));
+            return Collections.singletonList(closest.get(0));
+        }
+        return closest;
     }
 
     private static WorldView playerView(Client client) {
@@ -39,6 +75,12 @@ final class KspChristmasDecorationScene {
 
     static List<Rs2TileObjectModel> scan(Client client, WorldView view, WorldPoint anchor,
                                          int radius, Set<WorldPoint> excluded) {
+        return scan(client, view, anchor, radius, excluded, -1, null);
+    }
+
+    static List<Rs2TileObjectModel> scan(Client client, WorldView view, WorldPoint anchor,
+                                         int radius, Set<WorldPoint> excluded, int expectedRawId,
+                                         KspChristmas2026Step step) {
         Tile[][] plane = plane(view, anchor);
         if (client == null || plane == null) return Collections.emptyList();
         List<Rs2TileObjectModel> exact = new ArrayList<>();
@@ -50,6 +92,9 @@ final class KspChristmasDecorationScene {
             for (int y = Math.max(0, sy - radius); y <= Math.min(plane[x].length - 1, sy + radius); y++) {
                 for (TileObject object : objects(plane[x][y])) {
                     if (object == null || !seen.add(object)) continue;
+                    // Exact checkpoints pair the observed raw scene ID with the observed tile.
+                    // Another object sharing active definition 63574 is not interchangeable.
+                    if (expectedRawId >= 0 && object.getId() != expectedRawId) continue;
                     ObjectComposition definition = visibleDefinition(client, object);
                     boolean known = knownId(object.getId(), definition);
                     if (!known && !decorationName(definition == null ? null : definition.getName())) continue;
@@ -57,13 +102,14 @@ final class KspChristmasDecorationScene {
                     Rs2TileObjectModel model = new Rs2TileObjectModel(object);
                     WorldPoint tile = model.getWorldLocation();
                     if (tile == null || tile.getPlane() != anchor.getPlane()
-                            || tile.distanceTo(anchor) > radius || excluded.contains(tile)) continue;
+                            || tile.distanceTo(anchor) > radius || excluded.contains(tile)
+                            || step != null && !step.matchesDecorationArea(tile.getX(), tile.getY(), tile.getPlane())) continue;
                     (known ? exact : named).add(model);
                 }
             }
         }
-        // The user verified the scene/active ID pair on one box; do not assume all four use it.
-        // Prefer authoritative identifiers; other exact names remain a compatibility fallback.
+        // Prefer authoritative identifiers. Name-based discovery is only used
+        // for generic searches with no expected raw ID.
         return exact.isEmpty() ? named : exact;
     }
 
@@ -118,7 +164,7 @@ final class KspChristmasDecorationScene {
     }
 
     static boolean knownId(int rawId, ObjectComposition visible) {
-        return rawId == DECORATION_BOX_SCENE_ID
+        return KspChristmas2026Step.knownDecorationId(rawId)
                 || visible != null && visible.getId() == DECORATION_BOX_ACTIVE_ID;
     }
 
@@ -149,7 +195,6 @@ final class KspChristmasDecorationScene {
 
     static String availableAction(TileObject object, ObjectComposition definition) {
         if (object == null || definition == null || definition.getActions() == null) return null;
-        String fallback = null;
         String[] actions = definition.getActions();
         for (int i = 0; i < actions.length; i++) {
             String action = actions[i];
@@ -157,11 +202,10 @@ final class KspChristmasDecorationScene {
             if (override != null) action = override;
             if (action == null || !object.isOpShown(i)) continue;
             String cleaned = action.replaceAll("<[^>]*>", "").trim();
-            // The first box actually offers Interact (object option 1, opcode 3).
+            // All four decoration objectives use Interact. Open belongs to
+            // the separate present-box workflow, never to a decoration box.
             if ("Interact".equalsIgnoreCase(cleaned)) return "Interact";
-            // Keep the older exact Open option only for unverified variants.
-            if ("Open".equalsIgnoreCase(cleaned)) fallback = "Open";
         }
-        return fallback;
+        return null;
     }
 }

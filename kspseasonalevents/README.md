@@ -1,17 +1,44 @@
-# KSP Seasonal Events v0.3.5
+# KSP Seasonal Events v0.3.6
 
-The first decoration box's native interaction was verified in-game:
-world tile `(3210,3438,0)`, raw scene ID `63575`, active definition ID
-`63574`. Its native menu offers **Interact** (first object option, opcode 3,
-target ID 63575) and **Examine** (opcode 1002, target ID 63574).
-The previous Open-only lookup could not find this object. The runner now
-prioritizes the verified scene/active ID pair, selects the available exact
-Interact action, and uses the native scene object for dispatch. Other
-decoration boxes retain an exact Open fallback and name-based identification
-if their IDs differ. The present-box lock still uses its existing Open logic.
-Confirmation checks that neither supported action remains on the loaded
-tile; missing scene/definition is not confirmation. The other three decoration
-coordinates and post-interaction completion behavior remain live-unverified.
+Exactly four decoration objectives are required, in this order:
+Anti-Santa at the castle gates, Varrock General Store, Toby beside the
+three cages, and the Blue Moon Inn. All decoration boxes must use **Interact**
+(first object option, opcode 3), not Open. Open remains separate for the
+present-box lock.
+
+Four player-observed scene-ID/tile pairs all share active definition
+`63574` and offer Interact. The Examine identifier 63574 is not the raw
+scene ID.
+
+| Observed raw scene ID | World tile |
+|---:|---|
+| 63575 | (3210,3438,0) |
+| 63589 | (3213,3419,0) |
+| 63595 | (3215,3421,0) |
+| 63942 | (3219,3421,0) |
+
+The first ID/tile is confirmed for the castle gate checkpoint. The supplied
+[Bubba OSRS video guide](https://www.youtube.com/watch?v=WpdJs2ZD5a0)
+(transcript at 0:25–1:00) confirms that any one of the General Store
+boxes suffices, then the Toby and pub boxes are farther south. Based
+on the logged cluster of three northern boxes, their exact observed tiles
+are treated as Store alternatives; the video does not expose their IDs.
+Only one can satisfy the Store checkpoint, and none can satisfy Toby or
+the Inn. This grouping is an inference from the scene logs and guide,
+not a verified per-object quest mapping.
+
+The General Store map marker is (3216,3415), and Toby's map marker is
+(3225,3415), per the OSRSDB map pages; they are search anchors, not
+confirmed box tiles: https://osrsdb.com/map/general-store-varrock and
+https://osrsdb.com/map/task-master-varrock. The two remaining checkpoints
+search for eligible Interact boxes farther south than the observed cluster,
+partitioned by landmark proximity. If multiple southern candidates are
+equally close, prefer a uniquely observed ID/tile pair; otherwise pause
+for review. Completed tiles cannot be reselected during a run. Missing
+scene or definition never counts as completion. Anti-Santa's actual letter
+receipt remains the authority for the full four-box objective. Exact cage
+and inn locations and end-to-end progression still require in-game
+confirmation.
 
 Christmas dialogue progression: after an observed Anti-Santa Continue page and
 two seconds of closed dialogue (outside cutscenes), advance from INTRO to

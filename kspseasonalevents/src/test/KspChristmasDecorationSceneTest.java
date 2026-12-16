@@ -80,7 +80,7 @@ public final class KspChristmasDecorationSceneTest {
                 "Use the observed native Interact option, never Examine");
         check(KspChristmasDecorationScene.availableAction(exact, definition(activeId, "Decoration box", "Examine")) == null,
                 "Examine must not be used to progress decoration");
-        definitions.put(9999, definition(9999, "Decoration box", "Open"));
+        definitions.put(9999, definition(9999, "Decoration box", "Interact"));
         Client client = (Client) Proxy.newProxyInstance(Client.class.getClassLoader(),
                 new Class<?>[]{Client.class}, (instance, method, arguments) -> {
                     if (method.getName().equals("getObjectDefinition"))
@@ -127,8 +127,46 @@ public final class KspChristmasDecorationSceneTest {
         tiles[0][10][38] = tile(box(7777, anchor, false));
         check(KspChristmasDecorationScene.inspect(client, view, anchor, 7777)
                 == KspChristmasDecorationScene.Observation.NO_ACTION, "Hidden Interact is not actionable");
-        check("Open".equals(KspChristmasDecorationScene.availableAction(fallback, definitions.get(9999))),
-                "Retain the exact Open fallback for other variants");
+        check("Interact".equals(KspChristmasDecorationScene.availableAction(fallback, definitions.get(9999))),
+                "Exact name fallback must also use Interact");
+        check(KspChristmasDecorationScene.availableAction(fallback, definition(9999, "Decoration box", "Open")) == null,
+                "Open must never be treated as a decoration action");
+
+        // Recreate the user's three distinct same-morph boxes near the square.
+        int[][] observed = {{63589,3213,3419}, {63595,3215,3421}, {63942,3219,3421}};
+        for (int[] box : observed) {
+            WorldPoint position = new WorldPoint(box[1], box[2], 0);
+            definitions.put(box[0], proxy(ObjectComposition.class,
+                    Map.of("getId", box[0], "getImpostorIds", new int[]{activeId}, "getImpostor", active)));
+            tiles[0][box[1]-3200][box[2]-3400] = tile(box(box[0], position, true));
+        }
+        candidates = KspChristmasDecorationScene.scanCheckpoint(client, view, KspChristmas2026Step.DECORATE_STORE, Set.of());
+        check(candidates.size() == 1 && candidates.get(0).getId() == 63589,
+                "Pick the unique closest eligible box to General Store anchor");
+        candidates = KspChristmasDecorationScene.scanCheckpoint(client, view, KspChristmas2026Step.DECORATE_CAGES, Set.of());
+        check(candidates.isEmpty(),
+                "All three observed Store tiles must be excluded from Toby/cages");
+        candidates = KspChristmasDecorationScene.scanCheckpoint(client, view, KspChristmas2026Step.DECORATE_STORE,
+                Set.of(new WorldPoint(3213,3419,0)));
+        check(candidates.size() == 1 && candidates.get(0).getId() == 63595,
+                "Alternative Store box can be selected when the nearest is absent or excluded");
+        candidates = KspChristmasDecorationScene.scanCheckpoint(client, view, KspChristmas2026Step.DECORATE_STORE,
+                Set.of(new WorldPoint(3213,3419,0), new WorldPoint(3215,3421,0)));
+        check(candidates.size() == 1 && candidates.get(0).getId() == 63942,
+                "Third observed Store box is also eligible");
+        check(KspChristmasDecorationScene.scanCheckpoint(client, view, KspChristmas2026Step.DECORATE_INN, Set.of()).isEmpty(),
+                "Boxes near the square cannot satisfy Blue Moon Inn checkpoint");
+        // Synthetic cage/inn targets: their exact real IDs remain unverified.
+        definitions.put(8888, definition(activeId, "Decoration box", "Interact"));
+        definitions.put(8889, definition(activeId, "Decoration box", "Interact"));
+        tiles[0][25][15] = tile(box(8888, new WorldPoint(3225,3415,0), true));
+        tiles[0][16][3] = tile(box(8889, new WorldPoint(3216,3403,0), true));
+        candidates = KspChristmasDecorationScene.scanCheckpoint(client, view, KspChristmas2026Step.DECORATE_CAGES, Set.of());
+        check(candidates.size() == 1 && candidates.get(0).getId() == 8888,
+                "Use the actual Interact box in the cage landmark area");
+        candidates = KspChristmasDecorationScene.scanCheckpoint(client, view, KspChristmas2026Step.DECORATE_INN, Set.of());
+        check(candidates.size() == 1 && candidates.get(0).getId() == 8889,
+                "Use the actual Interact box in the inn landmark area");
         System.out.println("Christmas decoration scene regression tests passed.");
     }
 }
