@@ -68,6 +68,16 @@ public final class CancelledSaleReconciliationTest {
         held.beginSale(0, 390, true);
         assert held.reprices == 2 && held.recoveryRelisted && !held.recoveryHold();
 
+        // Global collection must never combine multiple terminal offer receipts.
+        var collectView = view(0, 196368);
+        collectView.offers.put(1, new Trade.Offer(1656, 1, 42, 0, 390, 0, "CANCELLED_SELL"));
+        assert StandaloneFlipperScript.singleCollectable(collectView, 1);
+        collectView.offers.put(0, new Trade.Offer(561, 0, 100, 0, 137, 0, "BUYING"));
+        assert StandaloneFlipperScript.singleCollectable(collectView, 1);
+        collectView.offers.put(0, new Trade.Offer(561, 0, 100, 100, 137, 13700, "BOUGHT"));
+        assert !StandaloneFlipperScript.singleCollectable(collectView, 1);
+        assert !StandaloneFlipperScript.singleCollectable(collectView, 2);
+
         var missingStock = view(41, 196368);
         assert new ReceiptRecovery().observe(book, missingStock, NOW + 1000, 2) == null;
         var wrongGp = view(42, 196369);

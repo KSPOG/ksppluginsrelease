@@ -273,19 +273,19 @@ final class SessionPolicy {
             return Wait.blocked(t, "sale completion requires reconciliation");
         long untilStale = minutes(staleMinutes) - (now - t.updated) - 15000;
         boolean actionableStale = abortStale && !protectedSale;
-        if (actionableStale && untilStale <= 0)
+        if (actionableStale && now - t.updated >= minutes(staleMinutes))
             return Wait.blocked(t, "stale cancellation due - reconcile slot");
-        if (actionableStale && untilStale < 60000)
-            return Wait.blocked(t, "stale cancellation approaching - reconcile slot");
+        // A verified standing offer may rest briefly before the actual cancellation deadline.
+        long staleBound = actionableStale ? Math.max(1000L, untilStale) : Long.MAX_VALUE;
 
         long rest = minutes(restMinutes);
         if (q == null || q.id != t.item)
-            return new Wait(Math.min(rest, 60000),
+            return new Wait(Math.min(staleBound, Math.min(rest, 60000)),
                     "Slot " + (t.slot + 1) + " - no quote; verified standing offer recheck");
         if (q.analysis.fiveMinuteOnly
                 || !StandaloneFlipperStrategy.fresh(q.lowTime, now / 1000, ageSeconds)
                 || !StandaloneFlipperStrategy.fresh(q.highTime, now / 1000, ageSeconds))
-            return new Wait(Math.min(rest, 60000),
+            return new Wait(Math.min(staleBound, Math.min(rest, 60000)),
                     "Slot " + (t.slot + 1) + " - incomplete or stale quote; recheck");
         if (q.analysis.blocked(crashPercent)) {
             int threshold = Math.max(1, Math.min(100, crashPercent)) * 100;
@@ -300,15 +300,12 @@ final class SessionPolicy {
         if (fill <= 0) {
             // No usable flow estimate is not proof of an imminent fill.
             // The confirmed standing offer can be rechecked after a bounded rest.
-            return new Wait(Math.min(rest, 60000),
+            return new Wait(Math.min(staleBound, Math.min(rest, 60000)),
                     "Slot " + (t.slot + 1) + " - fill estimate unavailable; recheck");
         }
         long bound = Math.min(rest, fill);
         if (actionableStale) {
-            // Reserve at least a minute to return before the next cancellation check.
-            if (untilStale < 60000)
-                return Wait.blocked(t, "stale cancellation approaching - reconcile slot");
-            bound = Math.min(bound, untilStale);
+            bound = Math.min(bound, staleBound);
         } else if (protectedSale || q.analysis.liquidity < Math.max(1, minVolume)
                 || deviation || untilStale <= 0) {
             bound = Math.min(bound, 60000);
