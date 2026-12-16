@@ -1,4 +1,12 @@
-# KSP Seasonal Events v0.3.1
+# KSP Seasonal Events v0.3.2
+
+Christmas dialogue progression: after an observed Anti-Santa Continue page and
+two seconds of closed dialogue (outside cutscenes), advance from INTRO to
+DECORATE_GATE, or from MEET_SOUTHEAST to GET_DUST. No item receipt is required
+for these conversation-only checkpoints. Log dialogue pages, choices and
+transitions. Unrecognized choices remain manual review; the final completion
+scroll and all existing receipt checks are unchanged. The two-second delay
+is a stability guard, not a game varbit; live progression still needs testing.
 
 Christmas starter fix: use live-confirmed Anti-Santa NPC ID 17006 for introduction,
 prioritize it for subsequent matching stages, and resolve loaded NPCs before a
