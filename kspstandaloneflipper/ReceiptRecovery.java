@@ -117,7 +117,18 @@ final class ReceiptRecovery {
         for (Trade t : book.open) {
             if (!t.awaitingReceipt()) continue;
             Long base = balances.get(t.id);
-            Trade candidate = base == null ? null : verify(t, view, now, retries, base);
+            // Stock-only sales are checkpointed at collection; a missing shared
+            // debit ledger is irrelevant only when no GP-bearing receipt competes.
+            if (base == null && t.receiptPhase == Trade.Phase.COLLECT_SELL
+                    && t.cancelledSaleReview() && t.sold == t.soldBefore
+                    && t.saleValue == t.valueBefore
+                    && t.proceeds == 0 && t.sold == 0
+                    && t.coinsBefore > 0 && t.coinsBefore <= Integer.MAX_VALUE
+                    && book.open.stream().noneMatch(other -> !other.id.equals(t.id)
+                            && (other.collecting() || other.awaitingReceipt() || other.uncertainIntent()
+                                    || (other.phase == Trade.Phase.REVIEW && other.expectsCredit()))))
+                base = t.coinsBefore;
+            Trade candidate = base == null ? null : verify(t, book, view, now, retries, base);
             if (candidate == null || book.ambiguousCredit(t, view)) {
                 samples.remove(t.id);
                 continue;
@@ -190,10 +201,23 @@ final class ReceiptRecovery {
         return result;
     }
 
-    private Trade verify(Trade t, StandaloneFlipperScript.View view, long now, int retries, long base) {
+    private Trade verify(Trade t, SlotBook book, StandaloneFlipperScript.View view, long now, int retries, long base) {
         if (view.world != t.receiptWorld || t.slot >= view.capacity || now < t.receiptStarted
-                || AutomaticReview.matching(t, view)
+                || AutomaticReview.matching(t, view) || book.ambiguousCredit(t, view)
                 || base < 0 || base > Integer.MAX_VALUE || view.coins > Integer.MAX_VALUE)
+            return null;
+        // A cancelled sale without new fills has no GP credit; exact inventory,
+        // baseline GP and terminal offer identity establish its stock receipt.
+        if (t.receiptPhase == Trade.Phase.COLLECT_SELL && t.cancelledSaleReview()
+                && t.sold == t.soldBefore && t.saleValue == t.valueBefore
+                && (view.coins != base || view.inventory.getOrDefault(t.item, 0) != t.outstanding()
+                    || book.open.stream().anyMatch(other -> !other.id.equals(t.id)
+                            && other.awaitingReceipt() && other.expectsCredit())))
+            return null;
+        // A sale with new fills requires the exact recorded GP delta and the
+        // original receipt checkpoint. Never turn a returned stack into profit.
+        if (t.receiptPhase == Trade.Phase.COLLECT_SELL && t.sold > t.soldBefore
+                && (view.coins <= base || book.ambiguousCredit(t, view)))
             return null;
         Trade candidate = Trade.read(t.snapshot());
         candidate.phase = t.receiptPhase;
@@ -202,6 +226,11 @@ final class ReceiptRecovery {
         candidate.coinsBefore = base;
         candidate.settle(view.inventory.getOrDefault(t.item, 0), view.coins, retries);
         candidate.coinsBefore = t.coinsBefore;
+        if (candidate.phase == Trade.Phase.HELD) {
+            candidate.receiptPhase = null;
+            candidate.reason = "Delayed cancelled sale receipt verified; "
+                    + view.inventory.getOrDefault(t.item, 0) + " units returned";
+        }
         return candidate.phase != Trade.Phase.REVIEW || candidate.stockReview() ? candidate : null;
     }
 

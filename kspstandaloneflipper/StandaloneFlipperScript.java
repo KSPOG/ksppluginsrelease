@@ -266,6 +266,7 @@ public final class StandaloneFlipperScript extends Script {
         orphan = null;
         reviewSchedule.clear();
         inspectedStock.clear();
+        reviewReportAt.clear();
         funded = closingBank = showing = dashboardManuallyOpened = false;
         dashboardRequested.set(false);
         presentationVerified = false;
@@ -661,6 +662,8 @@ public final class StandaloneFlipperScript extends Script {
         comparisons.clear();
         reviewSchedule.retain(book);
         inspectedStock.removeIf(id -> book.open.stream().noneMatch(t -> id.equals(t.id) && t.stockReview()));
+        reviewReportAt.keySet().removeIf(id -> book.open.stream()
+                .noneMatch(t -> id.equals(t.id) && t.phase == Trade.Phase.REVIEW));
         transactionState =
                 book.open.isEmpty()
                         ? "Idle"
@@ -790,6 +793,9 @@ public final class StandaloneFlipperScript extends Script {
         active.updated = System.currentTimeMillis();
         if (previous != null && previous.phase == Trade.Phase.REVIEW && active.bankUnits == 0
                 && active.phase != Trade.Phase.REVIEW) active.recovered = true;
+        if (previous != null && previous.phase == Trade.Phase.REVIEW && active.phase == Trade.Phase.HELD)
+            LOG.info("Standalone Flipper | recovery transition={} item={} slot={} REVIEW->HELD stock={} cost={} proceeds={} reason={}",
+                    active.id, active.name, active.slot + 1, active.outstanding(), active.cost, active.proceeds, active.reason);
         if (active.buySettledAt == 0 && active.phase == Trade.Phase.HELD
                 && active.purchased > 0 && active.sold == 0 && active.firstSaleAt == 0
                 && (previous != null && (previous.phase == Trade.Phase.COLLECT_BUY
@@ -1934,8 +1940,11 @@ public final class StandaloneFlipperScript extends Script {
                     }
                     OfferTiming.Comparison c = comparison(t, now);
                     long age = OfferTiming.exposure(t, now);
-                    rows.add(new Object[] {t.name, threshold(p, t, now) + " min stale",
+                    rows.add(new Object[] {t.name, t.phase == Trade.Phase.REVIEW
+                            ? "Slot " + (t.slot + 1) + " • REVIEW" : threshold(p, t, now) + " min stale",
                             t.phase + " / " + age + " min exposed"
+                                    + (t.phase == Trade.Phase.REVIEW
+                                            ? " / " + t.reason + " / expected stock " + t.outstanding() : "")
                                     + (age >= 3L * p.baseStale ? " (extended)" : "")
                                     + (protectedSale(t) ? " / holding price within loss limit"
                                             : config.abortStale() ? " / cancellation enabled" : " / monitor only")});
@@ -2137,12 +2146,13 @@ public final class StandaloneFlipperScript extends Script {
             }
         }
         returningOffer.clear();
-        // Returned stock does not block unrelated trading. Inspect once when the scheduler
-        // is otherwise idle, without turning a price-limit review into a refund.
+        // A REVIEW documenting a cancelled sale is never a missing purchase.
+        // Late receipts have priority; unresolved stock reviews remain visible.
         if (next == null) {
             for (Trade candidate : positions.open) {
-                if (candidate.stockReview() && candidate.slot < v.capacity
-                        && !inspectedStock.contains(candidate.id) && now - candidate.updated >= 15000) {
+                if (candidate.phase == Trade.Phase.REVIEW && candidate.slot < v.capacity
+                        && reviewSchedule.pending(candidate, v.world, now) == null
+                        && now - candidate.updated >= 15000) {
                     next = candidate;
                     break;
                 }
@@ -2164,16 +2174,32 @@ public final class StandaloneFlipperScript extends Script {
             if (active.phase == Trade.Phase.REVIEW) {
                 if (orphan != null && (!orphan.current(positions) || orphan.target(positions) == null))
                     orphan = null;
-                if (orphan != null) select(orphan.target(positions));
+                if (orphan != null) {
+                    Trade target = orphan.target(positions);
+                    if (target != null) select(target);
+                }
                 if (active.bankUnits > 0) {
                     report("Bank sale review - verify bank, inventory and offer");
                     return;
                 }
                 if (active.bankedStock) {
-                    report(active.diagnostic());
+                    report(active.name + " • slot " + (active.slot + 1) + " • REVIEW • " + active.diagnostic());
                     return;
                 }
-                if (orphan != null) {
+                if (active.cancelledSaleReview() || active.stockReview()) {
+                    String condition = active.awaitingReceipt()
+                            ? "Awaiting verified returned stock / GP receipt"
+                            : "Stock ownership or sale price needs manual verification";
+                    report(active.name + " • slot " + (active.slot + 1) + " • REVIEW • " + condition);
+                    if (reviewReportAt.getOrDefault(active.id, 0L) + 60000 <= now) {
+                        reviewReportAt.put(active.id, now);
+                        LOG.warn("Standalone Flipper | recovery pending id={} item={} slot={} phase={} condition={} expected={} observed={} sold={} cost={} proceeds={}",
+                                active.id, active.name, active.slot + 1, active.phase, condition,
+                                active.outstanding(), v.inventory.getOrDefault(active.item, 0),
+                                active.sold, active.cost, active.proceeds);
+                    }
+                    reviewSchedule.defer(active, v.world, now, condition);
+                } else if (orphan != null) {
                     recoverReview(v, now);
                 } else if (automaticReview.needed(positions, v, now)) {
                     inspectPurchases(v, now);
@@ -2212,7 +2238,13 @@ public final class StandaloneFlipperScript extends Script {
             report("Check world, inventory and managed GE slots");
             return;
         }
+        // Once departure is due, do not let fresh buy intents win over a
+        // verified standing book. Collections and reconciliation above retain priority.
+        boolean departureDue = config.smartWaiting() && !exchangeReturn.pending()
+                && positions.stable(v)
+                && now >= SessionPolicy.checkAt(positions, onlineSince, policy(positions).waitMinutes);
         if (valid
+                && !departureDue
                 && freeSlots > 0
                 && v.spaces >= 2
                 && positions.entrySlots(v) > 0
@@ -2237,8 +2269,7 @@ public final class StandaloneFlipperScript extends Script {
             return;
         }
         if (!positions.stable(v)) {
-            report(positions.isolated.isEmpty() ? "Waiting for offer reconciliation"
-                    : positions.isolated.size() + " reviews isolated - exposure reserved");
+            report(reconciliationBlocker(positions, v, now));
             return;
         }
         // Smart Logout must not be gated by the scheduler's chosen slot. All
@@ -2264,6 +2295,22 @@ public final class StandaloneFlipperScript extends Script {
                         .max(Comparator.comparingLong(t -> t.updated)).orElse(positions.open.get(0));
         select(latest);
         monitor(active, now);
+    }
+
+    static String reconciliationBlocker(SlotBook positions, View v, long now) {
+        for (Trade t : positions.open) {
+            if (t.phase == Trade.Phase.REVIEW)
+                return t.name + " • slot " + (t.slot + 1) + " • REVIEW • " + t.reason
+                        + (t.awaitingReceipt() ? " • receipt evidence pending" : " • ownership check required")
+                        + " • waiting " + Math.max(0, now - t.updated) / 1000 + "s";
+            if (t.phase == Trade.Phase.HELD && v.inventory.getOrDefault(t.item, 0) != t.outstanding())
+                return t.name + " • slot " + (t.slot + 1) + " • HELD • expected "
+                        + t.outstanding() + ", observed " + v.inventory.getOrDefault(t.item, 0);
+            if (t.abortAt > 0 && t.terminal.isEmpty())
+                return t.name + " • slot " + (t.slot + 1) + " • " + t.phase
+                        + " • cancellation unconfirmed";
+        }
+        return "Offer reconciliation pending • check managed GE slots and inventory";
     }
 
     private boolean ready() {
@@ -2526,6 +2573,7 @@ public final class StandaloneFlipperScript extends Script {
     private int orphanEpoch, reviewWorld;
     private final ReviewSchedule reviewSchedule = new ReviewSchedule();
     private final Set<String> inspectedStock = new HashSet<>();
+    private final Map<String, Long> reviewReportAt = new HashMap<>();
 
     private void inspectPurchases(View v, long now) throws java.io.IOException {
         sessionAction = "Checking purchase evidence";
@@ -2764,7 +2812,7 @@ public final class StandaloneFlipperScript extends Script {
                     return;
                 }
                 if (t.reprices >= retryLimit()) {
-                    review("Repricing disabled or exhausted");
+                    report(t.name + " held • repricing limit reached, preserving stock");
                     return;
                 }
                 quote = market.quote(t.item);

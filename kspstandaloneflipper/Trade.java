@@ -62,6 +62,14 @@ final class Trade {
     int receiptWorld;
     long receiptStarted;
 
+    boolean cancelledSaleReview() {
+        return phase == Phase.REVIEW && bankUnits == 0 && purchased > 0 && cost > 0
+                && outstanding() > 0 && "CANCELLED_SELL".equals(terminal)
+                && sold >= soldBefore && saleValue >= valueBefore
+                && (receiptPhase == Phase.COLLECT_SELL
+                        || "Cancelled sale with returned stock".equals(reason));
+    }
+
     boolean stockReview() {
         return phase == Phase.REVIEW
                 && cost > 0
@@ -91,7 +99,7 @@ final class Trade {
         if (!(buy
                 ? "BOUGHT".equals(terminal) || "CANCELLED_BUY".equals(terminal)
                 : "SOLD".equals(terminal) || "CANCELLED_SELL".equals(terminal))) return false;
-        return "Collection unconfirmed".equals(reason)
+        return cancelledSaleReview() || "Collection unconfirmed".equals(reason)
                 || "Slot changed during collection".equals(reason)
                 || "Ambiguous matching offers".equals(reason)
                 || (buy ? "Purchase inventory or refund mismatch" : "Sale inventory or GP mismatch")
@@ -417,11 +425,14 @@ final class Trade {
                 return;
             }
             if (outstanding() > 0) {
-                if (abortSent
-                        && abortAt > 0
-                        && "CANCELLED_SELL".equals(terminal)
-                        && (reprices < retryLimit || (holdAt > 0 && holdAt == abortAt))) phase = Phase.HELD;
-                else review("Cancelled sale with returned stock");
+                if ("CANCELLED_SELL".equals(terminal)
+                        && abortSent && abortAt > 0
+                        && (reprices < retryLimit || (holdAt > 0 && holdAt == abortAt)
+                                || sold == soldBefore)) {
+                    phase = Phase.HELD;
+                    receiptPhase = null;
+                    reason = "Verified cancelled sale stock; relisting requires fresh evidence";
+                } else review("Cancelled sale with returned stock");
                 return;
             }
             if (bankUnits > 0 && sold == bankUnits && proceeds > 0 && "SOLD".equals(terminal)) {
