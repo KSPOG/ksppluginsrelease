@@ -54,6 +54,36 @@ public final class KspChristmasPresentLockTest {
         return KspChristmasPresentLock.scan(client);
     }
 
+    /**
+     * Recreate the player's log: first four dial sections are observed;
+     * the fifth is synthetic, using the same seven-child signature.
+     */
+    private static List<KspChristmasPresentLock.Element> loggedDials(String centers, int downSprite) {
+        List<KspChristmasPresentLock.Element> elements = new ArrayList<>();
+        int id = InterfaceID.CombinationLock.LOCK;
+        String below = "RAESX", above = "CENUZ";
+        for (int i = 0; i < centers.length(); i++) {
+            int x = 590 + i * 56, center = 2 + i * 7;
+            elements.add(new KspChristmasPresentLock.Element(id, center - 2, i == 0 ? 4740 : 4739,
+                    "", null, new Rectangle(x - 24, 262, 10, 112), false));
+            elements.add(new KspChristmasPresentLock.Element(id, center - 1, 4738,
+                    "", null, new Rectangle(x - 14, 262, 46, 112), false));
+            elements.add(new KspChristmasPresentLock.Element(id, center, -1,
+                    centers.substring(i, i + 1), null, new Rectangle(x, 310, 18, 18), false));
+            elements.add(new KspChristmasPresentLock.Element(id, center + 1, downSprite,
+                    "", new String[]{"Turn Dial"}, new Rectangle(x - 6, 337, 30, 30), false));
+            elements.add(new KspChristmasPresentLock.Element(id, center + 2, 4743,
+                    "", new String[]{"Turn Dial"}, new Rectangle(x - 6, 269, 30, 30), false));
+            elements.add(new KspChristmasPresentLock.Element(id, center + 3, -1,
+                    below.substring(i, i + 1), null, new Rectangle(x, 342, 18, 18), false));
+            elements.add(new KspChristmasPresentLock.Element(id, center + 4, -1,
+                    above.substring(i, i + 1), null, new Rectangle(x, 278, 18, 18), false));
+        }
+        elements.add(new KspChristmasPresentLock.Element(id, 35, 4741,
+                "", null, new Rectangle(846, 262, 10, 112), false));
+        return elements;
+    }
+
     public static void main(String[] args) {
         KspChristmasPresentLock solver = new KspChristmasPresentLock();
         KspChristmasPresentLock.Snapshot start = wheels("IOLLY");
@@ -107,6 +137,35 @@ public final class KspChristmasPresentLockTest {
         lettersOnly[0] = widget(lockId, 0, "I", null, new Rectangle(30, 50, 20, 20));
         check(!inspect(Map.of(lockId, lockContainer, confirmId, confirmContainer)).ready(),
                 "An incorrect letter without a recognised control must remain unresolved");
-        System.out.println("PASS Christmas JOLLY lock verified group 809 hierarchy, wheels, confirmation, and bounded retries");
+        Rectangle confirmBounds = new Rectangle(650, 400, 100, 25);
+        KspChristmasPresentLock.Snapshot actual = KspChristmasPresentLock.parse(loggedDials("SCLTY", 4742), confirmBounds);
+        check(actual.ready() && "SCLTY".equals(actual.letters),
+                "Read the actual centre letters, not the letter above or below");
+        for (int i = 0; i < 5; i++)
+            check(actual.controls.get(i).index == 3 + 7 * i && actual.controls.get(i).turnDial(),
+                    "Use the logged Turn Dial dynamic child for each column");
+        check(!KspChristmasPresentLock.parse(loggedDials("SCLT", 4742), confirmBounds).ready(),
+                "The truncated four-wheel log cannot establish fifth-wheel completion");
+        solver.reset();
+        KspChristmasPresentLock.Decision next = solver.decide(actual, 10000);
+        check(next.kind == KspChristmasPresentLock.Kind.ROTATE && next.wheel == 0
+                        && next.bounds.equals(new Rectangle(584,337,30,30)),
+                "Use the live first lower Turn Dial widget bounds, not a preview letter");
+        solver.dispatched(next, actual, 10000);
+        String[] intermediate = {"RCLTY", "CCLTY", "JCLTY", "JALTY", "JOLTY", "JOLLY"};
+        int[] nextWheels = {0, 0, 1, 1, 3, -1};
+        for (int i = 0; i < intermediate.length; i++) {
+            actual = KspChristmasPresentLock.parse(loggedDials(intermediate[i], 4742), confirmBounds);
+            long now = 10300 + 300L * i;
+            next = solver.decide(actual, now);
+            check(next.wheel == nextWheels[i], "Rotate only the remaining incorrect letter");
+            if (i < intermediate.length - 1) {
+                check(next.kind == KspChristmasPresentLock.Kind.ROTATE, "Do not confirm intermediate code");
+                solver.dispatched(next, actual, now);
+            } else check(next.kind == KspChristmasPresentLock.Kind.CONFIRM, "Confirm only JOLLY");
+        }
+        check(KspChristmasPresentLock.parse(loggedDials("SCLTY", 9999), confirmBounds).ready(),
+                "Live Turn Dial action and three-row geometry can survive a changed arrow sprite");
+        System.out.println("PASS Christmas JOLLY lock verified 809 hierarchy, actual Turn Dial indices, wheel tracking and confirmation");
     }
 }

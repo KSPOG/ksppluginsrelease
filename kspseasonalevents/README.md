@@ -1,4 +1,25 @@
-# KSP Seasonal Events v0.3.10
+# KSP Seasonal Events v0.3.11
+
+## Player-confirmed Turn Dial controls (0.3.11)
+
+The player's live lock log identifies the actual action **Turn Dial**, not
+Rotate or Up/Down. Each of the four fully logged dial sections uses a
+seven-child stride: centre letters 2, 9, 16, 23; lower controls 3, 10,
+17, 24 (sprite 4742); upper controls 4, 11, 18, 25 (sprite 4743).
+The fifth section was clipped from the original log, so the runner
+validates its predicted indices 30–34 against the same live widget
+signature and geometry before using them. All children belong to
+809:4 (53018628). Use actual live widget bounds, not logged screen
+coordinates. Read the centre letter rather than either preview row.
+Rotate one dial in a consistent direction until its target is observed;
+do not assume alphabetical wheel order. Stop on nonresponse, an
+unexpected different-wheel change or a full cycle. Confirm via 809:5
+only after the five centre letters read JOLLY.
+
+The regression fixture recreates the four logged dial sections and a
+synthetic fifth matching the observed stride. All five sections must
+be visible and validated at runtime. Actual in-game completion remains
+to be confirmed.
 
 ## Confirmed combination lock interface hierarchy (0.3.10)
 
@@ -11,8 +32,8 @@ bounds or its own visible Confirm label, and accepts an already-set
 JOLLY only if all five letters can be read. Wrong letters without a
 recognised rotation control cannot be changed speculatively. Diagnostic
 output includes dynamic child indices, text, sprites, listeners, actions
-and bounds. Individual wheel child structures are still awaiting the
-expanded inspector screenshot.
+and bounds. The user subsequently supplied the dial controls in the
+0.3.11 live log.
 
 ## Confirmed Box of Presents and JOLLY lock (0.3.9)
 
@@ -35,9 +56,9 @@ live dynamic letter and rotation widgets. It rotates one identifiable wheel
 at a time, verifies that only that wheel changed, and confirms only after
 reading JOLLY. It waits for three actual presents before advancing.
 The event's lock group was subsequently verified in the 0.3.10 inspector
-screenshot; the precise wheel child layout remains unverified. Unknown
-layouts log their available widgets and stop for review rather than
-guessing coordinates. The colour-specific inventory names are
+screenshot; the first four wheel sections were verified by the later
+0.3.11 live layout log. Unknown layouts log their available widgets
+and stop for review rather than guessing coordinates. The colour-specific inventory names are
 compatible aliases and still require in-game confirmation.
 
 ## Confirmed Christmas letter parchment X (0.3.8)

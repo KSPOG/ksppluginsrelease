@@ -319,8 +319,10 @@ public final class KspChristmas2026Script extends Script {
             beforeItems = quantity(PRESENTS);
             actionAt = now;
         }
-        if (lockVisibleAt == 0L) lockVisibleAt = now;
         if (!snapshot.ready()) {
+            // Only a continuous interval of unrecognised layout is a timeout.
+            // A long successful series of dial rotations must not consume this budget.
+            if (lockVisibleAt == 0L) lockVisibleAt = now;
             status = "Recognising JOLLY lock wheels";
             if (!lockLayoutLogged) {
                 LOG.info("Christmas combination lock layout | {}", snapshot.diagnostic);
@@ -329,6 +331,13 @@ public final class KspChristmas2026Script extends Script {
             if (now - lockVisibleAt >= ACTION_TIMEOUT)
                 needsReview("Unrecognised lock layout; enter JOLLY and confirm after receiving presents");
             return true;
+        }
+        lockVisibleAt = 0L;
+        if (!lockLayoutLogged) {
+            LOG.info("Christmas combination lock recognised | centre={} controlChildren={}",
+                    snapshot.letters, snapshot.controls.stream().map(control -> control == null ? "-" : Integer.toString(control.index))
+                            .collect(java.util.stream.Collectors.joining(",")));
+            lockLayoutLogged = true;
         }
         KspChristmasPresentLock.Decision decision = presentLock.decide(snapshot, now);
         switch (decision.kind) {

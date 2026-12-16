@@ -20,6 +20,10 @@ final class KspChristmasPresentLock {
     private static final long RESPONSE_TIMEOUT = 1_800L;
     private static final int MAX_CLICKS = 135;
     private static final String CODE = KspChristmas2026Step.LOCK_CODE;
+    private static final int DIAL_DOWN_SPRITE = 4742;
+    private static final int DIAL_UP_SPRITE = 4743;
+    private static final int FIRST_CENTER_CHILD = 2;
+    private static final int CHILDREN_PER_DIAL = 7;
 
     static final class Element {
         final int id, index, sprite;
@@ -43,7 +47,16 @@ final class KspChristmasPresentLock {
 
         boolean letter() { return text.matches("[A-Za-z]"); }
 
+        boolean turnDial() {
+            for (String action : actions)
+                if (action != null && "Turn Dial".equalsIgnoreCase(action.replaceAll("<[^>]*>", "").trim()))
+                    return true;
+            return false;
+        }
+
         boolean rotation() {
+            // The live Christmas lock uses Turn Dial rather than Rotate/Up/Down.
+            if (id == InterfaceID.CombinationLock.LOCK && turnDial()) return true;
             for (String action : actions) {
                 if (action == null) continue;
                 String value = action.replaceAll("<[^>]*>", "").trim().toLowerCase(Locale.ROOT);
@@ -216,6 +229,56 @@ final class KspChristmasPresentLock {
             if (children != null) for (Widget child : children) collect(child, elements, seen, depth + 1);
     }
 
+    /**
+     * Player log verifies four identical seven-child dial sections. Validate
+     * the same signature for all five live sections before trusting their indices.
+     * Each selected letter is the centre child, not either adjacent preview.
+     */
+    private static Snapshot parseVerifiedDials(List<Element> elements, Rectangle confirm, String diagnostic) {
+        if (confirm == null || confirm.width <= 0 || confirm.height <= 0) return null;
+        StringBuilder selected = new StringBuilder(CODE.length());
+        List<Element> controls = new ArrayList<>();
+        int previousX = Integer.MIN_VALUE;
+        for (int i = 0; i < CODE.length(); i++) {
+            int index = FIRST_CENTER_CHILD + CHILDREN_PER_DIAL * i;
+            Element center = child(elements, index);
+            Element down = child(elements, index + 1);
+            Element up = child(elements, index + 2);
+            Element below = child(elements, index + 3);
+            Element above = child(elements, index + 4);
+            if (center == null || below == null || above == null || down == null || up == null
+                    || !center.letter() || !below.letter() || !above.letter()
+                    || !down.turnDial() || !up.turnDial()
+                    || down.sprite != DIAL_DOWN_SPRITE || up.sprite != DIAL_UP_SPRITE
+                    || center.x() <= previousX || above.y() >= center.y() || below.y() <= center.y()
+                    || up.y() >= center.y() || down.y() <= center.y()
+                    || !sameColumn(center, above) || !sameColumn(center, below)
+                    || !sameColumn(center, up) || !sameColumn(center, down)) return null;
+            selected.append(center.text.toUpperCase(Locale.ROOT));
+            // Use one stable direction throughout each wheel. Do not assume a
+            // normal alphabetical sequence: the live log shows custom letters.
+            controls.add(down);
+            previousX = center.x();
+        }
+        return new Snapshot(true, selected.toString(), controls, confirm, diagnostic);
+    }
+
+    private static boolean sameColumn(Element first, Element second) {
+        return Math.abs(first.x() - second.x()) <= 10;
+    }
+
+    private static Element child(List<Element> elements, int index) {
+        Element found = null;
+        for (Element element : elements) {
+            if (element.id != InterfaceID.CombinationLock.LOCK || element.index != index) continue;
+            if (found != null && (!found.text.equals(element.text) || found.sprite != element.sprite
+                    || !found.bounds.equals(element.bounds)
+                    || !java.util.Arrays.equals(found.actions, element.actions))) return null;
+            found = element;
+        }
+        return found;
+    }
+
     /** Accept only five independently identifiable, horizontally arranged letter wheels. */
     static Snapshot parse(List<Element> elements, Rectangle confirm) {
         List<Element> letters = new ArrayList<>(), rotations = new ArrayList<>();
@@ -230,6 +293,10 @@ final class KspChristmasPresentLock {
                         .append(" actions=").append(java.util.Arrays.toString(element.actions))
                         .append(" bounds=").append(element.bounds).append("; ");
         }
+        Snapshot verified = parseVerifiedDials(elements, confirm, diagnostic.toString());
+        if (verified != null) return verified;
+        // A hover may change an arrow sprite. In that case the explicit Turn Dial
+        // action and independently verified live three-row geometry remain usable.
         letters.sort(Comparator.comparingInt(Element::x).thenComparingInt(Element::y));
         List<List<Element>> columns = new ArrayList<>();
         for (Element letter : letters) {
