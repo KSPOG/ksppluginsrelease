@@ -34,3 +34,7 @@ jobs:
         run: |
           javac --release 11 -d "$RUNNER_TEMP/seasonal" kspseasonalevents/KspChristmasSearchWatchdog.java kspseasonalevents/tests/KspChristmasSearchWatchdogTest.java
           java -ea -cp "$RUNNER_TEMP/seasonal" net.runelite.client.plugins.microbot.kspseasonalevents.KspChristmasSearchWatchdogTest
+      - name: Test observed conversation completion
+        run: |
+          javac --release 11 -cp "$RUNNER_TEMP/seasonal" -d "$RUNNER_TEMP/seasonal" kspseasonalevents/KspChristmasConversation.java kspseasonalevents/tests/KspChristmasConversationTest.java
+          java -ea -cp "$RUNNER_TEMP/seasonal" net.runelite.client.plugins.microbot.kspseasonalevents.KspChristmasConversationTest

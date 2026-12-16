@@ -45,6 +45,8 @@ public final class KspChristmas2026Script extends Script {
     private final KspChristmasSearchWatchdog search = new KspChristmasSearchWatchdog(WALK_TIMEOUT);
     private WorldPoint lastSearchPosition;
     private int introTalkAttempts;
+    private final KspChristmasConversation conversation = new KspChristmasConversation();
+    private String lastDialogueText = "";
     private int beforeItems, dialogueClicks;
     private WorldPoint pendingTile;
     private boolean exactDecoration;
@@ -74,6 +76,8 @@ public final class KspChristmas2026Script extends Script {
         search.reset(System.currentTimeMillis());
         lastSearchPosition = null;
         introTalkAttempts = 0;
+        conversation.reset();
+        lastDialogueText = "";
         actionAt = lastDialogueAt = missingSince = lastWalkAt = 0L;
         beforeItems = dialogueClicks = 0;
         pendingTile = null;
@@ -90,7 +94,10 @@ public final class KspChristmas2026Script extends Script {
         } else {
             // Resume after review repeats only the same checkpoint; never advances.
             if (review) resetAttempt();
-            else search.reset(System.currentTimeMillis());
+            else {
+                search.reset(System.currentTimeMillis());
+                conversation.visible();
+            }
             review = false;
         }
     }
@@ -106,7 +113,9 @@ public final class KspChristmas2026Script extends Script {
         if (step.kind == KspChristmas2026Step.Kind.DECORATION && pendingTile != null)
             decorationTiles.add(pendingTile);
         Rs2Walker.clearWalkingRoute("ksp_christmas_next");
+        KspChristmas2026Step previous = step;
         step = step.next();
+        LOG.info("Christmas checkpoint advanced | from={} to={} evidence={}", previous, step, evidence);
         review = paused = false;
         resetAttempt();
         status = evidence + "; " + step.instruction;
@@ -126,6 +135,10 @@ public final class KspChristmas2026Script extends Script {
                 status = "Waiting for login";
                 search.reset(System.currentTimeMillis());
                 lastSearchPosition = null;
+                conversation.reset();
+                // Do not carry conversation evidence across a logout.
+                actionAt = lastDialogueAt = 0L;
+                dialogueClicks = introTalkAttempts = 0;
                 return;
             }
             if (step == KspChristmas2026Step.FINAL_TALK && completionVisible()) {
@@ -229,6 +242,7 @@ public final class KspChristmas2026Script extends Script {
         boolean choice = Rs2Dialogue.hasSelectAnOption();
         boolean continuation = Rs2Dialogue.hasContinue();
         if (choice || continuation) {
+            conversation.visible();
             if (actionAt == 0L) {
                 needsReview("Existing dialogue: finish it manually, then confirm or resume");
                 return;
@@ -243,14 +257,35 @@ public final class KspChristmas2026Script extends Script {
                 // A code in an actual option list is safe; a letter-wheel UI is not a text input.
                 if (step == KspChristmas2026Step.OPEN_PRESENTS && !Rs2Dialogue.isInCutScene()
                         && Rs2Dialogue.clickOption(KspChristmas2026Step.LOCK_CODE, true)) return;
-                needsReview("Unverified dialogue option - choose manually; lock code is JOLLY");
+                LOG.info("Christmas dialogue choice | step={} question={} options={}", step,
+                        Rs2Dialogue.getQuestion(), Rs2Dialogue.getDialogueOptions().stream()
+                                .map(Widget::getText).collect(java.util.stream.Collectors.toList()));
+                needsReview(step == KspChristmas2026Step.OPEN_PRESENTS
+                        ? "Unverified lock option - choose manually; lock code is JOLLY"
+                        : "Unverified dialogue option - choose manually and confirm objective if completed");
                 return;
             }
+            String text = clean(Rs2Dialogue.getDialogueText());
+            if (!text.equals(lastDialogueText)) {
+                LOG.info("Christmas dialogue | step={} text={}", step, text);
+                lastDialogueText = text;
+            }
             Rs2Dialogue.clickContinue();
+            if (step == KspChristmas2026Step.INTRO || step == KspChristmas2026Step.MEET_SOUTHEAST)
+                conversation.continued();
             return;
         }
         if (Rs2Dialogue.isInCutScene()) {
+            conversation.visible();
             status = "Waiting for cutscene";
+            return;
+        }
+        // The Wiki requires conversation alone at these two checkpoints, not item receipt.
+        // Observe an actual Continue page and a stable closed dialogue before proceeding.
+        if (actionAt != 0L && (step == KspChristmas2026Step.INTRO
+                || step == KspChristmas2026Step.MEET_SOUTHEAST)
+                && conversation.closed(now)) {
+            advance("Anti-Santa conversation finished");
             return;
         }
         WorldPoint player = Rs2Player.getWorldLocation();
@@ -281,6 +316,8 @@ public final class KspChristmas2026Script extends Script {
                     && introTalkAttempts < 3) {
                 LOG.info("Christmas Anti-Santa dialogue not observed; retrying attempt {}", introTalkAttempts + 1);
                 actionAt = 0L;
+                conversation.reset();
+                lastDialogueText = "";
                 search.reset(now);
                 return;
             }
