@@ -282,15 +282,27 @@ final class SessionPolicy {
         if (blocker != null) return blocker;
         if (q.analysis.fiveMinuteOnly) return Wait.blocked(t, "hourly feed unavailable");
         if (!StandaloneFlipperStrategy.fresh(q.lowTime, now / 1000, ageSeconds)
-                || !StandaloneFlipperStrategy.fresh(q.highTime, now / 1000, ageSeconds))
-            return Wait.blocked(t, "stale price");
+                || !StandaloneFlipperStrategy.fresh(q.highTime, now / 1000, ageSeconds)) {
+            // Expired quotes do not prove an imminent fill. Recheck after a short
+            // offline interval, but never when the offer itself needs settlement.
+            return new Wait(Math.min(minutes(restMinutes), 60000L),
+                    "Slot " + (t.slot + 1) + " - recheck stale price");
+        }
         if (q.analysis.blocked(crashPercent)) {
             // Retain the strict departure check. A one-tick swing alone cannot recall a session.
             int threshold = Math.max(1, Math.min(100, crashPercent)) * 100;
             return q.analysis.materialDropBps >= threshold
                     ? Wait.urgent(t, "material price drop") : Wait.blocked(t, "price drop");
         }
-        if (q.analysis.liquidity < Math.max(1, minVolume)) return Wait.blocked(t, "low liquidity");
+        if (q.analysis.liquidity < Math.max(1, minVolume)) {
+            // Low observed flow slows a fill rather than requiring continuous login.
+            // Never extend a scheduled stale inspection or another slot's deadline.
+            long untilStale = minutes(staleMinutes) - (now - t.updated) - 15000;
+            if (untilStale <= 0 || (!offline && untilStale < 60000))
+                return Wait.blocked(t, "stale check due");
+            return new Wait(Math.min(60000L, Math.min(minutes(restMinutes), untilStale)),
+                    "Slot " + (t.slot + 1) + " - low liquidity recheck");
+        }
         int left = t.buying() ? t.requested - t.purchased : t.outstanding();
         long fill = q.analysis.fillMillis(t.buying(), left);
         long untilStale = minutes(staleMinutes) - (now - t.updated) - 15000;
