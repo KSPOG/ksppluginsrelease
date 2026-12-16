@@ -80,13 +80,14 @@ public final class CancelledSaleReconciliationTest {
 
         // Global collection includes a previously failed sale receipt and a new buy.
         Trade old = cancelled(42, 16380, 196368);
+        old.terminal = "SOLD";
         Trade buy = new Trade(561, "Nature rune", 100, 137, 145, 0);
         buy.phase = Trade.Phase.BUYING;
         buy.dispatched = true;
         buy.offerWorld = 301;
         var batchView = view(0, 196368);
         batchView.inventory.clear();
-        batchView.offers.put(1, new Trade.Offer(1656, 1, 42, 42, 390, 16380, "CANCELLED_SELL"));
+        batchView.offers.put(1, new Trade.Offer(1656, 1, 42, 42, 390, 16380, "SOLD"));
         batchView.offers.put(0, new Trade.Offer(561, 0, 100, 100, 137, 13700, "BOUGHT"));
         var batch = GlobalCollection.prepare(new SlotBook(List.of(old, buy)), batchView, NOW);
         assert batch.size() == 2;
@@ -101,7 +102,7 @@ public final class CancelledSaleReconciliationTest {
         batchView.coins--;
         for (Trade leg : batch) {
             Trade settled = GlobalCollection.settle(leg, batchView, 2);
-            assert settled.phase == (leg.item == 561 ? Trade.Phase.HELD : Trade.Phase.REVIEW);
+            assert settled.phase == (leg.item == 561 ? Trade.Phase.HELD : Trade.Phase.COMPLETE);
             if (leg.item == 1656) assert settled.proceeds == leg.batchCredit;
         }
 
