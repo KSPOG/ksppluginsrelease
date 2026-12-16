@@ -246,7 +246,8 @@ final class GlobalCollection {
             expected += t.batchCredit;
         }
         long extra = v.coins - expected;
-        if (extra <= 0 || verifiedSubset(rows, v, extra).isEmpty()) return null;
+        if (extra <= 0 || verifiedSubset(rows, v, extra).size()
+                != rows.stream().filter(Trade::collecting).count()) return null;
         Trade found = null;
         for (Trade t : all) {
             if (t.phase != Trade.Phase.SELLING || t.offerWorld != v.world
@@ -266,6 +267,7 @@ final class GlobalCollection {
             if (found != null) return null;
             found = Trade.read(t.snapshot());
             found.earlySaleCredit += extra;
+            found.earlySaleBatchCredit = extra;
             found.earlySaleBatch = first.collectBatch;
         }
         return found;
