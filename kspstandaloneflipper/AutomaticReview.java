@@ -71,7 +71,7 @@ final class AutomaticReview {
     boolean needed(SlotBook book, StandaloneFlipperScript.View v, long now) {
         checking.clear();
         for (Trade t : book.open) {
-            if (eligible(t) && !isolated.containsKey(t.id) && !matching(t, v)
+            if (eligible(t) && !isolated.containsKey(t.id) && !t.missingStockQuarantined && !matching(t, v)
                     && t.slot < v.capacity && retries.pending(t, v.world, now) == null)
                 checking.put(t.id, t);
         }
@@ -125,6 +125,10 @@ final class AutomaticReview {
             if (proof == null || !proof.matches(t, v) || matching(t, v)) continue;
             int held = v.inventory.getOrDefault(t.item, 0);
             long banked = v.bankItems.getOrDefault(t.item, 0L);
+            if (held == 0 && banked == 0 && missingPaidPurchase(t, v) && !t.missingStockQuarantined && recovered == null) {
+                recovered = Trade.read(t.snapshot());
+                recovered.missingStockQuarantined = true;
+            }
             if (held == 0 && (missingPaidPurchase(t, v) || proof.verifiedPurchase)) {
                 isolated.put(t.id, "Reserved • inventory 0 • bank " + banked
                         + (historyItems.contains(t.item) ? " • history item seen" : "")
