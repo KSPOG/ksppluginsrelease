@@ -59,7 +59,7 @@ final class StandaloneFlipperPanel extends PluginPanel {
         JButton copilot = new JButton("Flipping Copilot live prices");
         copilot.setAlignmentX(LEFT_ALIGNMENT);
         copilot.setMaximumSize(new Dimension(Integer.MAX_VALUE, 32));
-        copilot.setToolTipText("Open the external price reference in your browser. Automated quotes remain sourced from the OSRS Wiki.");
+        copilot.setToolTipText("Open the public price reference. Select Price Source in Trading & Market Filters to use Copilot prices.");
         copilot.addActionListener(event -> {
             try {
                 if (!java.awt.Desktop.isDesktopSupported()
