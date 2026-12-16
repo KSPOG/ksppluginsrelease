@@ -150,5 +150,36 @@ public final class GlobalCollectionBatchTest {
         assert GlobalCollection.missingReceipts(List.of(refund),List.of(refund,seller,sapphire),v,2).isEmpty();
         v.coins--; v.inventory.put(1607,69);
         assert GlobalCollection.missingReceipts(List.of(refund),List.of(refund,seller,sapphire),v,2).isEmpty();
+
+        // Historical Eternal boots receipt with unrelated GP movement must
+        // neither consume that GP nor block the Dragonfire shield collection.
+        Trade boots = new Trade(13235, "Eternal boots", 1, 3911697, 4004520, 0);
+        boots.dispatched = true; boots.offerWorld = v.world;
+        boots.observe(new Trade.Offer(boots.item, boots.slot, 1, 1, boots.buy, boots.buy, "BOUGHT"));
+        boots.beginCollection(7246984);
+        boots.receiptStarted = now; boots.receiptWorld = v.world;
+        boots.review("Collection unconfirmed");
+        Trade shield = new Trade(11284, "Dragonfire shield", 1, 2553279, 2632227, 1);
+        shield.dispatched = true; shield.offerWorld = v.world;
+        Trade.Offer shieldOffer = new Trade.Offer(shield.item, shield.slot, 1, 1, shield.buy, shield.buy, "BOUGHT");
+        shield.observe(shieldOffer);
+        v.offers.clear(); v.occupied.clear(); v.inventory.clear(); v.coins = 8805283;
+        v.offers.put(shield.slot, shieldOffer);
+        SlotBook historical = new SlotBook(List.of(boots, shield));
+        assert GlobalCollection.stockOnlyReview(historical,v) == null;
+        List<Trade> fresh = GlobalCollection.prepare(historical,v,now+1000);
+        assert fresh.size()==1 && fresh.get(0).id.equals(shield.id);
+        assert GlobalCollection.live(fresh,v);
+        v.inventory.put(boots.item,1);
+        Trade stockRecovered = GlobalCollection.stockOnlyReview(historical,v);
+        assert stockRecovered != null && stockRecovered.phase == Trade.Phase.HELD;
+        assert stockRecovered.cost == 3911697 && stockRecovered.proceeds == 0;
+        assert stockRecovered.coinsBefore == 7246984;
+        assert GlobalCollection.stockOnlyReview(new SlotBook(List.of(stockRecovered,shield)),v)==null;
+        v.inventory.put(boots.item,2);
+        assert GlobalCollection.stockOnlyReview(historical,v)==null;
+        v.inventory.clear();
+        v.offers.put(boots.slot,new Trade.Offer(boots.item,boots.slot,1,1,boots.buy,boots.buy,"BOUGHT"));
+        assert !GlobalCollection.detachedReview(boots,v);
     }
 }
