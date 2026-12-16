@@ -291,8 +291,8 @@ final class SessionPolicy {
                     ? Wait.urgent(t, "material price drop") : Wait.blocked(t, "price drop");
         }
         if (q.analysis.liquidity < Math.max(1, minVolume)) {
-            // Low observed flow slows a fill rather than requiring continuous login.
-            // Never extend a scheduled stale inspection or another slot's deadline.
+            // Low liquidity alone is not evidence that the offer will fill soon.
+            // Still respect a real imminent fill and the next cancellation deadline.
             long untilStale = minutes(staleMinutes) - (now - t.updated) - 15000;
             if (untilStale <= 0 || (!offline && untilStale < 60000))
                 return Wait.blocked(t, "stale check due");
