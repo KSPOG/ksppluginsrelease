@@ -64,7 +64,7 @@ final class Trade {
     String collectBatch;
     long batchBase, batchCredit;
     // Cash already received during this sale leg via global collection.
-    long earlySaleCredit;
+    long earlySaleCredit, earlySaleBatchCredit;
     String earlySaleBatch;
     int batchSize, batchStock;
 
@@ -279,6 +279,7 @@ final class Trade {
         soldBefore = sold;
         valueBefore = saleValue;
         earlySaleCredit = 0;
+        earlySaleBatchCredit = 0;
         earlySaleBatch = null;
         abortAt = 0;
         abortSent = dispatched = false;
@@ -447,6 +448,7 @@ final class Trade {
             }
             proceeds = Math.addExact(proceeds, received);
             earlySaleCredit = 0;
+        earlySaleBatchCredit = 0;
             earlySaleBatch = null;
             if (units > 0)
                 tax = received < gross && (soldBefore == 0 || tax >= 0) ? saleValue - proceeds : -1;
@@ -524,6 +526,7 @@ final class Trade {
                 || t.reprices < 0
                 || t.reprices > 10
                 || t.cost < 0
+                || t.earlySaleBatchCredit < 0 || t.earlySaleBatchCredit > t.earlySaleCredit
                 || t.earlySaleCredit < 0 || t.earlySaleCredit > t.saleValue - t.valueBefore
                 || t.proceeds < 0
                 || t.saleValue < 0
