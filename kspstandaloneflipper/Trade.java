@@ -205,6 +205,16 @@ final class Trade {
         return !dispatched && (phase == Phase.BUY_INTENT || phase == Phase.SELL_INTENT);
     }
 
+    boolean parkExhausted(int limit, boolean capacity, int held, boolean matchingOffer) {
+        if (!capacity || recoveryHold() || !retrySale() || reprices < limit
+                || !abortSent || abortAt <= 0 || bankUnits != 0 || bankedStock
+                || receiptPhase != null || cost <= 0 || outstanding() <= 0
+                || held != outstanding() || matchingOffer) return false;
+        holdAt = abortAt;
+        reason = "Verified returned stock parked after repricing limit";
+        return true;
+    }
+
     boolean retrySale() {
         return phase == Phase.HELD && "CANCELLED_SELL".equals(terminal);
     }
@@ -246,8 +256,17 @@ final class Trade {
     void beginSale(int nextSlot, int price) {
         if (phase != Phase.HELD || outstanding() <= 0 || price <= 0 || (bankUnits > 0 && price < sell))
             throw new IllegalStateException("Invalid sale");
+        beginSale(nextSlot, price, false);
+    }
+
+    void beginSale(int nextSlot, int price, boolean finalRecoveryListing) {
+        if (phase != Phase.HELD || outstanding() <= 0 || price <= 0 || (bankUnits > 0 && price < sell))
+            throw new IllegalStateException("Invalid sale");
+        if (finalRecoveryListing && (!recoveryHold() || recoveryRelisted || price < sell
+                || !HoldRecovery.profitable(this, price)))
+            throw new IllegalStateException("Invalid final recovery listing");
         if (recoveryHold()) recoveryRelisted = true;
-        if (retrySale()) reprices++;
+        if (retrySale() && !finalRecoveryListing) reprices++;
         holdAt = 0;
         slot = nextSlot;
         sell = price;

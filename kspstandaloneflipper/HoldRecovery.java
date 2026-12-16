@@ -39,9 +39,14 @@ final class HoldRecovery {
                 && StandaloneFlipperStrategy.fresh(q.highTime, now / 1000, age);
     }
 
+    static boolean finalListing(Trade t, int price, int retries) {
+        return retries > 0 && t.reprices >= retries && !t.recoveryRelisted
+                && price >= t.sell && profitable(t, price);
+    }
+
     static boolean ready(Trade t, StandaloneFlipperMarket.Quote q, int price, long now,
             int retries, long coins) {
-        return t.recoveryHold() && !t.bankedStock && t.reprices < retries
+        return t.recoveryHold() && !t.bankedStock && (t.reprices < retries || finalListing(t, price, retries))
                 && now - t.holdAt >= 60000 && q != null && q.id == t.item
                 && !q.analysis.fiveMinuteOnly && Math.min(q.lowTime, q.highTime) > t.holdAt / 1000
                 && price <= q.high && profitable(t, price) && coins >= 0

@@ -1333,6 +1333,7 @@ public final class StandaloneFlipperScript extends Script {
         int sell = resaleTarget(t, q);
         if (sell <= 0) return 0;
         int target = Math.max(HoldRecovery.floor(t), sell);
+        if (t.reprices >= retryLimit()) target = Math.max(target, t.sell);
         return HoldRecovery.ready(t, q, target, now, retryLimit(), v.coins) ? target : 0;
     }
 
@@ -1368,8 +1369,8 @@ public final class StandaloneFlipperScript extends Script {
         if (view == null || !book.stable(view) || book.isolated.size() > 0
                 || book.hasReadyCollection(view))
             return new SessionPolicy.Wait(0, "Managed offers or collections not confirmed unchanged");
-        if (book.open.stream().anyMatch(t -> t.collecting() || t.awaitingReceipt()
-                || t.uncertainIntent() || t.abortAt != 0 || !t.terminal.isEmpty()))
+        if (book.open.stream().anyMatch(t -> !t.recoveryHold() && (t.collecting() || t.awaitingReceipt()
+                || t.uncertainIntent() || t.abortAt != 0 || !t.terminal.isEmpty())))
             return new SessionPolicy.Wait(0, "Transaction receipt or cancellation unresolved");
         if (book.open.stream().anyMatch(t -> t.phase == Trade.Phase.REVIEW || t.bankedStock
                 || t.stockReview()))
@@ -1933,7 +1934,7 @@ public final class StandaloneFlipperScript extends Script {
                                 + " / committed " + SlotBook.exposure(t) + " GP"
                                 + (quote == null ? " / no quote" : " / high " + quote.high + " GP")
                                 + (t.bankedStock ? " / awaiting withdrawal"
-                                    : t.reprices >= retryLimit() ? " / repricing disabled or exhausted"
+                                    : t.reprices >= retryLimit() && price == 0 ? " / waiting for final recovery price or retry setting"
                                     : book.entrySlots(v) == 0 ? " / waiting for slot"
                                     : price == 0 ? " / waiting for verified recovery" : " / relist " + price + " GP")});
                         continue;
@@ -2124,6 +2125,18 @@ public final class StandaloneFlipperScript extends Script {
         if (lateReceipt.sampling()) {
             report("Confirming delayed collection evidence");
             return;
+        }
+        // Migrate already verified HELD rows without altering cost or proceeds.
+        for (Trade position : positions.open) {
+            Trade parked = Trade.read(position.snapshot());
+            if (parked.parkExhausted(retryLimit(), positions.canPark(),
+                    v.inventory.getOrDefault(position.item, 0), AutomaticReview.matching(position, v)
+                            || v.occupied.contains(position.item))) {
+                active = parked;
+                persist();
+                report(parked.name + " - " + parked.reason);
+                return;
+            }
         }
         if (valid) compareOpportunity(v, now);
         Trade next =
@@ -2837,7 +2850,7 @@ public final class StandaloneFlipperScript extends Script {
                 }
             }
             Trade checkpoint = trades.get(t.id);
-            t.beginSale(slot.ordinal(), price);
+            t.beginSale(slot.ordinal(), price, recovery && HoldRecovery.finalListing(t, price, retryLimit()));
             t.legStarted = now;
             if (t.firstSaleAt == 0) {
                 t.firstSaleAt = now;
