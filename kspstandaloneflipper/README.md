@@ -1,3 +1,15 @@
+# KSP Standalone GE Flipper 4.7.41
+
+## Global collection batch checkpoint recovery
+
+- Permit verified pending multi-offer collection batches to expand when additional terminal GE offers appear, retaining the original receipt group identity.
+- Tolerate intermediate, durably journaled batch-size changes during Source Loader interruption while rejecting mismatched receipt identity, world, baseline GP or timestamp.
+- Rebuild interrupted membership checkpoints against live unchanged terminal offers. Never dispatch Collect until the recovered batch membership and size checkpoints agree.
+- Add regression coverage for two-to-three offer expansion and intermediate checkpoint replay.
+- Global collection continues to use only the overview Collect to inventory widget (30474246); it does not collect to bank or use individual slots.
+
+**Validation:** Full Java 11 compile and regression execution require checksum-pinned Microbot 2.6.74 and KSP Source Loader 2.3.3 JARs. Do not treat source-only review as full validation.
+
 # KSP Standalone GE Flipper 4.7.32
 
 ## Smart Logout reliability (v4.7.32)
