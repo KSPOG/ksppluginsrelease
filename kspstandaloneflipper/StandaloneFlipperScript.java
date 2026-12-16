@@ -1440,7 +1440,7 @@ public final class StandaloneFlipperScript extends Script {
                 }
                 View check = snapshot();
                 if (check == null || check.world <= 0 || !Objects.equals(account, check.name)
-                        || !book.stable(check) || !retryAfter.isEmpty()
+                        || !book.stable(check)
                         || !sessionAllowed()
                         || !config.smartWaiting()
                         || !profile.equals(profileId())
@@ -2192,9 +2192,15 @@ public final class StandaloneFlipperScript extends Script {
                                             : "No eligible fresh quote");
             return;
         }
-        if (!positions.stable(v) || !retryAfter.isEmpty()) {
-            report(positions.isolated.isEmpty() ? "Waiting for blocked slot retry"
+        if (!positions.stable(v)) {
+            report(positions.isolated.isEmpty() ? "Waiting for offer reconciliation"
                     : positions.isolated.size() + " reviews isolated - exposure reserved");
+            return;
+        }
+        // Retry cooldowns only defer a failed interaction. Once every GE offer is
+        // confirmed unchanged they must not suppress the independent logout clock.
+        if (!retryAfter.isEmpty() && !config.smartWaiting()) {
+            report("Waiting for blocked slot retry");
             return;
         }
         Trade latest =
