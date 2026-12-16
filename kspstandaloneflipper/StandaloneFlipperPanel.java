@@ -97,6 +97,7 @@ final class StandaloneFlipperPanel extends PluginPanel {
         disclosure.setToolTipText("Expand or collapse " + heading.toLowerCase(Locale.ROOT));
         section.add(disclosure);
         JTextArea area = new JTextArea(2, 18);
+        configurePassiveText(area);
         area.setEditable(false);
         area.setLineWrap(true);
         area.setWrapStyleWord(true);
@@ -165,11 +166,18 @@ final class StandaloneFlipperPanel extends PluginPanel {
         set(recentActivity, events.isEmpty() ? "No activity recorded yet" : String.join("\n", events));
     }
 
-    private static void set(JTextArea target, String value) {
-        if (!value.equals(target.getText())) {
-            target.setText(value);
-            target.setCaretPosition(0);
-        }
+    // These text areas sit inside RuneLite's shared sidebar viewport. Document
+    // refreshes must not scroll that viewport to the caret of each section.
+    static void configurePassiveText(JTextArea area) {
+        javax.swing.text.DefaultCaret caret = new javax.swing.text.DefaultCaret();
+        caret.setUpdatePolicy(javax.swing.text.DefaultCaret.NEVER_UPDATE);
+        area.setCaret(caret);
+    }
+
+    static void set(JTextArea target, String value) {
+        if (value.equals(target.getText())) return;
+        target.setText(value);
+        // No caret repositioning or viewport writes during periodic updates.
     }
 
     private static String gp(long value) {
