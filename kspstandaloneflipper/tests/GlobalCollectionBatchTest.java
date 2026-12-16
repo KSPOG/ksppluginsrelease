@@ -64,7 +64,8 @@ public final class GlobalCollectionBatchTest {
         v.inventory.put(first.item, first.batchStock);
         assert GlobalCollection.verifiedSubset(List.of(first,second),v).size()==1;
         v.coins += 1085;
-        assert GlobalCollection.verifiedSubset(List.of(first,second),v).isEmpty();
+        assert GlobalCollection.verifiedSubset(List.of(first,second),v).size()==1;
+        assert GlobalCollection.verifiedSubset(List.of(first,second),v).get(0).batchCredit==0;
         v.coins -= 1085;
         Trade partial = GlobalCollection.settle(first,v,2);
         assert GlobalCollection.verifiedSubset(List.of(partial,second),v).isEmpty();
