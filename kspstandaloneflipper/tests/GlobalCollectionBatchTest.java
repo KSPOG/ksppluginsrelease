@@ -96,5 +96,37 @@ public final class GlobalCollectionBatchTest {
         assert GlobalCollection.verifiedSubset(List.of(sale,purchase),v).stream()
                 .noneMatch(t -> t.id.equals(sale.id));
 
+
+        // Live report: 511 cancelled Chaos runes plus five Death rune fills.
+        Trade refund = new Trade(562, "Chaos rune", 511, 101, 105, 0);
+        refund.phase = Trade.Phase.COLLECT_BUY;
+        refund.terminal = "CANCELLED_BUY";
+        refund.collectBatch = "partial-sale-regression";
+        refund.batchSize = 1; refund.batchBase = 227728;
+        refund.receiptStarted = now; refund.receiptWorld = v.world;
+        refund.batchCredit = 51611; refund.coinsBefore = refund.batchBase;
+        Trade seller = new Trade(560, "Death rune", 221, 214, 221, 1);
+        seller.phase = Trade.Phase.SELLING; seller.dispatched = true;
+        seller.offerWorld = v.world; seller.purchased = 221; seller.cost = 47294;
+        seller.sold = 5; seller.saleValue = 1105;
+        v.inventory.clear(); v.offers.clear(); v.coins = 280424;
+        v.offers.put(1, new Trade.Offer(560,1,221,5,221,1105,"SELLING"));
+        assert GlobalCollection.verifiedSubset(List.of(refund),v).isEmpty();
+        Trade early = GlobalCollection.earlySaleReceipt(List.of(refund),List.of(refund,seller),v);
+        assert early != null && early.earlySaleCredit == 1085;
+        early = Trade.read(early.snapshot());
+        assert early.earlySaleBatchCredit == 1085;
+        assert GlobalCollection.earlySaleReceipt(List.of(refund),List.of(refund,early),v) == null;
+        assert GlobalCollection.verifiedSubset(List.of(refund),v,early.earlySaleBatchCredit).size()==1;
+        assert GlobalCollection.settle(refund,v,2).phase == Trade.Phase.CANCELLED;
+        // Final sale credits only the remaining units; profit counts all proceeds once.
+        early.observe(new Trade.Offer(560,1,221,221,221,48841,"SOLD"));
+        v.offers.put(1,new Trade.Offer(560,1,221,221,221,48841,"SOLD"));
+        List<Trade> finalSale = GlobalCollection.prepare(new SlotBook(List.of(early)),v,now+1000);
+        assert finalSale.size()==1 && finalSale.get(0).batchCredit==46872;
+        v.offers.clear(); v.coins += 46872;
+        Trade finished = GlobalCollection.settle(finalSale.get(0),v,2);
+        assert finished.phase==Trade.Phase.COMPLETE && finished.proceeds==47957;
+        assert finished.earlySaleCredit==0;
     }
 }
