@@ -164,9 +164,9 @@ final class SessionPolicy {
     }
 
     static long checkAt(SlotBook positions, long onlineSince, int delay) {
-        long latest = onlineSince;
-        for (Trade position : positions.active) latest = Math.max(latest, position.updated);
-        return latest + minutes(delay);
+        // Offer progress is not a new online session. Keep the deadline anchored
+        // to login so busy slots cannot postpone the next departure check indefinitely.
+        return onlineSince > 0 ? onlineSince + minutes(delay) : Long.MAX_VALUE;
     }
 
     static String countdown(long deadline, long now) {
@@ -184,7 +184,7 @@ final class SessionPolicy {
             boolean smart,
             int delay) {
         return decideAt(t, now, cancel, staleMinutes, smart,
-                Math.max(t.updated, onlineSince) + minutes(delay));
+                onlineSince > 0 ? onlineSince + minutes(delay) : Long.MAX_VALUE);
     }
 
     static Action decideAt(Trade t, long now, boolean cancel, int staleMinutes,
