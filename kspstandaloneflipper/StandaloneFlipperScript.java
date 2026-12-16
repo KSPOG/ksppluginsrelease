@@ -1353,6 +1353,34 @@ public final class StandaloneFlipperScript extends Script {
         });
     }
 
+    /** The scheduler has already reconciled every managed slot against a live snapshot. */
+    private SessionPolicy.Wait departureWait(View view, long now) {
+        if (transfer != null || withdrawing != null || closingBank || bankReceipts.sampling()
+                || lateReceipt.sampling() || automaticReview.opening || automaticReview.sampling()
+                || returningOffer.sampling() || orphan != null || exchangeReturn.pending())
+            return new SessionPolicy.Wait(0, "Bank, receipt or return verification pending");
+        if (view == null || !book.stable(view) || book.isolated.size() > 0
+                || book.hasReadyCollection(view))
+            return new SessionPolicy.Wait(0, "Managed offers or collections not confirmed unchanged");
+        if (book.open.stream().anyMatch(t -> t.collecting() || t.awaitingReceipt()
+                || t.uncertainIntent() || t.abortAt != 0 || !t.terminal.isEmpty()))
+            return new SessionPolicy.Wait(0, "Transaction receipt or cancellation unresolved");
+        AdaptivePolicy p = policy(book);
+        if (book.active.isEmpty())
+            return new SessionPolicy.Wait(SessionPolicy.minutes(p.restMinutes), "Verified recovery holds");
+        return SessionPolicy.Wait.shortest(book, t -> {
+            StandaloneFlipperMarket.Quote q = market.quote(t.item);
+            AdaptivePolicy.Rules r = q == null ? null : p.rules(q);
+            return SessionPolicy.departure(t, q, now,
+                    r == null ? 120 : r.age, r == null ? 1 : r.volume,
+                    r == null ? config.crashPercent() : r.crash,
+                    threshold(p, t, now), p.restMinutes,
+                    config.abortStale(),
+                    r != null && r.deviation > 0 && p.observedDeviation(q) > r.deviation,
+                    protectedSale(t));
+        });
+    }
+
     private String loginBlocker() {
         if (LoginManager.inputHeld()) return "User input or pause";
         if (LoginManager.isLoginAttemptActive()) return "Login already active";
@@ -1372,6 +1400,12 @@ public final class StandaloneFlipperScript extends Script {
         long checkAt = SessionPolicy.checkAt(book, onlineSince, delay);
         SessionPolicy.Action action =
                 SessionPolicy.decideAt(t, now, config.abortStale(), staleMinutes(t), smart, checkAt);
+        // A scheduled session check spans the entire book, not merely the last
+        // selected slot. Do not ignore a newly terminal or unconfirmed transaction.
+        if (smart && now >= checkAt && action == SessionPolicy.Action.MONITOR
+                && t.terminal.isEmpty() && !t.collecting() && t.abortAt == 0
+                && (t.phase == Trade.Phase.BUYING || t.phase == Trade.Phase.SELLING))
+            action = SessionPolicy.Action.LOGOUT;
         if (t.recoveryHold() && action == SessionPolicy.Action.MONITOR) {
             boolean looking = book.entrySlots(freeSlots, capacity) > 0 && freeInventory >= 2
                     && !research.paused() && capital() > 0 && !Rs2Bank.isOpen();
@@ -1414,7 +1448,8 @@ public final class StandaloneFlipperScript extends Script {
                 return;
             case LOGOUT:
                 sessionAction = "Logout check";
-                SessionPolicy.Wait wait = marketWait(now);
+                View departureSnapshot = snapshot();
+                SessionPolicy.Wait wait = departureWait(departureSnapshot, now);
                 if (wait.millis == 0) {
                     stayOnline(wait.reason);
                     return;
@@ -1453,13 +1488,14 @@ public final class StandaloneFlipperScript extends Script {
                     return;
                 }
                 long decision = System.currentTimeMillis();
-                wait = marketWait(decision);
+                wait = departureWait(check, decision);
                 blocker = loginBlocker();
                 if (wait.millis == 0 || blocker != null) {
                     stayOnline(blocker == null ? wait.reason : blocker);
                     return;
                 }
-                if (!sessionAllowed() || !config.smartWaiting()) return;
+                if (!sessionAllowed() || !config.smartWaiting()
+                        || rest.phase != SessionPolicy.Rest.Phase.ONLINE) return;
                 rest.start(profile, check.world, decision, decision + wait.millis);
                 LOG.info(
                         "Standalone Flipper | smart wait offers={} limiting={} seconds={}",
@@ -2196,6 +2232,18 @@ public final class StandaloneFlipperScript extends Script {
         if (!positions.stable(v)) {
             report(positions.isolated.isEmpty() ? "Waiting for offer reconciliation"
                     : positions.isolated.size() + " reviews isolated - exposure reserved");
+            return;
+        }
+        // Smart Logout must not be gated by the scheduler's chosen slot. All
+        // unchanged standing offers are reviewed together after reconciliation.
+        if (config.smartWaiting() && !exchangeReturn.pending()
+                && now >= SessionPolicy.checkAt(positions, onlineSince, policy(positions).waitMinutes)
+                && positions.active.stream().anyMatch(t ->
+                        t.phase == Trade.Phase.BUYING || t.phase == Trade.Phase.SELLING)) {
+            Trade latest = positions.active.stream()
+                    .max(Comparator.comparingLong(t -> t.updated)).orElse(positions.active.get(0));
+            select(latest);
+            monitor(active, now);
             return;
         }
         // Retry cooldowns only defer a failed interaction. Once every GE offer is
