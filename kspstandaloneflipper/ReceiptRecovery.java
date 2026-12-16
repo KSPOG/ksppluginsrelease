@@ -83,6 +83,7 @@ final class ReceiptRecovery {
         balances.remove(next.id);
         if (next.bankReceipt) return; // A bank credit cannot move an inventory GP baseline.
         if (next.awaitingReceipt()) {
+            if (next.detachedBatchReceipt) return;
             balances.put(next.id, before);
             return;
         }
@@ -115,7 +116,7 @@ final class ReceiptRecovery {
         confirmedId = null;
         Trade ready = null;
         for (Trade t : book.open) {
-            if (!t.awaitingReceipt()) continue;
+            if (!t.awaitingReceipt() || t.detachedBatchReceipt) continue;
             Long base = balances.get(t.id);
             // Stock-only sales are checkpointed at collection; a missing shared
             // debit ledger is irrelevant only when no GP-bearing receipt competes.
@@ -161,6 +162,7 @@ final class ReceiptRecovery {
         StringBuilder key = new StringBuilder();
         for (Trade t : book.open) {
             if (!t.awaitingReceipt() || !t.expectsCredit()) continue;
+            if (t.detachedBatchReceipt) return null;
             Long gp = balances.get(t.id);
             if (gp == null || gp < 0 || gp > Integer.MAX_VALUE || (base >= 0 && base != gp)
                     || t.receiptPhase != Trade.Phase.COLLECT_BUY || t.receiptWorld != v.world

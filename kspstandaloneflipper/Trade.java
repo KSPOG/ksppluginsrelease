@@ -60,6 +60,7 @@ final class Trade {
     Long bankStockBefore, bankCoinsBefore;
     boolean bankedStock, bankReceipt;
     boolean missingStockQuarantined;
+    boolean detachedBatchReceipt; // Disputed batch GP must not be inferred from later balances.
     int receiptWorld;
     long receiptStarted;
     String collectBatch;

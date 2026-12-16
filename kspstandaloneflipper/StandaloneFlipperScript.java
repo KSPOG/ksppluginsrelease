@@ -3090,6 +3090,13 @@ public final class StandaloneFlipperScript extends Script {
             if (!GlobalCollection.live(rows, v)) {
                 List<Trade> expanded = GlobalCollection.expand(book, rows, v, now);
                 if (expanded.isEmpty()) {
+                    Trade detached = GlobalCollection.detachExpired(rows, v, now);
+                    if (detached != null) {
+                        active = detached;
+                        persist();
+                        report("Detached unresolved receipt - " + detached.name + " (capital reserved)");
+                        return true;
+                    }
                     report("Global collection pending - " + GlobalCollection.pendingBlocker(rows, v));
                     return true;
                 }
