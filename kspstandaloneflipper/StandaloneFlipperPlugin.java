@@ -21,7 +21,7 @@ import javax.swing.SwingUtilities;
         enabledByDefault = false,
         isExternal = true)
 public final class StandaloneFlipperPlugin extends Plugin {
-    public static final String VERSION = "4.7.34";
+    public static final String VERSION = "4.7.35";
     @Inject private StandaloneFlipperScript script;
     @Inject private StandaloneFlipperOverlay overlay;
     @Inject private OverlayManager overlays;
