@@ -111,6 +111,55 @@ final class GlobalCollection {
         return rows;
     }
 
+    /**
+     * Replan an unreceived batch when additional terminal offers appear.
+     * Every old leg must still be physically present, with the original
+     * account balance and no inventory receipt. Never infer a partial credit.
+     */
+    static List<Trade> expand(SlotBook book, List<Trade> old,
+                              StandaloneFlipperScript.View v, long now) {
+        if (old.isEmpty() || old.size() != old.get(0).batchSize) return List.of();
+        Trade first = old.get(0);
+        if (first.collectBatch == null || v.coins != first.batchBase) return List.of();
+        for (Trade t : old) {
+            if (!t.collecting() || !first.collectBatch.equals(t.collectBatch)
+                    || t.batchBase != first.batchBase || t.batchSize != first.batchSize
+                    || t.receiptWorld != v.world || !t.sameCollection(v.offers.get(t.slot))
+                    || v.inventory.containsKey(t.item)) return List.of();
+        }
+        List<Trade> fresh = prepare(book, v, now);
+        if (fresh.size() <= old.size()) return List.of();
+        for (Trade t : old) {
+            Trade replacement = fresh.stream().filter(n -> n.id.equals(t.id)).findFirst().orElse(null);
+            if (replacement == null || replacement.batchCredit != t.batchCredit
+                    || replacement.batchStock != t.batchStock) return List.of();
+        }
+        if (!live(fresh, v)) return List.of();
+        return fresh;
+    }
+
+    static String pendingBlocker(List<Trade> rows, StandaloneFlipperScript.View v) {
+        if (rows.isEmpty()) return "No persisted collection members";
+        Trade first = rows.get(0);
+        if (rows.size() != first.batchSize) return "Incomplete collection checkpoint";
+        long expected = first.batchBase;
+        for (Trade t : rows) expected += t.batchCredit;
+        if (v.coins != first.batchBase && v.coins != expected)
+            return "GP mismatch: actual=" + v.coins + " before=" + first.batchBase + " expected=" + expected;
+        for (Trade t : rows) {
+            Trade.Offer offer = v.offers.get(t.slot);
+            int stock = v.inventory.getOrDefault(t.item, 0);
+            if (t.receiptWorld != v.world) return t.name + " - receipt world mismatch";
+            if (offer != null && !t.sameCollection(offer)) return t.name + " - offer changed";
+            if (offer == null && stock != t.batchStock)
+                return t.name + " - received stock=" + stock + " expected=" + t.batchStock;
+            if (offer != null && stock != 0) return t.name + " - offer and inventory both present";
+        }
+        if (v.offers.values().stream().filter(GlobalCollection::terminal).count() > rows.size())
+            return "Additional completed offers require batch expansion";
+        return "Collection evidence incomplete or inventory capacity insufficient";
+    }
+
     static boolean live(List<Trade> rows, StandaloneFlipperScript.View v) {
         if (rows.isEmpty() || rows.size() != rows.get(0).batchSize
                 || v.coins != rows.get(0).batchBase) return false;
