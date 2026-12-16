@@ -44,6 +44,24 @@ public final class MarketTest {
                 && !config.allowMembers()
                 && config.excludedIds().isEmpty()
                 && !config.execute();
+        var copilot = new CopilotMarketProtocol.Snapshot(java.util.Map.of(
+                100, new CopilotMarketProtocol.Price(100, 150, 990, 995),
+                101, new CopilotMarketProtocol.Price(100, 2147483648L, 990, 995),
+                102, new CopilotMarketProtocol.Price(100, 150, 990, 1001),
+                103, new CopilotMarketProtocol.Price(0, 150, 990, 995)), 1000);
+        JsonObject selectedPrices = StandaloneFlipperMarket.copilotLatest(copilot, 1000);
+        assert selectedPrices.size() == 1;
+        JsonObject selectedPrice = selectedPrices.getAsJsonObject("100");
+        assert selectedPrice.get("low").getAsInt() == 100;
+        assert selectedPrice.get("high").getAsInt() == 150;
+        assert selectedPrice.get("lowTime").getAsInt() == 990;
+        assert selectedPrice.get("highTime").getAsInt() == 995;
+        try (var market = new StandaloneFlipperMarket(path -> { throw new AssertionError("Unexpected network access"); })) {
+            market.priceSource = () -> StandaloneFlipperConfig.PriceSource.FLIPPING_COPILOT;
+            assert market.quotes().isEmpty() && market.quote(100) == null;
+            assert market.ageSeconds() == -1;
+            assert market.status().contains("Flipping Copilot");
+        }
         System.out.println("Market timestamps, membership, deviation and config passed");
     }
 }

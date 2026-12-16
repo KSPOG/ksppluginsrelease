@@ -111,13 +111,40 @@ final class StandaloneFlipperMarket implements AutoCloseable {
     volatile java.util.function.Supplier<StandaloneFlipperConfig.PriceSource> priceSource =
             () -> StandaloneFlipperConfig.PriceSource.OSRS_WIKI;
 
-    private boolean wikiSelected() {
-        return priceSource.get() == StandaloneFlipperConfig.PriceSource.OSRS_WIKI;
+    private final CopilotPriceFeed copilot = new CopilotPriceFeed();
+    private volatile StandaloneFlipperConfig.PriceSource selectedSource =
+            StandaloneFlipperConfig.PriceSource.OSRS_WIKI;
+    private volatile StandaloneFlipperConfig.PriceSource publishedSource =
+            StandaloneFlipperConfig.PriceSource.OSRS_WIKI;
+    private volatile long publishedConnection, observedConnection;
+
+    private StandaloneFlipperConfig.PriceSource requestedProvider() {
+        StandaloneFlipperConfig.PriceSource requested = priceSource.get();
+        return requested == null ? StandaloneFlipperConfig.PriceSource.OSRS_WIKI : requested;
+    }
+
+    private static boolean isCopilot(StandaloneFlipperConfig.PriceSource provider) {
+        return provider == StandaloneFlipperConfig.PriceSource.FLIPPING_COPILOT;
+    }
+
+    private synchronized boolean selectProvider(StandaloneFlipperConfig.PriceSource provider) {
+        if (executor.isShutdown() || selectedSource == provider) return false;
+        publishedSource = null;
+        selectedSource = provider;
+        publishedConnection = observedConnection = 0;
+        quotes = Collections.emptyMap();
+        updated = volumeExpiry = 0;
+        fiveMinuteSnapshot = false;
+        risk = archive ? RiskModel.PENDING : RiskModel.EMPTY;
+        marketStatus = "Waiting for provider data";
+        return true;
     }
 
     private boolean usable() {
-        if (!wikiSelected()) return false;
+        StandaloneFlipperConfig.PriceSource provider = requestedProvider();
+        if (publishedSource != provider) return false;
         long now = clock.getAsLong();
+        if (isCopilot(provider) && !copilot.ready(publishedConnection, now / 1000)) return false;
         return updated > 0
                 && now >= updated
                 && now - updated <= 180000
@@ -127,12 +154,26 @@ final class StandaloneFlipperMarket implements AutoCloseable {
     private volatile String marketStatus = "Waiting for first download";
 
     String status() {
-        if (!wikiSelected()) return "Flipping Copilot - automated feed unavailable";
+        StandaloneFlipperConfig.PriceSource provider = requestedProvider();
+        if (isCopilot(provider)) {
+            long now = clock.getAsLong() / 1000;
+            String connectionStatus = copilot.status(now);
+            if (selectedSource != provider) return "Flipping Copilot - Connecting";
+            if (!"Connected".equals(connectionStatus)) return "Flipping Copilot - " + connectionStatus;
+            if (publishedSource != provider || !copilot.ready(publishedConnection, now))
+                return "Flipping Copilot - Connected, " + marketStatus + " (awaiting validated Wiki volumes)";
+            return "Flipping Copilot - " + (usable() ? marketStatus : "Stale - " + marketStatus)
+                    + " (Wiki metadata/volumes)";
+        }
+        if (selectedSource != provider || publishedSource != provider)
+            return "OSRS Wiki - " + (selectedSource == provider ? marketStatus : "Waiting for refresh");
         return updated > 0 && !usable() ? "Stale - " + marketStatus : marketStatus;
     }
 
     long ageSeconds() {
-        if (!wikiSelected()) return -1;
+        StandaloneFlipperConfig.PriceSource provider = requestedProvider();
+        if (publishedSource != provider || isCopilot(provider)
+                && !copilot.ready(publishedConnection, clock.getAsLong() / 1000)) return -1;
         return updated == 0 ? -1 : Math.max(0, (clock.getAsLong() - updated) / 1000);
     }
 
@@ -244,6 +285,17 @@ final class StandaloneFlipperMarket implements AutoCloseable {
     }
 
     private void poll() {
+        StandaloneFlipperConfig.PriceSource provider = requestedProvider();
+        if (selectProvider(provider)) health.refreshSoon();
+        copilot.tick(isCopilot(provider));
+        if (isCopilot(provider)) {
+            CopilotPriceFeed.View view = copilot.current(clock.getAsLong() / 1000);
+            if (view == null) return;
+            if (observedConnection != view.connection) {
+                observedConnection = view.connection;
+                health.refreshSoon();
+            }
+        }
         if (!health.begin(System.nanoTime())) return;
         long before = failures;
         boolean completed = false;
@@ -532,17 +584,30 @@ final class StandaloneFlipperMarket implements AutoCloseable {
         return value != null && value.isJsonObject() ? value.getAsJsonObject() : null;
     }
 
+    /** Translate only verified OSRS price pairs; never substitute Wiki prices for missing rows. */
+    static JsonObject copilotLatest(CopilotMarketProtocol.Snapshot snapshot, long now) {
+        JsonObject latest = new JsonObject();
+        for (Map.Entry<Integer, CopilotMarketProtocol.Price> entry : snapshot.prices.entrySet()) {
+            CopilotMarketProtocol.Price price = entry.getValue();
+            if (!price.valid(now)) continue;
+            JsonObject row = new JsonObject();
+            row.addProperty("low", price.low);
+            row.addProperty("high", price.high);
+            row.addProperty("lowTime", price.lowTime);
+            row.addProperty("highTime", price.highTime);
+            latest.add(Integer.toString(entry.getKey()), row);
+        }
+        return latest;
+    }
+
     void refresh() {
         if (executor.isShutdown()) return;
-        if (!wikiSelected()) {
-            synchronized (this) {
-                quotes = Collections.emptyMap();
-                updated = 0;
-                risk = RiskModel.EMPTY;
-                marketStatus = "Flipping Copilot - automated feed unavailable";
-            }
-            return;
-        }
+        StandaloneFlipperConfig.PriceSource provider = requestedProvider();
+        selectProvider(provider);
+        boolean fromCopilot = isCopilot(provider);
+        copilot.tick(fromCopilot);
+        CopilotPriceFeed.View view = fromCopilot ? copilot.current(clock.getAsLong() / 1000) : null;
+        if (fromCopilot && view == null) return;
         attempts++;
         long started = System.nanoTime();
         JsonObject previousHour = cachedHour;
@@ -551,7 +616,8 @@ final class StandaloneFlipperMarket implements AutoCloseable {
             long now = clock.getAsLong();
             boolean renew = mapping == null || now < mappingAt || now - mappingAt > 21600000;
             JsonArray candidates = renew ? source.fetch("mapping").getAsJsonArray() : mapping;
-            JsonObject latest = source.fetch("latest").getAsJsonObject().getAsJsonObject("data");
+            JsonObject latest = fromCopilot ? copilotLatest(view.snapshot, now / 1000)
+                    : source.fetch("latest").getAsJsonObject().getAsJsonObject("data");
             JsonObject hourly = hourly();
             boolean degraded = hourly == null;
             long fiveStart = completedStart(clock.getAsLong() / 1000, FIVE_MINUTES);
@@ -649,7 +715,8 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                 next.values().removeIf(q -> !freshSides(q, observed));
             }
             if (next.isEmpty()) throw new IllegalStateException("Empty market snapshot");
-            if (executor.isShutdown()) return;
+            if (executor.isShutdown() || requestedProvider() != provider
+                    || fromCopilot && !copilot.ready(view.connection, clock.getAsLong() / 1000)) return;
             long expires = degraded ? fiveStart + 2L * FIVE_MINUTES - 1 : hourExpiry(cachedStamp);
             if (clock.getAsLong() / 1000 > expires)
                 throw new IllegalStateException("Volume expired during refresh");
@@ -657,7 +724,8 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                     : degraded ? tape.fallbackRisk(next.values(), clock.getAsLong(), fiveStart)
                     : tape.risk(next.values(), clock.getAsLong(), false);
             synchronized (this) {
-                if (executor.isShutdown() || !wikiSelected()) return;
+                if (executor.isShutdown() || requestedProvider() != provider
+                        || fromCopilot && !copilot.ready(view.connection, clock.getAsLong() / 1000)) return;
                 // A degraded first refresh without persisted risk evidence is not
                 // sufficient to authorize unrestricted adaptive capital.
                 risk = archive && riskSnapshot == RiskModel.EMPTY ? RiskModel.PENDING : riskSnapshot;
@@ -669,6 +737,8 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                 volumeExpiry = expires;
                 quotes = Collections.unmodifiableMap(next);
                 updated = clock.getAsLong();
+                publishedConnection = fromCopilot ? view.connection : 0;
+                publishedSource = provider;
                 marketStatus = degraded ? "Degraded - verified 5m only" + (latePublication ? " (hour delayed)" : "")
                         : "delayed 1h".equals(hourMode) ? "Ready - delayed 1h"
                         : recent.size() == 0 ? "Ready - 1h only" : "Ready";
@@ -680,8 +750,9 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                     updated / 1000 - (degraded ? fiveStart : cachedStamp),
                     recent.size());
             LOG.info(
-                    "Standalone Flipper | market ready mapping={} latest={} hourly={}"
+                    "Standalone Flipper | market ready provider={} mapping={} latest={} hourly={}"
                             + " usableQuotes={} elapsedMs={}",
+                    provider,
                     mapping.size(),
                     latest.size(),
                     degraded ? 0 : hourly.size(),
@@ -718,6 +789,7 @@ final class StandaloneFlipperMarket implements AutoCloseable {
     @Override
     public synchronized void close() {
         executor.shutdownNow();
+        copilot.close();
         bindPaper(null, false);
         quotes = Collections.emptyMap();
         risk = RiskModel.EMPTY;

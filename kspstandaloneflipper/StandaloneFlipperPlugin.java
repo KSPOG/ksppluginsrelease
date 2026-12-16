@@ -13,7 +13,7 @@ import javax.swing.SwingUtilities;
 
 @PluginDescriptor(
         name = "<html>[<font color=#b8f704>KSP</font>] Standalone GE Flipper",
-        description = "Independent Wiki market scanner and multi-slot flipper",
+        description = "Independent public market scanner and multi-slot flipper",
         tags = {"ge", "flipping", "ksp"},
         authors = {"KSP"},
         version = StandaloneFlipperPlugin.VERSION,
@@ -21,7 +21,7 @@ import javax.swing.SwingUtilities;
         enabledByDefault = false,
         isExternal = true)
 public final class StandaloneFlipperPlugin extends Plugin {
-    public static final String VERSION = "4.7.30";
+    public static final String VERSION = "4.7.31";
     @Inject private StandaloneFlipperScript script;
     @Inject private StandaloneFlipperOverlay overlay;
     @Inject private OverlayManager overlays;

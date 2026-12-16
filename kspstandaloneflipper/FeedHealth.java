@@ -22,6 +22,11 @@ final class FeedHealth {
         return true;
     }
 
+    /** Provider changes and newly connected streams may request one immediate refresh. */
+    synchronized void refreshSoon() {
+        if (owner == null) scheduled = false;
+    }
+
     synchronized boolean finishDownload() {
         downloading = false;
         return !overdue;
