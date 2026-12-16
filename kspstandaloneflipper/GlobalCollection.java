@@ -216,28 +216,38 @@ final class GlobalCollection {
     }
 
     static boolean live(List<Trade> rows, StandaloneFlipperScript.View v) {
-        if (rows.isEmpty() || rows.size() != rows.get(0).batchSize
-                || rows.stream().anyMatch(t -> t.batchSize != rows.size()
-                        || !Objects.equals(t.collectBatch, rows.get(0).collectBatch)
-                        || t.receiptStarted != rows.get(0).receiptStarted
-                        || t.batchBase != rows.get(0).batchBase)
-                || v.coins != rows.get(0).batchBase) return false;
+        if (rows.isEmpty() || rows.size() != rows.get(0).batchSize) return false;
+        Trade first = rows.get(0);
+        long expected = first.batchBase, credit = 0;
+        int spaces = 0, pending = 0;
+        Set<Integer> slots = new HashSet<>(), items = new HashSet<>();
+        for (Trade t : rows) {
+            if (t.batchSize != rows.size() || !Objects.equals(t.collectBatch, first.collectBatch)
+                    || t.receiptStarted != first.receiptStarted || t.batchBase != first.batchBase
+                    || t.receiptWorld != v.world || !slots.add(t.slot) || !items.add(t.item)
+                    || t.batchCredit < 0) return false;
+            if (t.collecting()) {
+                if (!t.sameCollection(v.offers.get(t.slot)) || v.inventory.containsKey(t.item))
+                    return false;
+                pending++;
+                if (t.batchStock > 0) spaces += 2;
+                credit += t.batchCredit;
+            } else {
+                if (v.offers.containsKey(t.slot) || v.occupied.contains(t.item)
+                        || v.inventory.getOrDefault(t.item, 0) != t.batchStock) return false;
+                expected += t.batchCredit;
+            }
+        }
+        if (pending == 0 || v.coins != expected || credit > Integer.MAX_VALUE - expected)
+            return false;
         int terminal = 0;
         for (Trade.Offer o : v.offers.values()) {
             if (terminal(o)) {
                 terminal++;
-                if (rows.stream().noneMatch(t -> t.sameCollection(o))) return false;
+                if (rows.stream().noneMatch(t -> t.collecting() && t.sameCollection(o))) return false;
             } else if (!"BUYING".equals(o.state) && !"SELLING".equals(o.state)) return false;
         }
-        int spaces = 0;
-        long credit = 0;
-        for (Trade t : rows) {
-            if (!t.collecting() || t.receiptWorld != v.world || !t.sameCollection(v.offers.get(t.slot))
-                    || v.inventory.containsKey(t.item)) return false;
-            if (t.batchStock > 0) spaces += 2;
-            credit += t.batchCredit;
-        }
-        return terminal == rows.size() && spaces + (credit > 0 && v.coins == 0 ? 1 : 0) <= v.spaces;
+        return terminal == pending && spaces + (credit > 0 && v.coins == 0 ? 1 : 0) <= v.spaces;
     }
 
     static boolean received(List<Trade> rows, StandaloneFlipperScript.View v) {
