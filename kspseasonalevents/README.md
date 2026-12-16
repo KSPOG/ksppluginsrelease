@@ -1,4 +1,9 @@
-# KSP Seasonal Events v0.3.3
+# KSP Seasonal Events v0.3.4
+
+The first decoration box (ID `63574`) is player-confirmed at world tile
+`(3210, 3438, 0)`. DECORATE_GATE now uses that exact tile rather than the
+castle-gate search radius. The other three decoration locations remain
+approximate until verified in-game.
 
 Christmas decoration box: prioritize the player-confirmed native object ID
 `63574` (including its active morph) in each decoration checkpoint's local
@@ -38,8 +43,8 @@ Spider and Frost Crab, and return to Anti-Santa for the actual completion scroll
 
 **Initial guided implementation, not yet live-qualified:** exact Christmas varbits, object names,
 spawn tiles and letter-wheel widgets are not published in the supplied walkthrough or the
-available RuneLite generated definitions. Search coordinates are approximate landmarks, not
-verified NPC/object spawns. The script interacts only with recognized live targets and pauses on
+available RuneLite generated definitions. Search coordinates are approximate landmarks unless explicitly marked as
+player-verified. The script interacts only with recognized live targets and pauses on
 unknown dialogue, ambiguous boxes, or unconfirmed outcomes. Enter JOLLY manually if the lock is
 not an ordinary exact dialogue choice. Confirm a checkpoint only after verifying it in-game; the
 final checkpoint cannot be manually confirmed and requires the visible Event complete! scroll.

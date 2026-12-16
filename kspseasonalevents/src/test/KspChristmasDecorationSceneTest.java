@@ -49,14 +49,14 @@ public final class KspChristmasDecorationSceneTest {
     }
 
     public static void main(String[] args) {
-        WorldPoint anchor = new WorldPoint(3212, 3434, 0);
-        WorldPoint other = new WorldPoint(3213, 3434, 0);
+        WorldPoint anchor = new WorldPoint(3210, 3438, 0);
+        WorldPoint other = new WorldPoint(3211, 3438, 0);
         int id = KspChristmasDecorationScene.DECORATION_BOX_ID;
         GroundObject exact = box(id, anchor, true);
         GroundObject fallback = box(9999, other, true);
         Tile[][][] tiles = new Tile[1][32][40];
-        tiles[0][12][34] = tile(exact);
-        tiles[0][13][34] = tile(fallback);
+        tiles[0][10][38] = tile(exact);
+        tiles[0][11][38] = tile(fallback);
         Scene scene = proxy(Scene.class, Map.of("getTiles", tiles));
         WorldView view = proxy(WorldView.class, Map.of("getScene", scene,
                 "getBaseX", 3200, "getBaseY", 3400));
@@ -72,6 +72,15 @@ public final class KspChristmasDecorationSceneTest {
         List<Rs2TileObjectModel> candidates = KspChristmasDecorationScene.scan(client, view, anchor, 8, Set.of());
         check(candidates.size() == 1 && candidates.get(0).getId() == id,
                 "Verified raw ID must win even if name is unavailable");
+        // Simulate another same-ID box immediately adjacent: exact gate checkpoint
+        // must never select it, even when the expected tile has already been excluded.
+        tiles[0][11][38] = tile(box(id, other, true));
+        candidates = KspChristmasDecorationScene.scan(client, view, anchor, 0, Set.of());
+        check(candidates.size() == 1 && anchor.equals(candidates.get(0).getWorldLocation()),
+                "Exact gate checkpoint must target only the confirmed tile");
+        check(KspChristmasDecorationScene.scan(client, view, anchor, 0, Set.of(anchor)).isEmpty(),
+                "Exact checkpoint must not select an adjacent same-ID box");
+        tiles[0][11][38] = tile(fallback);
         candidates = KspChristmasDecorationScene.scan(client, view, anchor, 8, Set.of(anchor));
         check(candidates.size() == 1 && candidates.get(0).getId() == 9999,
                 "Previously completed tiles are excluded; named variants remain supported");
@@ -83,20 +92,20 @@ public final class KspChristmasDecorationSceneTest {
         definitions.put(id, definition(id, "Decoration box", "Examine"));
         check(KspChristmasDecorationScene.inspect(client, view, anchor, id)
                 == KspChristmasDecorationScene.Observation.NO_OPEN, "Loaded box with Open removed");
-        tiles[0][12][34] = null;
+        tiles[0][10][38] = null;
         check(KspChristmasDecorationScene.inspect(client, view, anchor, id)
                 == KspChristmasDecorationScene.Observation.UNKNOWN, "Unloaded tile cannot confirm completion");
-        tiles[0][12][34] = tile(null);
+        tiles[0][10][38] = tile(null);
         check(KspChristmasDecorationScene.inspect(client, view, anchor, id)
                 == KspChristmasDecorationScene.Observation.NO_OPEN, "Loaded tile with box removed");
         ObjectComposition active = definition(id, "null", "Open");
         definitions.put(7777, proxy(ObjectComposition.class,
                 Map.of("getId", 7777, "getImpostorIds", new int[]{id}, "getImpostor", active)));
-        tiles[0][12][34] = tile(box(7777, anchor, true));
+        tiles[0][10][38] = tile(box(7777, anchor, true));
         candidates = KspChristmasDecorationScene.scan(client, view, anchor, 8, Set.of());
         check(candidates.size() == 1 && candidates.get(0).getId() == 7777,
                 "Match only the currently active morph's verified ID");
-        tiles[0][12][34] = tile(box(7777, anchor, false));
+        tiles[0][10][38] = tile(box(7777, anchor, false));
         check(KspChristmasDecorationScene.inspect(client, view, anchor, 7777)
                 == KspChristmasDecorationScene.Observation.NO_OPEN, "Hidden Open is not actionable");
         System.out.println("Christmas decoration scene regression tests passed.");

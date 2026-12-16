@@ -14,6 +14,12 @@ public final class KspChristmas2026StepTest {
             if (steps[i].kind == KspChristmas2026Step.Kind.DUST) dust++;
         }
         assert boxes == 4 && gifts == 3 && dust == 3;
+        assert KspChristmas2026Step.DECORATE_GATE.x == 3210;
+        assert KspChristmas2026Step.DECORATE_GATE.y == 3438;
+        assert KspChristmas2026Step.DECORATE_GATE.radius == 0;
+        assert KspChristmas2026Step.DECORATE_STORE.radius > 0;
+        assert KspChristmas2026Step.DECORATE_CAGES.radius > 0;
+        assert KspChristmas2026Step.DECORATE_INN.radius > 0;
         assert "JOLLY".equals(KspChristmas2026Step.LOCK_CODE);
         assert steps[16] == KspChristmas2026Step.FINAL_TALK;
         assert steps[16].next() == steps[16];

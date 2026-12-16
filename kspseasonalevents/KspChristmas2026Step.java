@@ -1,9 +1,10 @@
 package net.runelite.client.plugins.microbot.kspseasonalevents;
 
-/** Ordered checkpoints from A Change of Claus. Coordinates are search anchors, not verified spawns. */
+/** Ordered checkpoints from A Change of Claus. Coordinates are search anchors unless explicitly player-verified. */
 public enum KspChristmas2026Step {
     INTRO("Talk to Anti-Santa at the castle gates", Kind.TALK, "Anti-Santa", 3212, 3434, 12),
-    DECORATE_GATE("Open decoration box by Anti-Santa", Kind.DECORATION, "", 3212, 3434, 8),
+    // Player-confirmed world tile (3210, 3438, 0), object ID 63574. Radius 0 is exact.
+    DECORATE_GATE("Open decoration box by Anti-Santa", Kind.DECORATION, "", 3210, 3438, 0),
     DECORATE_STORE("Open decoration box by the General Store", Kind.DECORATION, "", 3216, 3416, 9),
     DECORATE_CAGES("Open decoration box by Toby and the cages", Kind.DECORATION, "", 3228, 3402, 10),
     DECORATE_INN("Open decoration box by the Blue Moon Inn", Kind.DECORATION, "", 3216, 3403, 9),
