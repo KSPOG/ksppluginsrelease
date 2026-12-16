@@ -96,6 +96,8 @@ final class RecoverySnapshot {
         long value = 0;
         boolean complete = true;
         for (Trade trade : book.open) {
+            // Unresolved ownership/receipt reviews are not confirmed parked
+            // positions. They remain visible in Transactions and exposure.
             if (!trade.recoveryHold()) continue;
             Position position = new Position(trade, quotes.apply(trade.item), now, maxAge);
             positions.add(position);
