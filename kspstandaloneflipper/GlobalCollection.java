@@ -118,7 +118,7 @@ final class GlobalCollection {
      */
     static List<Trade> expand(SlotBook book, List<Trade> old,
                               StandaloneFlipperScript.View v, long now) {
-        if (old.size() != 1 || old.get(0).batchSize != 1) return List.of();
+        if (old.isEmpty() || old.size() != old.get(0).batchSize) return List.of();
         Trade first = old.get(0);
         if (first.collectBatch == null || v.coins != first.batchBase) return List.of();
         for (Trade t : old) {
@@ -127,6 +127,8 @@ final class GlobalCollection {
                     || t.receiptWorld != v.world || !t.sameCollection(v.offers.get(t.slot))
                     || v.inventory.containsKey(t.item)) return List.of();
         }
+        // Recreate only the future receipt plan. Existing checkpoints are immutable
+        // evidence: their GP baseline, quantities and identities must survive.
         List<Trade> fresh = prepare(book, v, now);
         if (fresh.size() <= old.size()) return List.of();
         for (Trade t : old) {
@@ -134,14 +136,25 @@ final class GlobalCollection {
             if (replacement == null || replacement.batchCredit != t.batchCredit
                     || replacement.batchStock != t.batchStock) return List.of();
         }
-        if (!live(fresh, v)) return List.of();
-        for (Trade t : fresh) {
-            t.collectBatch = first.collectBatch;
-            t.receiptStarted = first.receiptStarted;
+        // Replace the freshly calculated copies of old legs with their recorded
+        // receipt checkpoints. Only the new legs receive a new receipt checkpoint.
+        for (int i = 0; i < fresh.size(); i++) {
+            Trade candidate = fresh.get(i);
+            Trade persisted = old.stream().filter(t -> t.id.equals(candidate.id)).findFirst().orElse(null);
+            if (persisted != null) {
+                candidate = Trade.read(persisted.snapshot());
+                fresh.set(i, candidate);
+            }
+            candidate.collectBatch = first.collectBatch;
+            candidate.batchSize = fresh.size();
+            candidate.receiptStarted = first.receiptStarted;
+            candidate.batchBase = first.batchBase;
+            candidate.coinsBefore = first.coinsBefore;
         }
-        // Commit the original member first; a restart then sees an incomplete
-        // batch and cannot dispatch until all new members are persisted.
-        fresh.sort(Comparator.comparing(t -> !t.id.equals(first.id)));
+        if (!live(fresh, v)) return List.of();
+        // Persist old members before newcomers. Mixed batch-size checkpoints are
+        // accepted only when they share an identical receipt identity/base.
+        fresh.sort(Comparator.comparing(t -> old.stream().noneMatch(o -> o.id.equals(t.id))));
         return fresh;
     }
 
@@ -169,6 +182,10 @@ final class GlobalCollection {
 
     static boolean live(List<Trade> rows, StandaloneFlipperScript.View v) {
         if (rows.isEmpty() || rows.size() != rows.get(0).batchSize
+                || rows.stream().anyMatch(t -> t.batchSize != rows.size()
+                        || !Objects.equals(t.collectBatch, rows.get(0).collectBatch)
+                        || t.receiptStarted != rows.get(0).receiptStarted
+                        || t.batchBase != rows.get(0).batchBase)
                 || v.coins != rows.get(0).batchBase) return false;
         int terminal = 0;
         for (Trade.Offer o : v.offers.values()) {
@@ -189,7 +206,10 @@ final class GlobalCollection {
     }
 
     static boolean received(List<Trade> rows, StandaloneFlipperScript.View v) {
-        if (rows.isEmpty() || rows.size() != rows.get(0).batchSize) return false;
+        if (rows.isEmpty() || rows.size() != rows.get(0).batchSize
+                || rows.stream().anyMatch(t -> t.batchSize != rows.size()
+                        || !Objects.equals(t.collectBatch, rows.get(0).collectBatch)
+                        || t.receiptStarted != rows.get(0).receiptStarted)) return false;
         long base = rows.get(0).batchBase, total = 0;
         Set<Integer> items = new HashSet<>();
         for (Trade t : rows) {

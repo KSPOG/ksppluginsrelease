@@ -26,6 +26,21 @@ public final class GlobalCollectionBatchTest {
         assert expanded.get(0).collectBatch.equals(original.get(0).collectBatch);
         assert new SlotBook(expanded).open.size()==2;
         assert GlobalCollection.live(expanded,v);
+        Trade third = new Trade(1775, "Chisel", 1, 200, 220, 1);
+        third.dispatched = true; third.offerWorld = v.world;
+        Trade.Offer thirdOffer = new Trade.Offer(third.item, third.slot, third.requested,
+                third.requested, third.buy, (long) third.requested * third.buy, "BOUGHT");
+        third.observe(thirdOffer);
+        v.offers.put(third.slot, thirdOffer);
+        SlotBook twoMembers = new SlotBook(List.of(expanded.get(0), expanded.get(1), third));
+        List<Trade> three = GlobalCollection.expand(twoMembers, expanded, v, now + 61000);
+        assert three.size() == 3 : "Existing multi-offer batches must expand";
+        assert three.stream().allMatch(t -> t.collectBatch.equals(original.get(0).collectBatch));
+        assert GlobalCollection.live(three, v);
+        assert new SlotBook(List.of(three.get(0), expanded.get(1), third)).open.size() == 3;
+        assert new SlotBook(List.of(three.get(0), three.get(1), third)).open.size() == 3;
+        assert !GlobalCollection.live(List.of(three.get(0), expanded.get(1)), v);
+        v.offers.remove(third.slot);
         v.coins++;
         assert GlobalCollection.expand(interrupted,original,v,now+60000).isEmpty();
         v.coins--;

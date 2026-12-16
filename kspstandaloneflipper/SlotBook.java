@@ -47,7 +47,7 @@ final class SlotBook {
                     throw new IllegalStateException("Invalid collection batch");
                 if (collecting > 1 && (firstReceipt.collectBatch == null
                         || !firstReceipt.collectBatch.equals(t.collectBatch)
-                        || firstReceipt.batchSize != t.batchSize || collecting > t.batchSize
+                        || collecting > Math.max(firstReceipt.batchSize, t.batchSize)
                         || firstReceipt.batchBase != t.batchBase
                         || firstReceipt.receiptWorld != t.receiptWorld
                         || firstReceipt.receiptStarted != t.receiptStarted))
