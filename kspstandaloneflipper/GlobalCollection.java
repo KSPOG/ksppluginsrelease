@@ -118,7 +118,7 @@ final class GlobalCollection {
      */
     static List<Trade> expand(SlotBook book, List<Trade> old,
                               StandaloneFlipperScript.View v, long now) {
-        if (old.isEmpty() || old.size() != old.get(0).batchSize) return List.of();
+        if (old.size() != 1 || old.get(0).batchSize != 1) return List.of();
         Trade first = old.get(0);
         if (first.collectBatch == null || v.coins != first.batchBase) return List.of();
         for (Trade t : old) {
@@ -135,6 +135,13 @@ final class GlobalCollection {
                     || replacement.batchStock != t.batchStock) return List.of();
         }
         if (!live(fresh, v)) return List.of();
+        for (Trade t : fresh) {
+            t.collectBatch = first.collectBatch;
+            t.receiptStarted = first.receiptStarted;
+        }
+        // Commit the original member first; a restart then sees an incomplete
+        // batch and cannot dispatch until all new members are persisted.
+        fresh.sort(Comparator.comparing(t -> !t.id.equals(first.id)));
         return fresh;
     }
 
