@@ -405,6 +405,28 @@ final class GlobalCollection {
         return recovered;
     }
 
+    // After a bounded delivery window, detach vanished legs without settling
+    // or attributing cash. Preserve the original batch and receipt checkpoint.
+    static Trade detachExpired(List<Trade> rows, StandaloneFlipperScript.View v, long now) {
+        if (rows.isEmpty() || v.coins < 0 || v.coins > Integer.MAX_VALUE) return null;
+        Trade first = rows.get(0);
+        if (first.collectBatch == null || rows.size() != first.batchSize
+                || first.receiptStarted <= 0 || now - first.receiptStarted < 30000
+                || v.world != first.receiptWorld) return null;
+        if (rows.stream().anyMatch(t -> !Objects.equals(t.collectBatch, first.collectBatch)
+                || t.batchSize != rows.size() || t.batchBase != first.batchBase
+                || t.receiptStarted != first.receiptStarted || t.receiptWorld != v.world
+                || AutomaticReview.matching(t, v))) return null;
+        for (Trade t : rows) {
+            if (!t.collecting()) continue;
+            Trade result = Trade.read(t.snapshot());
+            result.review("Collection unconfirmed");
+            result.detachedBatchReceipt = true;
+            return result;
+        }
+        return null;
+    }
+
     static String pendingBlocker(List<Trade> rows, StandaloneFlipperScript.View v) {
         if (rows.isEmpty()) return "No persisted collection members";
         Trade first = rows.get(0);
@@ -424,7 +446,11 @@ final class GlobalCollection {
         }
         if (v.offers.values().stream().filter(GlobalCollection::terminal).count() > rows.size())
             return "Additional completed offers require batch expansion";
-        return "Collection evidence incomplete or inventory capacity insufficient";
+        return "Unverified remaining receipts: " + rows.stream().filter(Trade::collecting)
+                .map(t -> t.name + " stock=" + v.inventory.getOrDefault(t.item, 0)
+                        + "/" + t.batchStock + " credit=" + t.batchCredit)
+                .collect(java.util.stream.Collectors.joining("; "))
+                + " GP=" + v.coins + " expected=" + expected + " spaces=" + v.spaces;
     }
 
     static boolean live(List<Trade> rows, StandaloneFlipperScript.View v) {
