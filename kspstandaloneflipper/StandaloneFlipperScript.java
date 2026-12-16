@@ -258,7 +258,7 @@ public final class StandaloneFlipperScript extends Script {
         comparisons.clear();
         nextComparison = 0;
         rest.clear();
-        nextAction = onlineSince = bankDeadline = nextLogoutCheck = 0;
+        nextAction = onlineSince = bankDeadline = nextLogoutCheck = departureSession = 0;
         exchangeReturn.clear();
         nearIdle = false;
         offlineReason = "Waiting for login";
@@ -877,6 +877,7 @@ public final class StandaloneFlipperScript extends Script {
     private long confirmedFunding;
     private String offlineReason;
     private long onlineSince, bankDeadline;
+    private long departureSession;
     private volatile long nextLogoutCheck;
     private final ExchangeReturn exchangeReturn = new ExchangeReturn();
     private int openingEpoch = -1;
@@ -1402,6 +1403,17 @@ public final class StandaloneFlipperScript extends Script {
         return null;
     }
 
+    private boolean departureDue(long now) {
+        if (!config.smartWaiting() || exchangeReturn.pending() || onlineSince <= 0) {
+            departureSession = 0;
+            return false;
+        }
+        if (departureSession == onlineSince) return true;
+        if (now < SessionPolicy.checkAt(book, onlineSince, policy(book).waitMinutes)) return false;
+        departureSession = onlineSince;
+        return true;
+    }
+
     private void stayOnline(String reason) {
         sessionAction = "Monitor online";
         report("Smart logout deferred - " + reason);
@@ -1410,12 +1422,12 @@ public final class StandaloneFlipperScript extends Script {
     private void monitor(Trade t, long now) throws java.io.IOException {
         boolean smart = config.smartWaiting() && !exchangeReturn.pending();
         int delay = policy(book).waitMinutes;
-        long checkAt = SessionPolicy.checkAt(book, onlineSince, delay);
+        long checkAt = departureDue(now) ? now : SessionPolicy.checkAt(book, onlineSince, delay);
         SessionPolicy.Action action =
                 SessionPolicy.decideAt(t, now, config.abortStale(), staleMinutes(t), smart, checkAt);
         // A scheduled session check spans the entire book, not merely the last
         // selected slot. Do not ignore a newly terminal or unconfirmed transaction.
-        if (smart && now >= checkAt
+        if (smart && departureDue(now)
                 && (action == SessionPolicy.Action.MONITOR || action == SessionPolicy.Action.STALE)
                 && t.terminal.isEmpty() && !t.collecting() && t.abortAt == 0
                 && (t.phase == Trade.Phase.BUYING || t.phase == Trade.Phase.SELLING))
@@ -1794,10 +1806,13 @@ public final class StandaloneFlipperScript extends Script {
                     && sessionAllowed()
                     && config.smartWaiting()) return;
             if (rest.phase != SessionPolicy.Rest.Phase.ONLINE) {
-                if (rest.phase == SessionPolicy.Rest.Phase.REQUESTED)
-                    report("Logout unconfirmed - restarting online wait");
+                boolean unconfirmed = rest.phase == SessionPolicy.Rest.Phase.REQUESTED;
+                if (unconfirmed) {
+                    report("Logout unconfirmed - retrying departure");
+                    nextAction = tickTime + 3000;
+                }
                 rest.clear();
-                if (!exchangeReturn.pending()) onlineSince = tickTime;
+                if (!unconfirmed && !exchangeReturn.pending()) onlineSince = tickTime;
             }
             View v = snapshot();
             if (!running) return;
@@ -2061,6 +2076,7 @@ public final class StandaloneFlipperScript extends Script {
 
     private void drive(View v, long now, boolean valid) throws java.io.IOException {
         SlotBook positions = book;
+        boolean departureDue = !positions.open.isEmpty() && departureDue(now);
         if (v.historyOpen) {
             report("GE history visible - waiting for exchange view");
             return;
@@ -2138,11 +2154,11 @@ public final class StandaloneFlipperScript extends Script {
                 return;
             }
         }
-        if (valid) compareOpportunity(v, now);
+        if (valid && !departureDue) compareOpportunity(v, now);
         Trade next =
                 positions.next(v, now, this::staleMinutes, config.abortStale(), cursor,
                         reviewSchedule.schedulingDelays(positions, v, now, retryAfter),
-                        this::protectedSale, t -> valid && recoveryPrice(t, market.quote(t.item), v, now) > 0);
+                        this::protectedSale, t -> valid && !departureDue && recoveryPrice(t, market.quote(t.item), v, now) > 0);
         if (next != null && next.phase == Trade.Phase.REVIEW && !Rs2Bank.isOpen()) {
             // Pin a potential match across scheduler rotations, without preempting collections.
             Trade restored = returningOffer.observe(next, positions, v, now);
@@ -2253,9 +2269,6 @@ public final class StandaloneFlipperScript extends Script {
         }
         // Once departure is due, do not let fresh buy intents win over a
         // verified standing book. Collections and reconciliation above retain priority.
-        boolean departureDue = config.smartWaiting() && !exchangeReturn.pending()
-                && positions.stable(v)
-                && now >= SessionPolicy.checkAt(positions, onlineSince, policy(positions).waitMinutes);
         if (valid
                 && !departureDue
                 && freeSlots > 0
@@ -2287,8 +2300,7 @@ public final class StandaloneFlipperScript extends Script {
         }
         // Smart Logout must not be gated by the scheduler's chosen slot. All
         // unchanged standing offers are reviewed together after reconciliation.
-        if (config.smartWaiting() && !exchangeReturn.pending()
-                && now >= SessionPolicy.checkAt(positions, onlineSince, policy(positions).waitMinutes)
+        if (departureDue
                 && positions.active.stream().anyMatch(t ->
                         t.phase == Trade.Phase.BUYING || t.phase == Trade.Phase.SELLING)) {
             Trade latest = positions.active.stream()
