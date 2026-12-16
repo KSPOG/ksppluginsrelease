@@ -430,6 +430,7 @@ final class Trade {
                         && (reprices < retryLimit || (holdAt > 0 && holdAt == abortAt)
                                 || sold == soldBefore)) {
                     phase = Phase.HELD;
+                    receiptPhase = null;
                     reason = "Verified cancelled sale stock; relisting requires fresh evidence";
                 } else review("Cancelled sale with returned stock");
                 return;
