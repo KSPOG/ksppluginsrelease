@@ -148,7 +148,7 @@ public final class CompatibilityTest {
                         "smartWaiting",
                         "waitMinutes",
                         "restMinutes"));
-        assert keys.size() == 37
+        assert keys.size() == 38 && keys.contains("priceSource")
                 && keys.containsAll(Set.of("automaticPaperTrading", "useResearchData",
                         "adaptivePricing", "adaptiveOfferTiming", "adaptiveMarketRisk"))
                 && keys.containsAll(
@@ -166,6 +166,8 @@ public final class CompatibilityTest {
                                 "pricingStrategy",
                                 "crashPercent"));
         StandaloneFlipperConfig defaults = new StandaloneFlipperConfig() {};
+        assert defaults.priceSource() == StandaloneFlipperConfig.PriceSource.OSRS_WIKI;
+        assert StandaloneFlipperConfig.PriceSource.FLIPPING_COPILOT.toString().equals("Flipping Copilot");
         assert defaults.automatic()
                 && defaults.riskProfile() == StandaloneFlipperConfig.Pricing.BALANCED;
         assert !defaults.manualCapital() && !defaults.manualMarket() && !defaults.manualTiming();
