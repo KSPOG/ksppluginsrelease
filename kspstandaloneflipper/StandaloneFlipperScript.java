@@ -2082,7 +2082,17 @@ public final class StandaloneFlipperScript extends Script {
             return;
         }
         if (!Rs2Bank.isOpen() && transfer == null && withdrawing == null && !closingBank
-                && !bankReceipts.sampling() && globalCollect(v, now)) return;
+                && !bankReceipts.sampling()) {
+            // Confirm submissions before global collection can require their receipts.
+            Trade intent = pendingCollectionIntent(positions);
+            if (intent != null) {
+                select(intent);
+                sessionAction = "Confirming offer";
+                reconcile(v, now);
+                return;
+            }
+            if (globalCollect(v, now)) return;
+        }
         Trade bankResult = bankReceipts.observe(positions, v, lateReceipt, now, retryLimit());
         if (bankReceipts.sampling()) {
             report("Verifying bank receipt against recorded balances");
@@ -2959,8 +2969,17 @@ public final class StandaloneFlipperScript extends Script {
             report("Waiting for inventory or GP stack capacity");
             return;
         }
+        // The confirmation may have changed the journal and slot book.
+        // Re-enter collection on the next fresh snapshot, not the pre-confirmation view.
+        if (firstDebit) return;
         if (!open() || !ready()) return;
         globalCollect(v, now);
+    }
+
+    static Trade pendingCollectionIntent(SlotBook positions) {
+        return positions.open.stream()
+                .filter(t -> t.phase == Trade.Phase.BUY_INTENT || t.phase == Trade.Phase.SELL_INTENT)
+                .findFirst().orElse(null);
     }
 
     private boolean globalCollect(View v, long now) throws java.io.IOException {
