@@ -294,7 +294,14 @@ final class SessionPolicy {
         }
         int left = t.buying() ? t.requested - t.purchased : t.outstanding();
         long fill = q.analysis.fillMillis(t.buying(), left);
-        if (fill < 60000) return Wait.blocked(t, "estimated fill under one minute");
+        if (fill > 0 && fill < 60000)
+            return Wait.blocked(t, "estimated fill under one minute");
+        if (fill <= 0) {
+            // No usable flow estimate is not proof of an imminent fill.
+            // The confirmed standing offer can be rechecked after a bounded rest.
+            return new Wait(Math.min(rest, 60000),
+                    "Slot " + (t.slot + 1) + " - fill estimate unavailable; recheck");
+        }
         if (deviation && !protectedSale) return Wait.blocked(t, "price deviation");
         long bound = Math.min(rest, fill);
         if (actionableStale) {
