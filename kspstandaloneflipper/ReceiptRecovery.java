@@ -203,6 +203,11 @@ final class ReceiptRecovery {
                     || book.open.stream().anyMatch(other -> !other.id.equals(t.id)
                             && other.awaitingReceipt() && other.expectsCredit())))
             return null;
+        // A sale with new fills requires the exact recorded GP delta and the
+        // original receipt checkpoint. Never turn a returned stack into profit.
+        if (t.receiptPhase == Trade.Phase.COLLECT_SELL && t.sold > t.soldBefore
+                && (view.coins <= base || book.ambiguousCredit(t, view)))
+            return null;
         Trade candidate = Trade.read(t.snapshot());
         candidate.phase = t.receiptPhase;
         candidate.receiptPhase = null;
