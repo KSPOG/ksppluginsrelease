@@ -80,7 +80,8 @@ final class RecoveryPanel extends JPanel {
                 + " | Unrealized P/L: " + RecoverySnapshot.gp(recovery.unrealized));
         coverage.setText("Valued positions: " + recovery.coverage()
                 + " | Covered cost: " + RecoverySnapshot.gp(recovery.valuedCost)
-                + " | Oldest holding: " + (recovery.positions.isEmpty() ? "None" : RecoverySnapshot.duration(recovery.oldestAgeSeconds)));
+                + " | Oldest holding: " + (recovery.positions.isEmpty() ? "None" : RecoverySnapshot.duration(recovery.oldestAgeSeconds))
+                + " | Unresolved REVIEW exposure: " + RecoverySnapshot.gp(data.unresolved));
         List<List<String>> rows = new ArrayList<>();
         for (RecoverySnapshot.Position position : recovery.positions) {
             rows.add(List.of(position.name == null ? Integer.toString(position.item) : position.name,
