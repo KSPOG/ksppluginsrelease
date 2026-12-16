@@ -59,12 +59,13 @@ public final class SmartSessionTest {
         SessionPolicy.Wait thin = SessionPolicy.waitFor(buy, quote(42, 100), NOW,
                 120, 500, 10, 10, 5, false);
         assert thin.millis == 60000 && thin.reason.contains("low liquidity recheck");
+        // An expired quote cannot safely predict a fill, so remain online.
         StandaloneFlipperMarket.Quote stale = new StandaloneFlipperMarket.Quote(
                 42, "Item", false, 1000, 100, 150, 3000,
                 NOW / 1000 - 3600, NOW / 1000 - 3600, 0, 47, 47);
         SessionPolicy.Wait expired = SessionPolicy.waitFor(buy, stale, NOW,
                 120, 500, 10, 10, 5, false);
-        assert expired.millis == 60000 && expired.reason.contains("recheck stale price");
+        assert expired.millis == 0 && expired.reason.contains("stale price");
         buy.abortAt = NOW - 1000;
         assert SessionPolicy.waitFor(buy, stale, NOW,
                 120, 500, 10, 10, 5, false).urgent;
