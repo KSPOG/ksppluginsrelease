@@ -3031,13 +3031,13 @@ public final class StandaloneFlipperScript extends Script {
             }
             long earlyCredit = 0;
             for (Trade t : trades.values())
-                if (pending.collectBatch.equals(t.earlySaleBatch)) earlyCredit += t.earlySaleCredit;
+                if (pending.collectBatch.equals(t.earlySaleBatch)) earlyCredit += t.earlySaleBatchCredit;
             if (earlyCredit == 0) {
                 Trade early = GlobalCollection.earlySaleReceipt(rows, trades.values(), v);
                 if (early != null) {
                     active = early;
                     persist();
-                    earlyCredit = early.earlySaleCredit;
+                    earlyCredit = early.earlySaleBatchCredit;
                     LOG.info("Standalone Flipper | verified early sale receipt item={} credit={} batch={}",
                             early.item, earlyCredit, pending.collectBatch);
                 }
