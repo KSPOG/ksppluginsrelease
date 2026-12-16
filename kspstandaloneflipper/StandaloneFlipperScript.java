@@ -2174,7 +2174,10 @@ public final class StandaloneFlipperScript extends Script {
             if (active.phase == Trade.Phase.REVIEW) {
                 if (orphan != null && (!orphan.current(positions) || orphan.target(positions) == null))
                     orphan = null;
-                if (orphan != null) select(orphan.target(positions));
+                if (orphan != null) {
+                    Trade target = orphan.target(positions);
+                    if (target != null) select(target);
+                }
                 if (active.bankUnits > 0) {
                     report("Bank sale review - verify bank, inventory and offer");
                     return;
