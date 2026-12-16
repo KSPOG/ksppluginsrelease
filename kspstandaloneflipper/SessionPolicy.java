@@ -273,6 +273,8 @@ final class SessionPolicy {
         boolean actionableStale = abortStale && !protectedSale;
         if (actionableStale && untilStale <= 0)
             return Wait.blocked(t, "stale cancellation due - reconcile slot");
+        if (actionableStale && untilStale < 60000)
+            return Wait.blocked(t, "stale cancellation approaching - reconcile slot");
 
         long rest = minutes(restMinutes);
         if (q == null || q.id != t.item)
