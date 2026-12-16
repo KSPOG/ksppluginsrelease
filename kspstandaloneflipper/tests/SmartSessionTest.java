@@ -53,6 +53,28 @@ public final class SmartSessionTest {
                 .reason.contains("no current quote");
         assert SessionPolicy.waitFor(buy, quote(42, 100), NOW, 120, 500, 10, 5, 5, true)
                 .reason.contains("low liquidity");
+        // Low liquidity permits a bounded session; expired prices and pending
+        // cancellations must still prevent an unverified departure.
+        buy.updated = NOW - 120000;
+        SessionPolicy.Wait thin = SessionPolicy.waitFor(buy, quote(42, 100), NOW,
+                120, 500, 10, 10, 5, false);
+        assert thin.millis == 60000 && thin.reason.contains("low liquidity recheck");
+        // An expired quote cannot safely predict a fill, so remain online.
+        StandaloneFlipperMarket.Quote stale = new StandaloneFlipperMarket.Quote(
+                42, "Item", false, 1000, 100, 150, 3000,
+                NOW / 1000 - 3600, NOW / 1000 - 3600, 0, 47, 47);
+        SessionPolicy.Wait expired = SessionPolicy.waitFor(buy, stale, NOW,
+                120, 500, 10, 10, 5, false);
+        assert expired.millis == 0 && expired.reason.contains("stale price");
+        buy.abortAt = NOW - 1000;
+        assert SessionPolicy.waitFor(buy, stale, NOW,
+                120, 500, 10, 10, 5, false).urgent;
+        buy.abortAt = 0;
+        buy.updated = NOW - 10 * 60000;
+        assert SessionPolicy.waitFor(buy, quote(42, 100), NOW,
+                120, 500, 10, 10, 5, false).millis == 0;
+        assert SessionPolicy.waitFor(buy, stale, NOW,
+                120, 500, 10, 10, 5, false).millis == 0;
     }
 
     private static void returns() {

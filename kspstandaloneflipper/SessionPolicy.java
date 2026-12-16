@@ -290,7 +290,18 @@ final class SessionPolicy {
             return q.analysis.materialDropBps >= threshold
                     ? Wait.urgent(t, "material price drop") : Wait.blocked(t, "price drop");
         }
-        if (q.analysis.liquidity < Math.max(1, minVolume)) return Wait.blocked(t, "low liquidity");
+        if (q.analysis.liquidity < Math.max(1, minVolume)) {
+            // Low liquidity alone is not evidence that the offer will fill soon.
+            // Still respect a real imminent fill and the next cancellation deadline.
+            long untilStale = minutes(staleMinutes) - (now - t.updated) - 15000;
+            if (untilStale <= 0 || (!offline && untilStale < 60000))
+                return Wait.blocked(t, "stale check due");
+            long fill = q.analysis.fillMillis(t.buying(),
+                    t.buying() ? t.requested - t.purchased : t.outstanding());
+            if (fill < 60000) return Wait.blocked(t, "estimated fill under one minute");
+            return new Wait(Math.min(60000L, Math.min(minutes(restMinutes), untilStale)),
+                    "Slot " + (t.slot + 1) + " - low liquidity recheck");
+        }
         int left = t.buying() ? t.requested - t.purchased : t.outstanding();
         long fill = q.analysis.fillMillis(t.buying(), left);
         long untilStale = minutes(staleMinutes) - (now - t.updated) - 15000;
