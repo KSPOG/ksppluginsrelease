@@ -28,6 +28,7 @@ final class SlotBook {
         List<Trade> activePositions = new ArrayList<>();
         int reservations = 0;
         int collecting = 0;
+        Trade firstReceipt = null;
         for (Trade t : latest) {
             if (t.finished()) continue;
             if (positions.size() >= 16)
@@ -37,8 +38,21 @@ final class SlotBook {
                             && t.phase != Trade.Phase.REVIEW
                             && !slots.add(t.slot)))
                 throw new IllegalStateException("Conflicting open GE transactions");
-            if (t.collecting() && ++collecting > 1)
-                throw new IllegalStateException("Ambiguous collection receipts");
+            if (t.collecting()) {
+                collecting++;
+                if (firstReceipt == null) firstReceipt = t;
+                if (t.collectBatch != null && (t.collectBatch.isBlank() || t.batchSize < 1
+                        || t.batchSize > 8 || t.batchBase < 0 || t.batchBase > Integer.MAX_VALUE
+                        || t.batchCredit < 0 || t.batchStock < 0 || t.receiptWorld <= 0))
+                    throw new IllegalStateException("Invalid collection batch");
+                if (collecting > 1 && (firstReceipt.collectBatch == null
+                        || !firstReceipt.collectBatch.equals(t.collectBatch)
+                        || firstReceipt.batchSize != t.batchSize || collecting > t.batchSize
+                        || firstReceipt.batchBase != t.batchBase
+                        || firstReceipt.receiptWorld != t.receiptWorld
+                        || firstReceipt.receiptStarted != t.receiptStarted))
+                    throw new IllegalStateException("Ambiguous collection receipts");
+            }
             if (AutomaticReview.eligible(t) && reviews.containsKey(t.id))
                 checked.put(t.id, reviews.get(t.id));
             positions.add(t);
