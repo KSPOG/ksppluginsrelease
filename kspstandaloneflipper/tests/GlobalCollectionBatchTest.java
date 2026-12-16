@@ -13,6 +13,25 @@ public final class GlobalCollectionBatchTest {
                     (long)t.requested*t.buy,"BOUGHT");
             v.offers.put(t.slot,offer); t.observe(offer);
         }
+        // First offer is cancelled/completed before a second terminal offer arrives.
+        Trade.Offer later = v.offers.remove(b.slot);
+        List<Trade> original = GlobalCollection.prepare(new SlotBook(List.of(a,b)),v,now);
+        assert original.size()==1;
+        v.offers.put(b.slot,later);
+        SlotBook interrupted = new SlotBook(List.of(original.get(0),b));
+        assert !GlobalCollection.live(original,v);
+        List<Trade> expanded = GlobalCollection.expand(interrupted,original,v,now+60000);
+        assert expanded.size()==2;
+        assert expanded.get(0).id.equals(original.get(0).id);
+        assert expanded.get(0).collectBatch.equals(original.get(0).collectBatch);
+        assert new SlotBook(expanded).open.size()==2;
+        assert GlobalCollection.live(expanded,v);
+        v.coins++;
+        assert GlobalCollection.expand(interrupted,original,v,now+60000).isEmpty();
+        v.coins--;
+        v.inventory.put(a.item,302);
+        assert GlobalCollection.expand(interrupted,original,v,now+60000).isEmpty();
+        v.inventory.clear();
         List<Trade> batch = GlobalCollection.prepare(new SlotBook(List.of(a,b)),v,now);
         assert batch.size()==2;
         assert new SlotBook(batch).open.size()==2;

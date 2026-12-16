@@ -3041,8 +3041,17 @@ public final class StandaloneFlipperScript extends Script {
                 return true;
             }
             if (!GlobalCollection.live(rows, v)) {
-                report("Global collection pending - verify combined inventory and GP");
-                return true;
+                List<Trade> expanded = GlobalCollection.expand(book, rows, v, now);
+                if (expanded.isEmpty()) {
+                    report("Global collection pending - " + GlobalCollection.pendingBlocker(rows, v));
+                    return true;
+                }
+                for (Trade t : expanded) {
+                    active = t;
+                    persist();
+                }
+                rows = expanded;
+                LOG.info("Standalone Flipper | expanded pending global collection offers={}", rows.size());
             }
             if (now - pending.receiptStarted < 5000) return true;
         } else {
