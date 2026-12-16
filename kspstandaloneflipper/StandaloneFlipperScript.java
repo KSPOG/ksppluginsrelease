@@ -2091,6 +2091,17 @@ public final class StandaloneFlipperScript extends Script {
                 reconcile(v, now);
                 return;
             }
+            if (positions.open.stream().noneMatch(Trade::collecting)) {
+                Trade stock = GlobalCollection.stockOnlyReview(positions, v);
+                if (stock != null) {
+                    active = stock;
+                    RebidLedger staged = refunds.copy();
+                    staged.clear();
+                    persist(staged);
+                    report(stock.reason);
+                    return;
+                }
+            }
             if (globalCollect(v, now)) return;
         }
         Trade bankResult = bankReceipts.observe(positions, v, lateReceipt, now, retryLimit());
