@@ -125,7 +125,8 @@ final class ReceiptRecovery {
                     && t.proceeds == 0 && t.sold == 0
                     && t.coinsBefore > 0 && t.coinsBefore <= Integer.MAX_VALUE
                     && book.open.stream().noneMatch(other -> !other.id.equals(t.id)
-                            && (other.collecting() || other.awaitingReceipt() || other.uncertainIntent())))
+                            && (other.collecting() || other.awaitingReceipt() || other.uncertainIntent()
+                                    || (other.phase == Trade.Phase.REVIEW && other.expectsCredit()))))
                 base = t.coinsBefore;
             Trade candidate = base == null ? null : verify(t, book, view, now, retries, base);
             if (candidate == null || book.ambiguousCredit(t, view)) {
