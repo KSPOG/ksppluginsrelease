@@ -137,6 +137,13 @@ public final class SmartSessionTest {
                 false, false, false).millis == 0;
         assert SessionPolicy.departure(first, quote(first.item, 100), NOW,
                 120, 500, 10, 5, 5, true, false, false).reason.contains("cancellation");
+        // Approaching cancellation can shorten a rest, but a truly due cancellation wins.
+        first.updated = NOW - 240000;
+        assert SessionPolicy.departure(first, null, NOW, 120, 500, 10, 5, 5,
+                true, false, false).millis == 45000;
+        first.updated = NOW - 300000;
+        assert SessionPolicy.departure(first, null, NOW, 120, 500, 10, 5, 5,
+                true, false, false).millis == 0;
         // The confirmed offer and buy/sell accounting never mutate during a departure check.
         String snapshot = first.snapshot().toString();
         SessionPolicy.departure(first, quote(first.item, 100), NOW,
