@@ -77,5 +77,24 @@ public final class GlobalCollectionBatchTest {
         assert settled.phase == Trade.Phase.HELD;
         assert GlobalCollection.received(List.of(settled,second),v);
         assert new SlotBook(List.of(settled,second)).open.size()==2;
+        // One sale plus a fixed purchase refund: only the sale residual can vary.
+        Trade sale = new Trade(561, "Nature rune", 100, 100, 200, 0);
+        sale.purchased = 100; sale.cost = 10000; sale.phase = Trade.Phase.COLLECT_SELL;
+        sale.sold = 100; sale.saleValue = 20000; sale.terminal = "SOLD";
+        sale.collectBatch = first.collectBatch; sale.batchSize = 2;
+        sale.batchBase = first.batchBase; sale.receiptStarted = first.receiptStarted;
+        sale.receiptWorld = v.world; sale.batchCredit = 19600; sale.batchStock = 0;
+        Trade purchase = Trade.read(second.snapshot());
+        v.inventory.clear(); v.inventory.put(purchase.item, purchase.batchStock);
+        v.coins = sale.batchBase + 19800 + purchase.batchCredit;
+        List<Trade> recovered = GlobalCollection.verifiedSubset(List.of(sale,purchase),v);
+        assert recovered.size() == 2;
+        assert recovered.get(0).batchCredit == 19800;
+        Trade credited = GlobalCollection.settle(recovered.get(0),v,2);
+        assert credited.phase == Trade.Phase.COMPLETE && credited.proceeds == 19800;
+        v.coins = sale.batchBase + 20001 + purchase.batchCredit;
+        assert GlobalCollection.verifiedSubset(List.of(sale,purchase),v).stream()
+                .noneMatch(t -> t.id.equals(sale.id));
+
     }
 }
