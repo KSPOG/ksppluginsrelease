@@ -1,4 +1,4 @@
-# KSP Standalone GE Flipper 4.7.31
+# KSP Standalone GE Flipper 4.7.32
 
 ## Public price provider
 
