@@ -1,4 +1,16 @@
-# KSP Seasonal Events v0.3.6
+# KSP Seasonal Events v0.3.7
+
+## Christmas letter close and progression (0.3.7)
+
+After reading Santa's letter, wait for the live document interface, click its
+own Close widget, and verify that the same interface has remained closed
+before continuing to the present box. The known reader groups and close
+components come from Microbot 2.6.74's generated RuneLite definitions; an
+already-open or custom reader requires recognisable Santa-letter text.
+An unavailable scene, an unrelated widget, or a dispatched Read click
+alone cannot confirm completion. Close attempts are bounded; unresolved
+layouts are logged for review. The event's exact reader group is not
+yet live-confirmed.
 
 Exactly four decoration objectives are required, in this order:
 Anti-Santa at the castle gates, Varrock General Store, Toby beside the

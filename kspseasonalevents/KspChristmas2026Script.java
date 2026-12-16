@@ -46,6 +46,7 @@ public final class KspChristmas2026Script extends Script {
     private WorldPoint lastSearchPosition;
     private int introTalkAttempts;
     private final KspChristmasConversation conversation = new KspChristmasConversation();
+    private final KspChristmasLetter letter = new KspChristmasLetter();
     private String lastDialogueText = "";
     private int beforeItems, dialogueClicks;
     private WorldPoint pendingTile;
@@ -78,6 +79,7 @@ public final class KspChristmas2026Script extends Script {
         lastSearchPosition = null;
         introTalkAttempts = 0;
         conversation.reset();
+        letter.reset();
         lastDialogueText = "";
         actionAt = lastDialogueAt = missingSince = lastWalkAt = 0L;
         beforeItems = dialogueClicks = 0;
@@ -138,6 +140,7 @@ public final class KspChristmas2026Script extends Script {
                 search.reset(System.currentTimeMillis());
                 lastSearchPosition = null;
                 conversation.reset();
+                letter.reset();
                 // Do not carry conversation evidence across a logout.
                 actionAt = lastDialogueAt = 0L;
                 dialogueClicks = introTalkAttempts = 0;
@@ -234,8 +237,72 @@ public final class KspChristmas2026Script extends Script {
         }
     }
 
+    private void tickLetter(long now) {
+        KspChristmasLetter.Snapshot snapshot = KspChristmasLetter.inspect();
+        if (actionAt == 0L) {
+            if (snapshot == null) {
+                status = "Waiting for letter interface state";
+                if (search.expired(now)) needsReview("Letter interface state unavailable; Resume to retry");
+                return;
+            }
+            if (snapshot.uniqueLetter(false) != null) {
+                // Resume with an already-open, recognisable Santa letter.
+                actionAt = now;
+                status = "Santa's letter is already open";
+            } else {
+                if (snapshot.hasReader()) {
+                    needsReview("Another or unrecognised document is open; close it and Resume");
+                    return;
+                }
+                String name = heldName(LETTERS);
+                if (name == null) {
+                    needsReview("Find and read Santa's event letter; its exact item name is unverified");
+                    return;
+                }
+                if (!Rs2Inventory.interact(name, "Read")) {
+                    needsReview("Read the event letter manually");
+                    return;
+                }
+                letter.readRequested();
+                actionAt = now;
+                status = "Reading Santa's letter";
+                return;
+            }
+        }
+
+        KspChristmasLetter.Decision decision = letter.observe(snapshot, now);
+        switch (decision) {
+            case COMPLETE:
+                advance("Santa's letter opened and closed");
+                return;
+            case CLOSE:
+                KspChristmasLetter.Document document = snapshot.get(letter.group());
+                LOG.info("Christmas letter close | group={} widget={}", document.group, document.closeId);
+                Microbot.getMouse().click(document.closeBounds);
+                letter.closeDispatched(now);
+                status = "Closing Santa's letter";
+                return;
+            case REVIEW:
+                needsReview("Santa's letter is still open; close it manually and confirm");
+                return;
+            default:
+                status = letter.group() >= 0 ? "Waiting for Santa's letter to close" : "Waiting for Santa's letter to open";
+                if (now - actionAt >= ACTION_TIMEOUT)
+                    needsReview("Letter interface not confirmed | group=" + letter.group()
+                            + "; close the letter manually and confirm only after reading");
+        }
+    }
+
     private void tick() {
         long now = System.currentTimeMillis();
+        if (step.kind == KspChristmas2026Step.Kind.LETTER) {
+            if (Rs2Dialogue.isInCutScene()) {
+                status = "Waiting for cutscene";
+                return;
+            }
+            tickLetter(now);
+            return;
+        }
         boolean choice = Rs2Dialogue.hasSelectAnOption();
         boolean continuation = Rs2Dialogue.hasContinue();
         if (choice || continuation) {
@@ -325,19 +392,6 @@ public final class KspChristmas2026Script extends Script {
             }
             return;
         }
-        if (step.kind == KspChristmas2026Step.Kind.LETTER) {
-            String name = heldName(LETTERS);
-            if (name == null) {
-                needsReview("Find and read Santa's event letter; its exact item name is unverified");
-                return;
-            }
-            if (Rs2Inventory.interact(name, "Read")) {
-                actionAt = now;
-                status = "Reading Santa's letter";
-            } else needsReview("Read the event letter manually");
-            return;
-        }
-
         if (step.kind == KspChristmas2026Step.Kind.DECORATION || step.kind == KspChristmas2026Step.Kind.LOCK) {
             boolean decoration = step.kind == KspChristmas2026Step.Kind.DECORATION;
             List<Rs2TileObjectModel> candidates = decoration
