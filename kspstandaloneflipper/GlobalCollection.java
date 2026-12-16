@@ -127,6 +127,8 @@ final class GlobalCollection {
                     || t.receiptWorld != v.world || !t.sameCollection(v.offers.get(t.slot))
                     || v.inventory.containsKey(t.item)) return List.of();
         }
+        // Recreate only the future receipt plan. Existing checkpoints are immutable
+        // evidence: their GP baseline, quantities and identities must survive.
         List<Trade> fresh = prepare(book, v, now);
         if (fresh.size() <= old.size()) return List.of();
         for (Trade t : old) {
@@ -134,11 +136,22 @@ final class GlobalCollection {
             if (replacement == null || replacement.batchCredit != t.batchCredit
                     || replacement.batchStock != t.batchStock) return List.of();
         }
-        if (!live(fresh, v)) return List.of();
-        for (Trade t : fresh) {
-            t.collectBatch = first.collectBatch;
-            t.receiptStarted = first.receiptStarted;
+        // Replace the freshly calculated copies of old legs with their recorded
+        // receipt checkpoints. Only the new legs receive a new receipt checkpoint.
+        for (int i = 0; i < fresh.size(); i++) {
+            Trade candidate = fresh.get(i);
+            Trade persisted = old.stream().filter(t -> t.id.equals(candidate.id)).findFirst().orElse(null);
+            if (persisted != null) {
+                candidate = Trade.read(persisted.snapshot());
+                fresh.set(i, candidate);
+            }
+            candidate.collectBatch = first.collectBatch;
+            candidate.batchSize = fresh.size();
+            candidate.receiptStarted = first.receiptStarted;
+            candidate.batchBase = first.batchBase;
+            candidate.coinsBefore = first.coinsBefore;
         }
+        if (!live(fresh, v)) return List.of();
         // Persist old members before newcomers. Mixed batch-size checkpoints are
         // accepted only when they share an identical receipt identity/base.
         fresh.sort(Comparator.comparing(t -> old.stream().noneMatch(o -> o.id.equals(t.id))));
