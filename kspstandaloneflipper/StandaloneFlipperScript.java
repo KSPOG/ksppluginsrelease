@@ -1368,6 +1368,9 @@ public final class StandaloneFlipperScript extends Script {
         if (book.open.stream().anyMatch(t -> t.phase == Trade.Phase.REVIEW || t.bankedStock
                 || t.stockReview()))
             return new SessionPolicy.Wait(0, "Unresolved review or bank stock requires verification");
+        if (book.open.stream().anyMatch(t -> t.phase == Trade.Phase.BUY_INTENT
+                || t.phase == Trade.Phase.SELL_INTENT))
+            return new SessionPolicy.Wait(0, "Unconfirmed offer submission");
         AdaptivePolicy p = policy(book);
         if (book.active.isEmpty())
             return new SessionPolicy.Wait(SessionPolicy.minutes(p.restMinutes), "Verified recovery holds");
