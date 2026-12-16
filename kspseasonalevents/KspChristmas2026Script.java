@@ -28,6 +28,8 @@ import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 public final class KspChristmas2026Script extends Script {
     private static final long ACTION_TIMEOUT = 15_000L;
     private static final long WALK_TIMEOUT = 30_000L;
+    private static final int ANTI_SANTA_ID = 17006;
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(KspChristmas2026Script.class);
     private static final long DIALOGUE_INTERVAL = 800L;
     private static final String[] LETTERS = {"Letter from Santa", "Santa's letter"};
     private static final String[] PRESENTS = {"Christmas present", "Present"};
@@ -39,7 +41,10 @@ public final class KspChristmas2026Script extends Script {
     private volatile String status = "Stopped - select current checkpoint and press Start";
     private KspSeasonalEventsConfig config;
     private Runnable completionCallback;
-    private long startedStep, actionAt, lastDialogueAt, missingSince, lastWalkAt;
+    private long actionAt, lastDialogueAt, missingSince, lastWalkAt;
+    private final KspChristmasSearchWatchdog search = new KspChristmasSearchWatchdog(WALK_TIMEOUT);
+    private WorldPoint lastSearchPosition;
+    private int introTalkAttempts;
     private int beforeItems, dialogueClicks;
     private WorldPoint pendingTile;
     private boolean exactDecoration;
@@ -66,7 +71,9 @@ public final class KspChristmas2026Script extends Script {
     }
 
     private void resetAttempt() {
-        startedStep = System.currentTimeMillis();
+        search.reset(System.currentTimeMillis());
+        lastSearchPosition = null;
+        introTalkAttempts = 0;
         actionAt = lastDialogueAt = missingSince = lastWalkAt = 0L;
         beforeItems = dialogueClicks = 0;
         pendingTile = null;
@@ -83,6 +90,7 @@ public final class KspChristmas2026Script extends Script {
         } else {
             // Resume after review repeats only the same checkpoint; never advances.
             if (review) resetAttempt();
+            else search.reset(System.currentTimeMillis());
             review = false;
         }
     }
@@ -108,6 +116,7 @@ public final class KspChristmas2026Script extends Script {
         review = paused = true;
         Rs2Walker.clearWalkingRoute("ksp_christmas_review");
         status = reason;
+        LOG.warn("Christmas review | step={} reason={}", step, reason);
     }
 
     private synchronized void safeTick() {
@@ -115,7 +124,8 @@ public final class KspChristmas2026Script extends Script {
         try {
             if (!Microbot.isLoggedIn()) {
                 status = "Waiting for login";
-                startedStep = System.currentTimeMillis();
+                search.reset(System.currentTimeMillis());
+                lastSearchPosition = null;
                 return;
             }
             if (step == KspChristmas2026Step.FINAL_TALK && completionVisible()) {
@@ -127,6 +137,7 @@ public final class KspChristmas2026Script extends Script {
             }
             if (!paused && !completed) tick();
         } catch (Exception ex) {
+            LOG.warn("Christmas tick failed | step={}", step, ex);
             needsReview("Client API or interface changed: " + ex.getClass().getSimpleName());
         }
     }
@@ -244,6 +255,9 @@ public final class KspChristmas2026Script extends Script {
         }
         WorldPoint player = Rs2Player.getWorldLocation();
         if (player == null) return;
+        boolean changedPosition = !player.equals(lastSearchPosition);
+        search.observe(now, changedPosition);
+        lastSearchPosition = player;
         if (actionAt != 0L) {
             if (receiptConfirmed()) {
                 advance("Inventory change observed");
@@ -261,6 +275,14 @@ public final class KspChristmas2026Script extends Script {
                     advance("Decoration box Open action removed in nearby scene");
                     return;
                 }
+            }
+            if (step == KspChristmas2026Step.INTRO && lastDialogueAt == 0L
+                    && !Rs2Player.isMoving() && now - actionAt >= 8_000L
+                    && introTalkAttempts < 3) {
+                LOG.info("Christmas Anti-Santa dialogue not observed; retrying attempt {}", introTalkAttempts + 1);
+                actionAt = 0L;
+                search.reset(now);
+                return;
             }
             long waitFrom = Math.max(actionAt, lastDialogueAt);
             if (now - waitFrom >= ACTION_TIMEOUT) {
@@ -283,10 +305,6 @@ public final class KspChristmas2026Script extends Script {
             return;
         }
 
-        if (now - startedStep > WALK_TIMEOUT) {
-            needsReview("Target not found at its Wiki location; move near it and Resume");
-            return;
-        }
         if (step.kind == KspChristmas2026Step.Kind.DECORATION || step.kind == KspChristmas2026Step.Kind.LOCK) {
             boolean decoration = step.kind == KspChristmas2026Step.Kind.DECORATION;
             List<Rs2TileObjectModel> candidates = Microbot.getRs2TileObjectCache().query().fromWorldView()
@@ -302,6 +320,10 @@ public final class KspChristmas2026Script extends Script {
             if (candidates.size() == 1) {
                 Rs2TileObjectModel target = candidates.get(0);
                 if (player.distanceTo(target.getWorldLocation()) > 8) {
+                    if (search.expired(now)) {
+                        needsReview("No movement toward event box; move closer and Resume");
+                        return;
+                    }
                     walk(player, target.getWorldLocation(), 5, now);
                     return;
                 }
@@ -316,11 +338,13 @@ public final class KspChristmas2026Script extends Script {
                 return;
             }
         } else {
-            Rs2NpcModel npc = Microbot.getRs2NpcCache().query().withName(step.target)
-                    .where(n -> nearAnchor(n.getWorldLocation()))
-                    .nearestOnClientThread();
+            Rs2NpcModel npc = findNpc();
             if (npc != null) {
                 if (player.distanceTo(npc.getWorldLocation()) > 8) {
+                    if (search.expired(now)) {
+                        needsReview("No movement toward " + step.target + "; move closer and Resume");
+                        return;
+                    }
                     walk(player, npc.getWorldLocation(), 5, now);
                     return;
                 }
@@ -337,6 +361,9 @@ public final class KspChristmas2026Script extends Script {
                     clicked = item != null && Rs2Inventory.useItemOnNpc(item.getId(),
                             new net.runelite.client.plugins.microbot.util.npc.Rs2NpcModel(npc.getNpc()));
                 } else {
+                    LOG.info("Christmas Talk-to | step={} npcId={} tile={} player={}",
+                            step, npc.getId(), npc.getWorldLocation(), player);
+                    if (step == KspChristmas2026Step.INTRO) introTalkAttempts++;
                     clicked = npc.click("Talk-to");
                 }
                 if (clicked) {
@@ -346,8 +373,35 @@ public final class KspChristmas2026Script extends Script {
                 return;
             }
         }
+        // Resolve loaded targets before deciding whether the search has stalled.
+        if (search.expired(now)) {
+            needsReview("No target or travel progress for 30 seconds; move near "
+                    + (step == KspChristmas2026Step.INTRO ? "Anti-Santa (17006)" : step.instruction)
+                    + " and Resume");
+            return;
+        }
         if (player.distanceTo(anchor()) > 5) walk(player, anchor(), 4, now);
-        else status = "Looking for the exact event target near its Wiki landmark";
+        else status = step == KspChristmas2026Step.INTRO
+                ? "Looking for Anti-Santa (17006)"
+                : "Looking for the exact event target near its Wiki landmark";
+    }
+
+    private Rs2NpcModel findNpc() {
+        if (step == KspChristmas2026Step.INTRO) {
+            // Live-confirmed starter identity; do not reject it due to an approximate Wiki anchor.
+            return Microbot.getRs2NpcCache().query()
+                    .where(n -> n != null && n.getId() == ANTI_SANTA_ID && n.getWorldLocation() != null)
+                    .nearestOnClientThread();
+        }
+        if ("Anti-Santa".equals(step.target)) {
+            Rs2NpcModel known = Microbot.getRs2NpcCache().query()
+                    .where(n -> n != null && n.getId() == ANTI_SANTA_ID && nearAnchor(n.getWorldLocation()))
+                    .nearestOnClientThread();
+            if (known != null) return known;
+        }
+        // Later forms have not been verified by ID; keep their stage-specific name/location guard.
+        return Microbot.getRs2NpcCache().query().withName(step.target)
+                .where(n -> nearAnchor(n.getWorldLocation())).nearestOnClientThread();
     }
 
     private void walk(WorldPoint player, WorldPoint destination, int distance, long now) {

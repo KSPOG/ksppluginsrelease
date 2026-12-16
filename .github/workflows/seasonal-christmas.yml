@@ -30,3 +30,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/seasonal"
           javac --release 11 -d "$RUNNER_TEMP/seasonal" kspseasonalevents/KspSeasonalEvent.java kspseasonalevents/KspChristmas2026Step.java kspseasonalevents/tests/KspChristmas2026StepTest.java
           java -ea -cp "$RUNNER_TEMP/seasonal" net.runelite.client.plugins.microbot.kspseasonalevents.KspChristmas2026StepTest
+      - name: Test travel stall watchdog
+        run: |
+          javac --release 11 -d "$RUNNER_TEMP/seasonal" kspseasonalevents/KspChristmasSearchWatchdog.java kspseasonalevents/tests/KspChristmasSearchWatchdogTest.java
+          java -ea -cp "$RUNNER_TEMP/seasonal" net.runelite.client.plugins.microbot.kspseasonalevents.KspChristmasSearchWatchdogTest

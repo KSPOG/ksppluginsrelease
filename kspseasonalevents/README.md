@@ -1,4 +1,12 @@
-# KSP Seasonal Events v0.3.0
+# KSP Seasonal Events v0.3.1
+
+Christmas starter fix: use live-confirmed Anti-Santa NPC ID 17006 for introduction,
+prioritize it for subsequent matching stages, and resolve loaded NPCs before a
+travel/search timeout. Tile movement refreshes the 30-second stall watchdog;
+long successful journeys no longer consume the entire search window. Log
+Talk-to attempts and review reasons; retry missing introductory dialogue up
+to three attempts without marking the objective complete. Later NPC forms,
+dialogue choices and live quest progression still need in-client confirmation.
 
 ## Christmas 2026 — A Change of Claus
 
