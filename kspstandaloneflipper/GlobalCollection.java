@@ -1,0 +1,125 @@
+package net.runelite.client.plugins.microbot.kspstandaloneflipper;
+
+import java.util.*;
+
+/** Conservative global collection: all terminal offers must have unique owned receipts. */
+final class GlobalCollection {
+    static boolean terminal(Trade.Offer o) {
+        return "BOUGHT".equals(o.state) || "SOLD".equals(o.state)
+                || "CANCELLED_BUY".equals(o.state) || "CANCELLED_SELL".equals(o.state);
+    }
+
+    static List<Trade> prepare(SlotBook book, StandaloneFlipperScript.View v, long now) {
+        if (v.coins < 0 || v.coins > Integer.MAX_VALUE) return List.of();
+        List<Trade> rows = new ArrayList<>();
+        Set<Integer> items = new HashSet<>();
+        long total = 0;
+        int spaces = 0;
+        for (Trade.Offer o : v.offers.values()) {
+            if (!terminal(o)) {
+                if (!"BUYING".equals(o.state) && !"SELLING".equals(o.state)) return List.of();
+                continue;
+            }
+            Trade match = null;
+            for (Trade t : book.open) {
+                if (t.slot != o.slot || t.item != o.item) continue;
+                if (t.collecting() || t.awaitingReceipt()
+                        || t.phase == Trade.Phase.BUYING || t.phase == Trade.Phase.SELLING) {
+                    if (match != null) return List.of();
+                    match = t;
+                }
+            }
+            if (match == null || !items.add(o.item) || v.inventory.containsKey(o.item)
+                    || v.offers.values().stream().anyMatch(x -> x.slot != o.slot && x.item == o.item))
+                return List.of();
+            Trade t = Trade.read(match.snapshot());
+            if (t.collecting() || t.awaitingReceipt()) {
+                if (!t.sameCollection(o) || t.receiptWorld != v.world) return List.of();
+                if (t.awaitingReceipt()) t.phase = t.receiptPhase;
+            } else {
+                if (t.offerWorld != v.world || !t.dispatched) return List.of();
+                t.observe(o);
+                if (t.phase == Trade.Phase.REVIEW) return List.of();
+                t.beginCollection(v.coins);
+            }
+            t.receiptPhase = null;
+            t.receiptWorld = v.world;
+            t.receiptStarted = now;
+            t.coinsBefore = v.coins;
+            t.batchBase = v.coins;
+            t.batchStock = t.phase == Trade.Phase.COLLECT_BUY ? t.purchased : t.outstanding();
+            if (t.phase == Trade.Phase.COLLECT_BUY)
+                t.batchCredit = (long) t.buy * t.requested - t.cost;
+            else {
+                // A price-improved sale may have an ambiguous tax distribution.
+                // Only exact listed-price receipts can be partitioned safely.
+                long gross = t.saleValue - t.valueBefore;
+                int units = t.sold - t.soldBefore;
+                if (gross != (long) t.sell * units) return List.of();
+                t.batchCredit = gross - StandaloneFlipperStrategy.tax(t.sell) * units;
+            }
+            if (t.batchCredit < 0 || t.batchCredit > Integer.MAX_VALUE - v.coins - total)
+                return List.of();
+            total += t.batchCredit;
+            // GE returns large nonstackable quantities as notes; reserve two
+            // slots per item-bearing receipt, plus a shared coin stack below.
+            if (t.batchStock > 0) spaces += 2;
+            rows.add(t);
+        }
+        if (rows.isEmpty() || spaces + (total > 0 && v.coins == 0 ? 1 : 0) > v.spaces)
+            return List.of();
+        for (Trade t : book.open) {
+            if (t.phase == Trade.Phase.BUY_INTENT || t.phase == Trade.Phase.SELL_INTENT
+                    || ((t.collecting() || t.awaitingReceipt()) && !t.sameCollection(v.offers.get(t.slot))))
+                return List.of();
+        }
+        String id = UUID.randomUUID().toString();
+        for (Trade t : rows) { t.collectBatch = id; t.batchSize = rows.size(); }
+        return rows;
+    }
+
+    static boolean live(List<Trade> rows, StandaloneFlipperScript.View v) {
+        if (rows.isEmpty() || rows.size() != rows.get(0).batchSize
+                || v.coins != rows.get(0).batchBase) return false;
+        int terminal = 0;
+        for (Trade.Offer o : v.offers.values()) {
+            if (terminal(o)) {
+                terminal++;
+                if (rows.stream().noneMatch(t -> t.sameCollection(o))) return false;
+            } else if (!"BUYING".equals(o.state) && !"SELLING".equals(o.state)) return false;
+        }
+        int spaces = 0;
+        long credit = 0;
+        for (Trade t : rows) {
+            if (!t.collecting() || t.receiptWorld != v.world || !t.sameCollection(v.offers.get(t.slot))
+                    || v.inventory.containsKey(t.item)) return false;
+            if (t.batchStock > 0) spaces += 2;
+            credit += t.batchCredit;
+        }
+        return terminal == rows.size() && spaces + (credit > 0 && v.coins == 0 ? 1 : 0) <= v.spaces;
+    }
+
+    static boolean received(List<Trade> rows, StandaloneFlipperScript.View v) {
+        if (rows.isEmpty() || rows.size() != rows.get(0).batchSize) return false;
+        long base = rows.get(0).batchBase, total = 0;
+        Set<Integer> items = new HashSet<>();
+        for (Trade t : rows) {
+            if (t.batchBase != base || t.batchSize != rows.size() || t.receiptWorld != v.world
+                    || !items.add(t.item) || v.occupied.contains(t.item)
+                    || v.offers.containsKey(t.slot)
+                    || v.inventory.getOrDefault(t.item, 0) != t.batchStock
+                    || t.batchCredit < 0 || t.batchCredit > Integer.MAX_VALUE - base - total)
+                return false;
+            total += t.batchCredit;
+        }
+        return v.coins == base + total;
+    }
+
+    static Trade settle(Trade t, StandaloneFlipperScript.View v, int retries) {
+        Trade result = Trade.read(t.snapshot());
+        result.coinsBefore = v.coins - t.batchCredit;
+        result.settle(v.inventory.getOrDefault(t.item, 0), v.coins, retries);
+        result.coinsBefore = t.coinsBefore;
+        return result;
+    }
+}
