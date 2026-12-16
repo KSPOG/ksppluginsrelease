@@ -51,6 +51,28 @@ final class StandaloneFlipperPanel extends PluginPanel {
         advanced.addActionListener(event -> openDashboard.run());
         add(Box.createVerticalStrut(8));
         add(advanced);
+        add(Box.createVerticalStrut(8));
+        JLabel priceSources = new JLabel("PRICE REFERENCES");
+        priceSources.setForeground(ACCENT);
+        priceSources.setAlignmentX(LEFT_ALIGNMENT);
+        add(priceSources);
+        JButton copilot = new JButton("Flipping Copilot live prices");
+        copilot.setAlignmentX(LEFT_ALIGNMENT);
+        copilot.setMaximumSize(new Dimension(Integer.MAX_VALUE, 32));
+        copilot.setToolTipText("Open the external price reference in your browser. Automated quotes remain sourced from the OSRS Wiki.");
+        copilot.addActionListener(event -> {
+            try {
+                if (!java.awt.Desktop.isDesktopSupported()
+                        || !java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.BROWSE))
+                    throw new UnsupportedOperationException("Browser unavailable");
+                java.awt.Desktop.getDesktop().browse(java.net.URI.create("https://flippingcopilot.com/live-prices"));
+            } catch (java.io.IOException | RuntimeException failure) {
+                javax.swing.JOptionPane.showMessageDialog(this,
+                        "Open https://flippingcopilot.com/live-prices in your browser.",
+                        "Flipping Copilot", javax.swing.JOptionPane.INFORMATION_MESSAGE);
+            }
+        });
+        add(copilot);
         add(Box.createVerticalGlue());
         refresh = new Timer(1000, event -> update());
         refresh.setCoalesce(true);
