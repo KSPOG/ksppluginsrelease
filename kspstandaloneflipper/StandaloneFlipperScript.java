@@ -3019,7 +3019,7 @@ public final class StandaloneFlipperScript extends Script {
                 return false; // Finish a legacy isolated receipt before collecting again.
             rows = GlobalCollection.prepare(book, v, now);
             if (rows.isEmpty()) {
-                report("Global collection blocked - ownership, receipt or inventory capacity");
+                report("Global collection blocked - " + GlobalCollection.blocker(book, v));
                 return true;
             }
             if (!open() || !ready() || collectInventoryBounds() == null) {
