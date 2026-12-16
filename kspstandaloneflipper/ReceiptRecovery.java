@@ -117,6 +117,15 @@ final class ReceiptRecovery {
         for (Trade t : book.open) {
             if (!t.awaitingReceipt()) continue;
             Long base = balances.get(t.id);
+            // Stock-only sales are checkpointed at collection; a missing shared
+            // debit ledger is irrelevant only when no GP-bearing receipt competes.
+            if (base == null && t.receiptPhase == Trade.Phase.COLLECT_SELL
+                    && t.cancelledSaleReview() && t.sold == t.soldBefore
+                    && t.saleValue == t.valueBefore
+                    && t.proceeds == 0 && t.sold == 0
+                    && book.open.stream().noneMatch(other -> !other.id.equals(t.id)
+                            && (other.collecting() || other.awaitingReceipt() || other.uncertainIntent())))
+                base = t.coinsBefore;
             Trade candidate = base == null ? null : verify(t, book, view, now, retries, base);
             if (candidate == null || book.ambiguousCredit(t, view)) {
                 samples.remove(t.id);
