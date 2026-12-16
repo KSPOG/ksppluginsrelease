@@ -292,6 +292,7 @@ final class SessionPolicy {
             return q.analysis.materialDropBps >= threshold
                     ? Wait.urgent(t, "material price drop") : Wait.blocked(t, "price drop");
         }
+        if (deviation && !protectedSale) return Wait.blocked(t, "price deviation");
         int left = t.buying() ? t.requested - t.purchased : t.outstanding();
         long fill = q.analysis.fillMillis(t.buying(), left);
         if (fill > 0 && fill < 60000)
@@ -302,7 +303,6 @@ final class SessionPolicy {
             return new Wait(Math.min(rest, 60000),
                     "Slot " + (t.slot + 1) + " - fill estimate unavailable; recheck");
         }
-        if (deviation && !protectedSale) return Wait.blocked(t, "price deviation");
         long bound = Math.min(rest, fill);
         if (actionableStale) {
             // Reserve at least a minute to return before the next cancellation check.
