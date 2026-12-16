@@ -2655,7 +2655,9 @@ public final class StandaloneFlipperScript extends Script {
             if (recovered != null) {
                 active = recovered;
                 persist();
-                recoveryStatus = "Verified purchase - " + recovered.name;
+                recoveryStatus = recovered.missingStockQuarantined
+                        ? "Missing stock isolated - " + recovered.name + " (cost reserved)"
+                        : "Verified purchase - " + recovered.name;
             } else {
                 publish();
                 recoveryStatus = book.isolated.size() + " isolated, " + book.reserved
