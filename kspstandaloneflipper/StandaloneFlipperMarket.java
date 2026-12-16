@@ -108,7 +108,15 @@ final class StandaloneFlipperMarket implements AutoCloseable {
     static final int FALLBACK_PRICE_AGE = 120;
     private final java.util.function.LongSupplier clock;
 
+    volatile java.util.function.Supplier<StandaloneFlipperConfig.PriceSource> priceSource =
+            () -> StandaloneFlipperConfig.PriceSource.OSRS_WIKI;
+
+    private boolean wikiSelected() {
+        return priceSource.get() == StandaloneFlipperConfig.PriceSource.OSRS_WIKI;
+    }
+
     private boolean usable() {
+        if (!wikiSelected()) return false;
         long now = clock.getAsLong();
         return updated > 0
                 && now >= updated
@@ -119,10 +127,12 @@ final class StandaloneFlipperMarket implements AutoCloseable {
     private volatile String marketStatus = "Waiting for first download";
 
     String status() {
+        if (!wikiSelected()) return "Flipping Copilot - automated feed unavailable";
         return updated > 0 && !usable() ? "Stale - " + marketStatus : marketStatus;
     }
 
     long ageSeconds() {
+        if (!wikiSelected()) return -1;
         return updated == 0 ? -1 : Math.max(0, (clock.getAsLong() - updated) / 1000);
     }
 
@@ -524,6 +534,15 @@ final class StandaloneFlipperMarket implements AutoCloseable {
 
     void refresh() {
         if (executor.isShutdown()) return;
+        if (!wikiSelected()) {
+            synchronized (this) {
+                quotes = Collections.emptyMap();
+                updated = 0;
+                risk = RiskModel.EMPTY;
+                marketStatus = "Flipping Copilot - automated feed unavailable";
+            }
+            return;
+        }
         attempts++;
         long started = System.nanoTime();
         JsonObject previousHour = cachedHour;
@@ -638,7 +657,7 @@ final class StandaloneFlipperMarket implements AutoCloseable {
                     : degraded ? tape.fallbackRisk(next.values(), clock.getAsLong(), fiveStart)
                     : tape.risk(next.values(), clock.getAsLong(), false);
             synchronized (this) {
-                if (executor.isShutdown()) return;
+                if (executor.isShutdown() || !wikiSelected()) return;
                 // A degraded first refresh without persisted risk evidence is not
                 // sufficient to authorize unrestricted adaptive capital.
                 risk = archive && riskSnapshot == RiskModel.EMPTY ? RiskModel.PENDING : riskSnapshot;
