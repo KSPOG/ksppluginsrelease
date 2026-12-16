@@ -2,7 +2,7 @@
 
 > Repository: [KSPOG/ksppluginsrelease](https://github.com/KSPOG/ksppluginsrelease) · Branch: `dev` · Plugin: `kspstandaloneflipper`
 >
-> User-reported baseline: **v4.7.7** · Next candidate: **v4.7.8**, unless superseded by the verified repository state.
+> Historical handoff baseline: **v4.7.7** · Latest merged recovery baseline: **v4.7.49** ([PR #635](https://github.com/KSPOG/ksppluginsrelease/pull/635)); verify current repository state before implementation.
 >
 > Qualification targets: Microbot **2.6.74**, KSP Source Loader **2.3.3**, Java **11**.
 
@@ -125,6 +125,15 @@ Evidence: [Baseline audit](docs/BASELINE_AUDIT.md), PR #600 and verified local J
 - [ ] Passive recovery holdings must not occupy slot reservations unless associated with an actual active offer.
 - [ ] Document shared metric definitions, cost-basis allocation, gross/net proceeds, fee handling, profit and ROI denominators. Add deterministic accounting and integration tests.
 
+#### Outstanding global collection and accounting qualification (v4.7.49 baseline)
+
+- [ ] Complete universal receipt reconciliation for partial buys, fixed purchase refunds, completed/partial/cancelled sales and returned stock; account for concurrent partial-fill collections without assigning the same GP twice.
+- [ ] Support price-improved proceeds and actual per-item GE tax evidence, including ambiguous distributions; settle only independently provable amounts and retain disputed residuals.
+- [ ] Expand batches after a subset has settled, retain original checkpoint identity and settled siblings, and reconcile manual collection, legacy receipts and interrupted batch preparation/dispatch without duplicate credits.
+- [ ] Verify noted/unnoted and stackable inventory quantities, actual collection capacity and GP stack limits; use only the global Collect-to-inventory widget for managed collection and preserve unrelated/manual offers.
+- [ ] Make multi-receipt journal transitions crash-safe and idempotent; isolate unresolved monetary evidence from independently verified new receipts without silently rebasing or releasing disputed funds.
+- [ ] Keep quarantined cost reserved until evidence supports recovery or explicit reconciliation; distinguish missing stock, unrealized loss, realized loss, cash received and unknown outcome.
+
 ### M03 — Hold & Recover
 
 - [ ] Preserve persistent recovery records, original purchase price, remaining quantities, remaining acquisition cost, partial sales and duration.
@@ -141,6 +150,14 @@ User-supplied runtime log (15 December 2026 attachment; running plugin version n
 - [ ] Correct proven false-positive REVIEW transitions after cancellation/relisting; distinguish stale observations, the prior offer generation, a legitimately matched active offer, a terminal offer with pending receipts and genuinely conflicting/manual offers. Resume tracking only when ownership and cumulative accounting are verified; preserve unresolved conflicts rather than forcing adoption or releasing reservations.
 - [ ] Ensure a review awaiting evidence cannot monopolize reconciliation or unrelated slots; bound retries, expose the specific blocker and next review time, and avoid repeated no-progress status/log churn. Preserve cost basis, stock, collected proceeds, journal history and exact-once settlement; never cancel or collect an unverified offer just to clear REVIEW.
 - [ ] Add regression coverage for two simultaneous REVIEW entries, abort/collect/relist with unchanged cumulative fills, partial fills, stale snapshots, genuine identity mismatch, delayed receipts, independent slot progress, restart and diagnostic rate limiting. Run the entire existing regression suite and both probes against actual Java 11 dependencies before merging. Record live evidence separately; no intentional real offers solely for testing.
+
+#### Outstanding universal recovery and quarantine (v4.7.49 baseline)
+
+- [ ] Extend missing-stock quarantine beyond fully paid terminal buys to partially filled buys, unresolved refunds, completed/partial sales and cancelled-sale returned stock; use separate stock and monetary evidence rules rather than assuming missing stock is sold.
+- [ ] Recover verified banked purchases and quarantined bank stock using fresh inventory/bank observations and attributable stock changes; never claim pre-existing bank stock solely by matching quantity.
+- [ ] Persist quarantine and re-evaluate on relevant inventory, bank, offer, account and lifecycle changes; recover exact attributable stock or refunds without duplicating journal entries or cost basis.
+- [ ] Bound unresolved record accumulation, retry frequency and capacity accounting; avoid repeated bank sweeps and ensure isolated records do not monopolize unrelated work. Preserve disputed capital and history, including when quarantine limits are reached.
+- [ ] Provide evidence-based manual reconciliation for genuinely ambiguous outcomes, with explicit confirmation and no fabricated profit or automatic loss realization.
 
 ### M04 — Client session lifecycle
 
@@ -163,6 +180,8 @@ A session is the current RuneLite/Microbot process lifetime for a particular acc
 - [ ] Reconcile after crash, forced termination, OS shutdown, interrupted journal writes or reload; prevent repeated completed-flip and profit attribution.
 - [ ] Distinguish client elapsed time, plugin active time, logged-in time and transaction duration; use reliable elapsed-time measurements, handle clock changes and zero denominators. Document which duration each profit/hour metric uses.
 - [ ] Validate process restart versus hot reload, disable/re-enable, logout, UI closure, disconnect and account switching; record actual restart evidence where available. Do not mark live validation complete using only fixtures.
+
+- [ ] Verify recovery checkpoints and quarantine across client restart, crash, hot reload and account switches; ensure receipt replay cannot duplicate proceeds or session attribution.
 
 ### M05 — Persistent statistics
 
@@ -191,6 +210,8 @@ Calendar periods are derived views, not destructive resets. Membership is a sepa
 - [ ] Keep balances, active offers, positions and stock cost persistent; session reset affects counters, not holdings. Verify account isolation, historical migration, crash recovery, UTC boundaries and all scope calculations.
 - [ ] Redesign the completed-flips table with readable default columns, optional details, filters and explanations of metric denominators. Avoid excessive horizontal scrolling for essential metrics.
 
+- [ ] Verify quarantined and recovered transactions across lifetime, membership and session scopes; separate unresolved exposure, unrealized loss and evidenced realized outcomes, and never inflate completed flips or profit during recovery or manual reconciliation.
+
 ### M06 — Paper trading
 
 - [ ] Verify automatic initialization when enabled and virtual starting capital based on verified inputs where required; preserve existing virtual portfolio across restarts rather than reseeding it accidentally.
@@ -214,6 +235,8 @@ Calendar periods are derived views, not destructive resets. Membership is a sepa
 - [ ] Keep background services independent of Dashboard/Side Panel/Overlay visibility; disabled or unloaded plugins must release inappropriate active resources.
 - [ ] Measure resource cleanup, repeated lifecycle stability and failure recovery. Preserve authentication safeguards; no detection avoidance changes.
 
+- [ ] Integrate receipt/quarantine state with existing Smart Logout: detached historical reviews must not indefinitely block otherwise safe departure, while live submissions, pending monetary receipts and actual cancellation work remain protected. Verify ordinary logout/relogin reconciliation without changing authentication safeguards.
+
 ### M09 — Unified UI architecture
 
 ```text
@@ -231,6 +254,8 @@ Verified plugin services / accounting / journals / session / research
 - [ ] Publish immutable or appropriately synchronized, account-scoped snapshots; invalidate stale account information and explicitly represent unknown, unavailable and loading states.
 - [ ] Mutate Swing components on the Event Dispatch Thread (EDT); perform I/O and expensive computations off EDT/client threads. Use incremental updates, bounded refreshes and reusable formatters/components.
 - [ ] Prevent duplicate network polling or research workers caused by multiple interfaces; verify interface independence, lifecycle cleanup and cross-interface consistency using tests.
+
+- [ ] Publish shared immutable quarantine count, reserved cost, evidence status and recovery actions; keep missing stock distinct from verified holdings and synchronize Dashboard, Side Panel, logs and Observer.
 
 ### M10 — Complete Dashboard redesign
 
@@ -269,6 +294,8 @@ Use persistent navigation (sidebar or suitable native equivalent), a header/foot
 - [ ] Verify native configuration sync, real/virtual separation, shared snapshot consistency, EDT safety, navigation, repeated open/close, listener disposal, account changes, logout, shutdown, hot reload and resource usage.
 - [ ] Capture actual implemented screenshots where possible, complete UI/regression/integration checks and update documentation. Compilation alone does not qualify the redesign.
 
+- [ ] Extend existing Hold & Recover / Transaction History views with quarantined items, total reserved GP, evidence, next review, history and safe manual reconciliation; distinguish missing stock from verified holdings and realized P&L.
+
 ### M11 — Complete Side Panel redesign
 
 The native RuneLite/Microbot sidebar is a compact live monitor, not a duplicate full Dashboard.
@@ -282,6 +309,8 @@ The native RuneLite/Microbot sidebar is a compact live monitor, not a duplicate 
 - [ ] Provide working navigation to Dashboard, Config, Active Offers, Recovery, Performance and Diagnostics where supported; reuse existing controls with accurate lifecycle state.
 - [ ] Fit native sidebar widths, avoid horizontal scrolling, support vertical scrolling/collapsible sections, readable spacing and text, long names, large values, tooltips and scaling. Handle unavailable data and initialization.
 - [ ] Use shared snapshots, EDT-safe incremental rendering, throttled updates, listener/navigation disposal and account isolation. Validate opening/closing and hot reload; capture actual visual evidence and update documentation.
+
+- [ ] Add a compact quarantine section showing affected items, count, reserved GP and actionable evidence status; link to detailed recovery/reconciliation views without forcing scroll position during updates.
 
 ### M12 — Configuration Layout overhaul
 
@@ -309,12 +338,16 @@ The native RuneLite/Microbot sidebar is a compact live monitor, not a duplicate 
 - [ ] Use state-transition logging, aggregation/rate limiting, bounded history, filters, searchable details and sanitized exports. Do not expose credentials, tokens or unnecessary sensitive identifiers.
 - [ ] Verify consistency between client logs, Dashboard, Side Panel, Observer, journal, statistics and actual state. Add regression/integration coverage.
 
+- [ ] Log batch membership, receipt identity, expected/observed GP and stock, unexplained residual, quarantine transitions, retry deadline and independent progress using rate-limited structured diagnostics; distinguish missing stock from verified recovery.
+
 ### M15 — Performance optimization
 
 - [ ] Measure client thread, EDT, workers, market requests, research processing, snapshot frequency, UI updates, charts, historical aggregation, large journals/tables, memory and disk usage.
 - [ ] Optimize demonstrated bottlenecks using incremental aggregation/rendering, bounded caches, pagination, throttling and resource cleanup. Avoid expensive work on EDT/client threads.
 - [ ] Verify duplicate request/task/listener prevention, repeated reload disposal and long-running resource behaviour. Record environment, workload and before/after measurements; do not invent benchmarks.
 - [ ] Preserve accuracy, required history and diagnostics; run regressions and applicable integration validation.
+
+- [ ] Measure and bound repeated historical-receipt scans, bank checks, quarantine growth and batch reconciliation costs; retain journal evidence and avoid UI/client-thread blocking.
 
 ### M16 — Integration and fault injection
 
@@ -328,12 +361,16 @@ Use deterministic isolated fixtures, synthetic observations and fault injection.
 - [ ] Configuration: group/key/type/default preservation, saved values, range validation, dependency handling, ordering and invalid values.
 - [ ] Run all applicable existing/new regression suites and KSP Debug integration checks against actual dependencies; record commands, counts, failures, skips and limitations. Validate live/visual behaviour separately where required.
 
+- [ ] Add deterministic receipt fixtures for the Chaos rune refund / Death rune partial sale / Sapphire buy, Eternal boots historical review / Dragonfire shield independent collection, noted stock, partial purchases/refunds, price improvements, multiple concurrent sales, banked stock, manual collection, quarantine limits and restart at every journal checkpoint. Verify no duplicate GP, stock, exposure or profit attribution; run all assertions with Java 11 and actual dependencies.
+
 ### M17 — Documentation
 
 - [ ] Update README, illustrated user guide, Dashboard/Side Panel/Overlay instructions and configuration reference, matching the actual implemented UI.
 - [ ] Document session identity/reset, calendar boundaries, membership policy, cross-session accounting, historical migration, metric definitions, recovery, simulated accounting and research limitations.
 - [ ] Document troubleshooting, sanitized diagnostic exports, compatibility, known limitations, version/changelog and roadmap completion evidence.
 - [ ] Use actual screenshots where available, labelled with version/environment; do not present mockups as implemented screenshots. Record missing visual evidence explicitly.
+
+- [ ] Document universal receipt recovery, quarantine eligibility and reserved capital, bank evidence, manual reconciliation, collection destination, legacy migration and troubleshooting; distinguish merged changes from tested/live-verified behavior.
 
 ### M18 — Stable release qualification
 
@@ -342,6 +379,8 @@ Use deterministic isolated fixtures, synthetic observations and fault injection.
 - [ ] Verify historical journal/statistics/settings preservation, crash recovery, cross-session accounting, session reset and Lifetime/Members/F2P/Unknown persistence.
 - [ ] Verify all four UI redesigns, shared metrics, configuration sync, visual evidence and resource stability. Do not count unverified mandatory checks as passed.
 - [ ] Verify documentation, known limitations, release version, validated PR merge and resulting source/version. Where live verification is required but inaccessible, mark release qualification blocked rather than claiming stable.
+
+- [ ] Require validated closure of critical collection deadlocks, quarantine capacity/recovery, price-improved settlement and crash-safe accounting before stable qualification; verify latest merged source against actual Java 11 dependencies and live observations where available.
 
 ## 5. Milestone evidence and progress
 
@@ -382,3 +421,9 @@ Progress reporting is not a stopping condition. Continue independent work where 
 - v4.7.28 merged via [PR #613](https://github.com/KSPOG/ksppluginsrelease/pull/613), squash merge `563bc43c4c49e1be1bda6f2d995713af3d3d2c76`. PR head `5b9d8a364b280d07802593625ca835e134ae7b04` was the exact local checkout validated with exit code 0; pinned Microbot 2.6.74 and Source Loader 2.3.3 JARs were SHA-256 verified before validation. Java 11 validation passed, including ValidationIsolationProbe, ActivityLogTest, the regression suites and DebugProbe. GitHub reported no PR workflow runs or status checks; this was local validation, not a CI pass.
 - M14 partial: bounded 100-event process-local activity feed, five-second repeat aggregation, severity/category/item context, control-character cleanup and token/password/authorization/secret redaction; latest eight events appear in the collapsible Recent Activity sidebar section. Activity history is not persisted across client restarts. Persistent history, filtering/export, broader structured operational event coverage and live visual qualification remain outstanding. No additional full milestone completed.
 - The validated build preserved the existing 37 configuration keys and defaults; no configuration migration was introduced.
+
+### Recovery checkpoint — 2026-12-16 (v4.7.49)
+
+- PRs #627–#635 advanced global collection batching, partial receipt reconciliation, historical receipt isolation and persistent missing-stock quarantine. Latest confirmed merge: PR #635, `0d5189e1266d04f1e986e2900aa9a37ad16a3e41`.
+- M02/M03/M04/M05/M08 remain incomplete; v4.7.49 quarantine targets qualifying fully paid terminal purchases, not all receipt types. Compilation, full regression execution and live qualification of the latest merged candidate are unverified. Do not mark new checklist items complete solely because a patch was merged.
+- Prioritize M02/M03 receipt correctness and independent progress, with M16 validation in the same implementation PRs. Existing M00–M18 numbering and acceptance criteria remain authoritative; no separate proposed version-based milestone sequence is required.
