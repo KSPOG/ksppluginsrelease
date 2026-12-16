@@ -1,3 +1,18 @@
+# KSP Standalone GE Flipper 4.7.31
+
+## Public price provider
+
+Choose **Trading & Market Filters → Price Source → Flipping Copilot** to select the public OSRS price stream used by the Live Prices website. No Copilot credentials, API key, account details, cookies, or separate plugin are required or sent.
+
+- The public HTTP stream uses a slim snapshot request followed by length-delimited protobuf price updates.
+- The selected source supplies latest buy/sell prices and original per-side timestamps. OSRS Wiki still supplies item mapping, buy limits, membership and historical price/volume buckets for the existing risk and liquidity model.
+- The market engine never silently substitutes Wiki latest prices for missing or stale Copilot prices.
+- Source switches invalidate published quotes; connection loss, rejected frames, missing volume evidence and stale snapshots fail closed.
+- The worker maintains one selected stream, cancels it on source change or shutdown, reconnects with bounded backoff, respects Retry-After and stops retrying after HTTP 401/403 until the source is reselected.
+- Market diagnostics expose connecting, connected, stale, reconnecting and access-denied states dynamically.
+
+The request and wire schema are derived from the public site's JavaScript (index-DcnUpecc.js). Live server connectivity and third-party programmatic usage permissions remain to be verified. The website terms prohibit crawling/scraping; this adapter uses the public data endpoint rather than scraping HTML or bypassing authentication. Review the provider's [terms](https://flippingcopilot.com/legal-and-tos#tos) and obtain permission where required before distributing or enabling automated access.
+
 # KSP Standalone GE Flipper 4.7.11
 
 ## Changes in 4.7.11
