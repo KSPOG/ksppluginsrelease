@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.Collections;
 import net.runelite.api.Client;
+import net.runelite.api.SpriteID;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.plugins.microbot.Microbot;
@@ -21,7 +22,7 @@ final class KspChristmasLetter {
     private static final int MAX_CLOSE_ATTEMPTS = 3;
 
     // Generated RuneLite interface definitions for reusable letter/scroll readers.
-    // These are supported reader layouts, not a claim that the event uses a specific group.
+    // Group 220 is confirmed by the player; other readers remain compatibility fallbacks.
     private static final int[][] READERS = {
             {InterfaceID.Letterscroll.ROOT_MODEL0, -1},
             {InterfaceID.Messagescroll.ROOT_MODEL0, InterfaceID.Messagescroll.MESSAGESCROLL_CLOSE_BUTTON},
@@ -43,6 +44,7 @@ final class KspChristmasLetter {
     static final class Document {
         final int group;
         boolean knownReader;
+        boolean confirmedParchmentLayout;
         final StringBuilder text = new StringBuilder();
         Rectangle closeBounds;
         int closeId = -1;
@@ -74,6 +76,12 @@ final class KspChristmasLetter {
             }
             List<Document> candidates = recognised.isEmpty() ? readers : recognised;
             return candidates.size() == 1 ? candidates.get(0) : null;
+        }
+
+        /** Existing group 220 can be recovered when the event letter is still held. */
+        boolean hasConfirmedParchmentLayout() {
+            Document candidate = uniqueLetter(true);
+            return candidate != null && candidate.confirmedParchmentLayout;
         }
 
         boolean hasReader() {
@@ -151,6 +159,20 @@ final class KspChristmasLetter {
                 document.knownReader = true;
                 if (visible(close)) recordClose(document, close);
             }
+        }
+        // The live inspector shows the parchment X at 220:16 (14417936).
+        // The newer named Close components at 220:17/18 may be hidden or missing.
+        // Confirm the actual parchment-close sprite before using its live bounds.
+        Widget parchmentX = client.getWidget(InterfaceID.Messagescroll.ROOT_GRAPHIC16);
+        if (visible(parchmentX) && parchmentX.getId() == InterfaceID.Messagescroll.ROOT_GRAPHIC16
+                && (parchmentX.getSpriteId() == SpriteID.WINDOW_CLOSE_BUTTON_PARCHMENT
+                || parchmentX.getSpriteId() == SpriteID.WINDOW_CLOSE_BUTTON_PARCHMENT_HOVERED)) {
+            collect(parchmentX, snapshot, seen, 0);
+            Document document = snapshot.get(InterfaceID.MESSAGESCROLL);
+            document.knownReader = true;
+            document.confirmedParchmentLayout = true;
+            // Keep a visible conventional Close button if one is available.
+            if (document.closeBounds == null) recordClose(document, parchmentX);
         }
         return snapshot;
     }

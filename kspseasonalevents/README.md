@@ -1,4 +1,16 @@
-# KSP Seasonal Events v0.3.7
+# KSP Seasonal Events v0.3.8
+
+## Confirmed Christmas letter parchment X (0.3.8)
+
+The player's RuneLite Widget Inspector confirms group 220 (Messagescroll).
+The visible close graphic is child 16, packed ID 14417936, with sprite
+537 (generated RuneLite SpriteID.WINDOW_CLOSE_BUTTON_PARCHMENT). The named
+220:17 and 220:18 components were not visible in the screenshot. Prefer a
+visible conventional close component, otherwise click the live bounds of
+220:16 only when its sprite is the parchment close X or its hovered
+variant (538). No hardcoded screen coordinates or arbitrary widget clicks.
+The exact layout can also be recovered on Resume when the Santa letter
+is still held. Actual in-game close behavior must still be verified.
 
 ## Christmas letter close and progression (0.3.7)
 
@@ -9,8 +21,8 @@ components come from Microbot 2.6.74's generated RuneLite definitions; an
 already-open or custom reader requires recognisable Santa-letter text.
 An unavailable scene, an unrelated widget, or a dispatched Read click
 alone cannot confirm completion. Close attempts are bounded; unresolved
-layouts are logged for review. The event's exact reader group is not
-yet live-confirmed.
+layouts are logged for review. The event reader group was subsequently
+confirmed in the player's 0.3.8 screenshot.
 
 Exactly four decoration objectives are required, in this order:
 Anti-Santa at the castle gates, Varrock General Store, Toby beside the

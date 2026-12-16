@@ -245,8 +245,11 @@ public final class KspChristmas2026Script extends Script {
                 if (search.expired(now)) needsReview("Letter interface state unavailable; Resume to retry");
                 return;
             }
-            if (snapshot.uniqueLetter(false) != null) {
-                // Resume with an already-open, recognisable Santa letter.
+            if (snapshot.uniqueLetter(false) != null
+                    || snapshot.hasConfirmedParchmentLayout() && heldName(LETTERS) != null) {
+                // Resume with recognisable letter text, or the player-verified
+                // parchment layout corroborated by the event letter in inventory.
+                letter.readRequested();
                 actionAt = now;
                 status = "Santa's letter is already open";
             } else {
