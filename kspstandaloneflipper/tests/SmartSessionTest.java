@@ -33,6 +33,17 @@ public final class SmartSessionTest {
         sell.purchased = 5;
         sell.updated = buy.updated;
         SlotBook book = new SlotBook(List.of(buy, sell));
+        // New offers and partial fills must not move the online deadline.
+        long started = NOW - 300000;
+        long deadline = SessionPolicy.checkAt(book, started, 5);
+        assert deadline == NOW;
+        sell.updated = NOW - 1000;
+        assert SessionPolicy.checkAt(new SlotBook(List.of(buy, sell)), started, 5) == deadline;
+        assert SessionPolicy.decideAt(sell, NOW, false, 15, true, deadline)
+                == SessionPolicy.Action.LOGOUT;
+        assert SessionPolicy.checkAt(book, 0, 5) == Long.MAX_VALUE;
+        assert SessionPolicy.checkAt(book, NOW, 5) == NOW + 300000;
+        sell.updated = buy.updated;
         assert SessionPolicy.decide(buy, NOW, NOW - 200000, false, 5, true, p.waitMinutes)
                 == SessionPolicy.Action.LOGOUT;
         assert SessionPolicy.decide(buy, NOW, NOW - 20000, false, 5, true, p.waitMinutes)
