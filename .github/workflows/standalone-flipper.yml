@@ -1,6 +1,12 @@
 name: Standalone Flipper regression and packaging
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'kspstandaloneflipper/**'
+      - 'kspsupport/**'
+      - '.github/workflows/standalone-flipper.yml'
   push:
     branches: [dev]
     paths:
@@ -11,7 +17,7 @@ permissions:
   contents: read
 jobs:
   validate:
-    if: github.ref == 'refs/heads/dev' && (github.event_name == 'workflow_dispatch' || vars.KSP_FLIPPER_CI == 'true')
+    if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/dev' && (github.event_name == 'workflow_dispatch' || vars.KSP_FLIPPER_CI == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
