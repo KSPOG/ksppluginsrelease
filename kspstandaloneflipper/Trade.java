@@ -66,6 +66,9 @@ final class Trade {
     // Cash already received during this sale leg via global collection.
     long earlySaleCredit, earlySaleBatchCredit;
     String earlySaleBatch;
+    String missingReceiptBatch;
+    long missingReceiptCredit;
+    int missingReceiptStock;
     int batchSize, batchStock;
 
     boolean cancelledSaleReview() {
@@ -526,6 +529,7 @@ final class Trade {
                 || t.reprices < 0
                 || t.reprices > 10
                 || t.cost < 0
+                || t.missingReceiptCredit < 0 || t.missingReceiptStock < 0
                 || t.earlySaleBatchCredit < 0 || t.earlySaleBatchCredit > t.earlySaleCredit
                 || t.earlySaleCredit < 0 || t.earlySaleCredit > t.saleValue - t.valueBefore
                 || t.proceeds < 0

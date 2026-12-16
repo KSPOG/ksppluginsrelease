@@ -273,6 +273,107 @@ final class GlobalCollection {
         return found;
     }
 
+    /**
+     * Recover a disappeared group only when every position is accounted for
+     * by exact inventory stock and a common cash checkpoint. No market
+     * estimates, balance rebasing, or unverified profit are used.
+     */
+    static List<Trade> missingReceipts(List<Trade> rows, Collection<Trade> all,
+                                      StandaloneFlipperScript.View v, int retries) {
+        if (rows.isEmpty() || !v.offers.isEmpty() || !v.occupied.isEmpty()
+                || v.coins < 0 || v.coins > Integer.MAX_VALUE) return List.of();
+        Trade first = rows.get(0);
+        if (first.collectBatch == null || rows.size() != first.batchSize
+                || first.batchBase < 0 || first.receiptStarted <= 0) return List.of();
+        Set<String> ids = new HashSet<>();
+        Set<Integer> items = new HashSet<>(), slots = new HashSet<>();
+        List<Trade> candidates = new ArrayList<>();
+        long expected = first.batchBase;
+        for (Trade t : rows) {
+            if (!Objects.equals(first.collectBatch, t.collectBatch)
+                    || t.batchBase != first.batchBase || t.batchSize != rows.size()
+                    || t.receiptStarted != first.receiptStarted || t.receiptWorld != v.world
+                    || !ids.add(t.id) || !items.add(t.item) || !slots.add(t.slot)
+                    || t.batchCredit < 0 || v.inventory.getOrDefault(t.item, 0) != t.batchStock)
+                return List.of();
+            expected += t.batchCredit;
+            if (t.collecting()) candidates.add(t);
+        }
+        // Restrict inference to one vanished sell and one vanished buy,
+        // both submitted before the original collection checkpoint.
+        Trade seller = null, buyer = null;
+        for (Trade t : all) {
+            if (ids.contains(t.id)) continue;
+            // A previously checkpointed recovery result remains part of the proof.
+            if (first.collectBatch.equals(t.missingReceiptBatch)) {
+                if (!items.add(t.item) || !slots.add(t.slot)
+                        || v.inventory.getOrDefault(t.item, 0) != t.missingReceiptStock
+                        || t.missingReceiptCredit < 0
+                        || (t.phase != Trade.Phase.COMPLETE && t.phase != Trade.Phase.HELD
+                            && t.phase != Trade.Phase.CANCELLED && t.phase != Trade.Phase.ARCHIVED))
+                    return List.of();
+                expected += t.missingReceiptCredit;
+                continue;
+            }
+            if (t.finished()) continue;
+            if (!t.dispatched || t.offerWorld != v.world || t.created > first.receiptStarted
+                    || !items.add(t.item) || !slots.add(t.slot) || t.bankUnits != 0
+                    || t.earlySaleCredit != 0) return List.of();
+            if (t.phase == Trade.Phase.SELLING && seller == null) seller = t;
+            else if (t.phase == Trade.Phase.BUYING && buyer == null) buyer = t;
+            else return List.of();
+        }
+        List<Trade> recovered = new ArrayList<>();
+        if (buyer != null) {
+            int stock = v.inventory.getOrDefault(buyer.item, 0);
+            // The missing purchase is fully delivered at its recorded bid.
+            // Any price improvement would require additional independent evidence.
+            if (stock != buyer.requested || buyer.purchased <= 0
+                    || buyer.cost != (long) buyer.buy * buyer.purchased) return List.of();
+            Trade t = Trade.read(buyer.snapshot());
+            t.observe(new Trade.Offer(t.item, t.slot, t.requested, stock,
+                    t.buy, (long) t.buy * stock, "BOUGHT"));
+            if (t.phase == Trade.Phase.REVIEW) return List.of();
+            t.beginCollection(first.batchBase);
+            t.batchCredit = 0;
+            t = settle(t, v, retries);
+            if (t.phase != Trade.Phase.HELD) return List.of();
+            t.missingReceiptBatch = first.collectBatch;
+            t.missingReceiptCredit = 0;
+            t.missingReceiptStock = stock;
+            recovered.add(t);
+        }
+        if (seller != null) {
+            if (v.inventory.getOrDefault(seller.item, 0) != 0
+                    || seller.sold <= seller.soldBefore
+                    || seller.saleValue - seller.valueBefore != (long) seller.sell * (seller.sold - seller.soldBefore))
+                return List.of();
+            Trade t = Trade.read(seller.snapshot());
+            int units = t.units() - t.soldBefore;
+            long gross = (long) t.sell * units;
+            long net = gross - StandaloneFlipperStrategy.tax(t.sell) * units;
+            t.observe(new Trade.Offer(t.item, t.slot, units, units, t.sell, gross, "SOLD"));
+            if (t.phase == Trade.Phase.REVIEW) return List.of();
+            t.beginCollection(first.batchBase);
+            t.batchCredit = net;
+            t = settle(t, v, retries);
+            if (t.phase != Trade.Phase.COMPLETE) return List.of();
+            t.missingReceiptBatch = first.collectBatch;
+            t.missingReceiptCredit = net;
+            t.missingReceiptStock = 0;
+            expected += net;
+            recovered.add(t);
+        }
+        if (expected != v.coins) return List.of();
+        // Keep original pending receipt until all additional results are durable.
+        for (Trade t : candidates) {
+            Trade settled = settle(t, v, retries);
+            if (settled.phase == Trade.Phase.REVIEW || settled.collecting()) return List.of();
+            recovered.add(settled);
+        }
+        return recovered;
+    }
+
     static String pendingBlocker(List<Trade> rows, StandaloneFlipperScript.View v) {
         if (rows.isEmpty()) return "No persisted collection members";
         Trade first = rows.get(0);
