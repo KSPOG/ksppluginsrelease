@@ -9,6 +9,39 @@ final class GlobalCollection {
                 || "CANCELLED_BUY".equals(o.state) || "CANCELLED_SELL".equals(o.state);
     }
 
+    static String blocker(SlotBook book, StandaloneFlipperScript.View v) {
+        Trade intent = StandaloneFlipperScript.pendingCollectionIntent(book);
+        if (intent != null) return "Awaiting " + intent.phase + " confirmation - " + intent.name;
+        if (v.coins < 0 || v.coins > Integer.MAX_VALUE) return "Invalid inventory GP balance";
+        for (Trade.Offer o : v.offers.values()) {
+            if (!terminal(o)) continue;
+            List<Trade> owners = new ArrayList<>();
+            for (Trade t : book.open)
+                if (t.slot == o.slot && t.item == o.item && (t.collecting() || t.awaitingReceipt()
+                        || t.phase == Trade.Phase.BUYING || t.phase == Trade.Phase.SELLING)) owners.add(t);
+            if (owners.size() != 1) return "Slot " + (o.slot + 1) + " - missing or ambiguous receipt ownership";
+            Trade t = owners.get(0);
+            if (v.inventory.containsKey(o.item)) return t.name + " - existing inventory stock";
+            if (v.offers.values().stream().anyMatch(x -> x.slot != o.slot && x.item == o.item))
+                return t.name + " - duplicate GE offers";
+            if (t.collecting() || t.awaitingReceipt()) {
+                if (!t.sameCollection(o) || t.receiptWorld != v.world)
+                    return t.name + " - receipt identity or world mismatch";
+            } else {
+                if (!t.dispatched || t.offerWorld != v.world) return t.name + " - submission or world unverified";
+                Trade observed = Trade.read(t.snapshot());
+                observed.observe(o);
+                if (observed.phase == Trade.Phase.REVIEW) return t.name + " - " + observed.reason;
+            }
+            if ("SOLD".equals(o.state) || "CANCELLED_SELL".equals(o.state))
+                if (o.value != o.price * o.filled) return t.name + " - ambiguous price-improved proceeds";
+        }
+        for (Trade t : book.open)
+            if ((t.collecting() || t.awaitingReceipt()) && !t.sameCollection(v.offers.get(t.slot)))
+                return t.name + " - earlier receipt still unresolved";
+        return "Combined inventory capacity, GP limit or offer state requires verification";
+    }
+
     static List<Trade> prepare(SlotBook book, StandaloneFlipperScript.View v, long now) {
         if (v.coins < 0 || v.coins > Integer.MAX_VALUE) return List.of();
         List<Trade> rows = new ArrayList<>();
