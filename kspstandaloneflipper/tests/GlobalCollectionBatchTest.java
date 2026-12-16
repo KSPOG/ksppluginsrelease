@@ -128,5 +128,27 @@ public final class GlobalCollectionBatchTest {
         Trade finished = GlobalCollection.settle(finalSale.get(0),v,2);
         assert finished.phase==Trade.Phase.COMPLETE && finished.proceeds==47957;
         assert finished.earlySaleCredit==0;
+
+        // Manually collected group after the original receipt was persisted.
+        Trade sapphire = new Trade(1607,"Sapphire",70,226,230,2);
+        sapphire.phase = Trade.Phase.BUYING; sapphire.dispatched = true;
+        sapphire.offerWorld = v.world; sapphire.purchased = 1; sapphire.cost = 226;
+        v.offers.clear(); v.occupied.clear(); v.inventory.clear();
+        v.inventory.put(1607,70); v.coins = 327296;
+        List<Trade> missing = GlobalCollection.missingReceipts(List.of(refund),
+                List.of(refund,seller,sapphire),v,2);
+        assert missing.size()==3;
+        assert missing.get(0).phase==Trade.Phase.HELD && missing.get(0).purchased==70;
+        assert missing.get(1).phase==Trade.Phase.COMPLETE && missing.get(1).proceeds==47957;
+        assert missing.get(2).phase==Trade.Phase.CANCELLED;
+        // Crash after the purchase and sale were committed but before the refund.
+        List<Trade> resumed = GlobalCollection.missingReceipts(List.of(refund),
+                List.of(refund,Trade.read(missing.get(0).snapshot()),
+                        Trade.read(missing.get(1).snapshot())),v,2);
+        assert resumed.size()==1 && resumed.get(0).id.equals(refund.id);
+        v.coins++;
+        assert GlobalCollection.missingReceipts(List.of(refund),List.of(refund,seller,sapphire),v,2).isEmpty();
+        v.coins--; v.inventory.put(1607,69);
+        assert GlobalCollection.missingReceipts(List.of(refund),List.of(refund,seller,sapphire),v,2).isEmpty();
     }
 }
