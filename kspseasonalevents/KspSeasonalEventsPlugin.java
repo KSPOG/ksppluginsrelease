@@ -21,20 +21,21 @@ import net.runelite.client.ui.overlay.OverlayManager;
 @PluginDescriptor(
         name = PluginConstants.KSP + "Seasonal Events",
         description = "Independent, year-updatable seasonal event workflows",
-        tags = {"ksp","holiday","seasonal","halloween","event","f2p"},
+        tags = {"ksp","holiday","seasonal","halloween","christmas","event","f2p"},
         authors = {"KSP"},
         version = KspSeasonalEventsPlugin.VERSION,
         minClientVersion = "2.6.48",
         enabledByDefault = PluginConstants.DEFAULT_ENABLED,
         isExternal = PluginConstants.IS_EXTERNAL)
 public final class KspSeasonalEventsPlugin extends Plugin {
-    public static final String VERSION = "0.2.18";
+    public static final String VERSION = "0.3.0";
     @Inject private ClientToolbar toolbar;
     @Inject private ConfigManager configManager;
     @Inject private OverlayManager overlays;
     @Inject private KspSeasonalEventsOverlay overlay;
     @Inject private KspSeasonalEventsConfig config;
     @Inject private KspHalloween2026Script script;
+    @Inject private KspChristmas2026Script christmas;
     private KspSeasonalEventsPanel panel;
     private NavigationButton navigation;
 
@@ -52,8 +53,11 @@ public final class KspSeasonalEventsPlugin extends Plugin {
             if (script.isActive() && script.getStage() == KspHalloween2026Script.Stage.COMPLETED)
                 stopEvent();
         }));
+        christmas.setCompletionCallback(() -> SwingUtilities.invokeLater(() -> {
+            if (christmas.isActive() && christmas.isCompleted()) stopEvent();
+        }));
         // Loading the plugin never starts an event or puts an overlay on screen.
-        panel = new KspSeasonalEventsPanel(this, script);
+        panel = new KspSeasonalEventsPanel(this, script, christmas);
         navigation = NavigationButton.builder().tooltip("KSP Seasonal Events")
                 .priority(10).panel(panel).icon(createIcon()).build();
         toolbar.addNavigation(navigation);
@@ -67,18 +71,30 @@ public final class KspSeasonalEventsPlugin extends Plugin {
         panel = null;
     }
 
-    void startEvent() {
-        if (script.isActive()) return;
-        if (config.event() != KspSeasonalEvent.HALLOWEEN) return;
-        if (script.start(config)) overlays.add(overlay);
+    KspSeasonalEvent selectedEvent() { return config.event(); }
+
+    void selectEvent(KspSeasonalEvent event) {
+        if (!script.isActive() && !christmas.isActive() && event != null)
+            configManager.setConfiguration("KspSeasonalEvents", "event", event.name());
+    }
+
+    void startEvent(KspChristmas2026Step step) {
+        if (script.isActive() || christmas.isActive()) return;
+        if (config.event() == KspSeasonalEvent.CHRISTMAS) {
+            if (christmas.start(config, step)) overlays.add(overlay);
+        } else if (config.event() == KspSeasonalEvent.HALLOWEEN && script.start(config)) {
+            overlays.add(overlay);
+        }
     }
 
     void togglePause() {
-        if (script.isActive()) script.setPaused(!script.isPaused());
+        if (christmas.isActive()) christmas.setPaused(!christmas.isPaused());
+        else if (script.isActive()) script.setPaused(!script.isPaused());
     }
 
     void stopEvent() {
-        script.shutdown();
+        if (christmas.isActive()) christmas.shutdown();
+        else if (script.isActive() || config.event() == KspSeasonalEvent.HALLOWEEN) script.shutdown();
         overlays.remove(overlay);
     }
 

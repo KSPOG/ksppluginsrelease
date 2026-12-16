@@ -11,7 +11,7 @@ public interface KspSeasonalEventsConfig extends Config {
     default KspSeasonalEvent event() { return KspSeasonalEvent.HALLOWEEN; }
 
     @ConfigItem(keyName="walkToEvent", name="Travel to event",
-            description="Use Microbot WebWalker only to reach Rimmington before starting the Halloween event", position=1)
+            description="Use Microbot WebWalker to reach the selected event's landmarks", position=1)
     default boolean walkToEvent() { return true; }
 
     @ConfigItem(keyName="showOverlay", name="Show status overlay",
