@@ -1,6 +1,11 @@
 package net.runelite.client.plugins.microbot.kspseasonalevents;
 
 import java.awt.Rectangle;
+import java.lang.reflect.Proxy;
+import java.util.Map;
+import net.runelite.api.Client;
+import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.widgets.Widget;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -19,6 +24,34 @@ public final class KspChristmasPresentLockTest {
                     "", new String[]{"Rotate down"}, new Rectangle(x, 80, 20, 20), true));
         }
         return KspChristmasPresentLock.parse(elements, new Rectangle(70, 120, 100, 25));
+    }
+
+    private static Widget widget(int id, int index, String text, String[] actions, Rectangle bounds,
+                                 Widget... children) {
+        return (Widget) Proxy.newProxyInstance(Widget.class.getClassLoader(), new Class<?>[]{Widget.class},
+                (instance, method, args) -> {
+                    switch (method.getName()) {
+                        case "getId": return id;
+                        case "getIndex": return index;
+                        case "getText": return text;
+                        case "getActions": return actions;
+                        case "getBounds": return bounds;
+                        case "getSpriteId": return -1;
+                        case "isHidden": return false;
+                        case "hasListener": return actions != null;
+                        case "getChildren": return children;
+                        default: return null;
+                    }
+                });
+    }
+
+    private static KspChristmasPresentLock.Snapshot inspect(Map<Integer, Widget> components) {
+        Client client = (Client) Proxy.newProxyInstance(Client.class.getClassLoader(), new Class<?>[]{Client.class},
+                (instance, method, args) -> {
+                    if ("getWidget".equals(method.getName())) return components.get((Integer) args[0]);
+                    throw new UnsupportedOperationException(method.getName());
+                });
+        return KspChristmasPresentLock.scan(client);
     }
 
     public static void main(String[] args) {
@@ -51,6 +84,29 @@ public final class KspChristmasPresentLockTest {
         }
         check(solver.decide(start, 8400).kind == KspChristmasPresentLock.Kind.REVIEW,
                 "Stop when wheel fails to change");
-        System.out.println("PASS Christmas JOLLY lock verified wheels, correct confirmation, and bounded retries");
+        // The player screenshot confirms group 809 and children 4 and 5.
+        int lockId = InterfaceID.CombinationLock.LOCK;
+        int confirmId = InterfaceID.CombinationLock.CONFIRM_BUTTON;
+        check(InterfaceID.CombinationLock.CONTENTS == 53018625 && lockId == 53018628
+                && confirmId == 53018629, "Player-confirmed combination lock hierarchy");
+        Widget[] lettersOnly = new Widget[5];
+        for (int i = 0; i < 5; i++)
+            lettersOnly[i] = widget(lockId, i, "jolly".substring(i, i + 1), null,
+                    new Rectangle(30 + i * 40, 50, 20, 20));
+        Widget lockContainer = widget(lockId, -1, "", null, new Rectangle(0, 0, 220, 100), lettersOnly);
+        Rectangle labelBounds = new Rectangle(70, 120, 100, 25);
+        Widget confirmLabel = widget(confirmId, 9, "Confirm", null, labelBounds);
+        Widget confirmContainer = widget(confirmId, -1, "", null, null, confirmLabel);
+        KspChristmasPresentLock.Snapshot verified = inspect(Map.of(lockId, lockContainer, confirmId, confirmContainer));
+        check(verified.ready() && "JOLLY".equals(verified.letters),
+                "Read the letters from confirmed 809:4 dynamic child list even without rotation controls");
+        check(labelBounds.equals(verified.confirm), "Use the actual Confirm label within 809:5 if needed");
+        solver.reset();
+        check(solver.decide(verified, 9000).kind == KspChristmasPresentLock.Kind.CONFIRM,
+                "Confirm observed JOLLY even when rotation controls are unnecessary");
+        lettersOnly[0] = widget(lockId, 0, "I", null, new Rectangle(30, 50, 20, 20));
+        check(!inspect(Map.of(lockId, lockContainer, confirmId, confirmContainer)).ready(),
+                "An incorrect letter without a recognised control must remain unresolved");
+        System.out.println("PASS Christmas JOLLY lock verified group 809 hierarchy, wheels, confirmation, and bounded retries");
     }
 }

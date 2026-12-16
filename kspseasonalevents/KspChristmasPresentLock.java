@@ -15,7 +15,7 @@ import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.plugins.microbot.Microbot;
 
-/** Read the reusable combination-lock widget; never guess wheel coordinates or letters. */
+/** Read the player-confirmed group 809 combination lock; never guess wheel coordinates or letters. */
 final class KspChristmasPresentLock {
     private static final long RESPONSE_TIMEOUT = 1_800L;
     private static final int MAX_CLICKS = 135;
@@ -41,7 +41,7 @@ final class KspChristmasPresentLock {
         int x() { return bounds.x + bounds.width / 2; }
         int y() { return bounds.y + bounds.height / 2; }
 
-        boolean letter() { return text.matches("[A-Z]"); }
+        boolean letter() { return text.matches("[A-Za-z]"); }
 
         boolean rotation() {
             for (String action : actions) {
@@ -72,7 +72,12 @@ final class KspChristmasPresentLock {
             this.diagnostic = diagnostic;
         }
 
-        boolean ready() { return open && letters != null && controls.size() == CODE.length() && confirm != null; }
+        boolean ready() {
+            if (!open || letters == null || controls.size() != CODE.length() || confirm == null) return false;
+            for (int i = 0; i < CODE.length(); i++)
+                if (letters.charAt(i) != CODE.charAt(i) && controls.get(i) == null) return false;
+            return true;
+        }
     }
 
     enum Kind { WAIT, ROTATE, CONFIRM, REVIEW }
@@ -176,7 +181,25 @@ final class KspChristmasPresentLock {
             return new Snapshot(false, null, Collections.emptyList(), null, "");
         List<Element> elements = new ArrayList<>();
         collect(root, elements, Collections.newSetFromMap(new IdentityHashMap<>()), 0);
-        return parse(elements, visible(confirm) ? confirm.getBounds() : null);
+
+        // Player inspector confirms 809:5 is a button container with dynamic children.
+        // Prefer the visible container's live bounds, otherwise use its own Confirm label.
+        Rectangle confirmBounds = null;
+        if (visible(confirm)) {
+            Rectangle bounds = confirm.getBounds();
+            if (bounds != null && bounds.width > 0 && bounds.height > 0) confirmBounds = bounds;
+            if (confirmBounds == null) {
+                List<Element> buttonChildren = new ArrayList<>();
+                collect(confirm, buttonChildren, Collections.newSetFromMap(new IdentityHashMap<>()), 0);
+                for (Element child : buttonChildren) {
+                    if ("Confirm".equalsIgnoreCase(child.text)) {
+                        confirmBounds = child.bounds;
+                        break;
+                    }
+                }
+            }
+        }
+        return parse(elements, confirmBounds);
     }
 
     private static boolean visible(Widget widget) { return widget != null && !widget.isHidden(); }
@@ -188,7 +211,8 @@ final class KspChristmasPresentLock {
         if (bounds != null && bounds.width > 0 && bounds.height > 0)
             elements.add(new Element(widget.getId(), widget.getIndex(), widget.getSpriteId(), widget.getText(),
                     widget.getActions(), bounds, widget.hasListener()));
-        for (Widget[] children : new Widget[][]{widget.getStaticChildren(), widget.getDynamicChildren(), widget.getNestedChildren()})
+        for (Widget[] children : new Widget[][]{widget.getChildren(), widget.getStaticChildren(),
+                widget.getDynamicChildren(), widget.getNestedChildren()})
             if (children != null) for (Widget child : children) collect(child, elements, seen, depth + 1);
     }
 
@@ -199,9 +223,10 @@ final class KspChristmasPresentLock {
         for (Element element : elements) {
             if (element.letter()) letters.add(element);
             if (element.rotation()) rotations.add(element);
-            if (diagnostic.length() < 3_000)
+            if (diagnostic.length() < 16_000)
                 diagnostic.append(element.id).append(':').append(element.index).append(" text=")
                         .append(element.text).append(" sprite=").append(element.sprite)
+                        .append(" listener=").append(element.listener)
                         .append(" actions=").append(java.util.Arrays.toString(element.actions))
                         .append(" bounds=").append(element.bounds).append("; ");
         }
@@ -230,10 +255,11 @@ final class KspChristmasPresentLock {
                             && Math.abs(control.y() - selected.y()) <= 70) sameColumn.add(control);
                 if (column.size() == 3 && (!sameColumn.stream().anyMatch(e -> e.y() < column.get(0).y())
                         || !sameColumn.stream().anyMatch(e -> e.y() > column.get(2).y()))) break;
-                if (sameColumn.isEmpty()) break;
                 sameColumn.sort(Comparator.comparingInt(Element::y).reversed());
-                code.append(selected.text);
-                controls.add(sameColumn.get(0)); // one known direction, observe each resulting letter
+                code.append(selected.text.toUpperCase(Locale.ROOT));
+                // If this wheel is already correct, its rotation controls need not
+                // be recognised. Never try to rotate an unrecognised control.
+                controls.add(sameColumn.isEmpty() ? null : sameColumn.get(0));
             }
         }
         return new Snapshot(true, code.length() == CODE.length() ? code.toString() : null,

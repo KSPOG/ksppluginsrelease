@@ -1,4 +1,18 @@
-# KSP Seasonal Events v0.3.9
+# KSP Seasonal Events v0.3.10
+
+## Confirmed combination lock interface hierarchy (0.3.10)
+
+The player's Widget Inspector confirms group 809 and its actual hierarchy:
+CONTENTS 809:1 (53018625), MAIN 809:3 (53018627), LOCK 809:4
+(53018628), and CONFIRM_BUTTON 809:5 (53018629). The Confirm container
+has dynamic children. The runner scans both ordinary and dynamic
+children of the live lock component, uses the Confirm container's
+bounds or its own visible Confirm label, and accepts an already-set
+JOLLY only if all five letters can be read. Wrong letters without a
+recognised rotation control cannot be changed speculatively. Diagnostic
+output includes dynamic child indices, text, sprites, listeners, actions
+and bounds. Individual wheel child structures are still awaiting the
+expanded inspector screenshot.
 
 ## Confirmed Box of Presents and JOLLY lock (0.3.9)
 
@@ -20,9 +34,10 @@ For the reusable RuneLite combination lock group 809, the runner inspects
 live dynamic letter and rotation widgets. It rotates one identifiable wheel
 at a time, verifies that only that wheel changed, and confirms only after
 reading JOLLY. It waits for three actual presents before advancing.
-The event's lock group and wheel widget layout are not yet player-verified;
-unknown layouts log their available widgets and stop for review rather
-than guessing coordinates. The colour-specific inventory names are
+The event's lock group was subsequently verified in the 0.3.10 inspector
+screenshot; the precise wheel child layout remains unverified. Unknown
+layouts log their available widgets and stop for review rather than
+guessing coordinates. The colour-specific inventory names are
 compatible aliases and still require in-game confirmation.
 
 ## Confirmed Christmas letter parchment X (0.3.8)
