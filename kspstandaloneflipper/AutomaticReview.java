@@ -32,6 +32,17 @@ final class AutomaticReview {
                 || v.offers.values().stream().anyMatch(o -> o.item == t.item);
     }
 
+    // A fully paid terminal purchase has no cash receipt left to allocate.
+    // Stable bank evidence may quarantine its missing stock without claiming
+    // ownership of pre-existing bank items or inventing a sale.
+    static boolean missingPaidPurchase(Trade t, StandaloneFlipperScript.View v) {
+        return eligible(t) && t.awaitingReceipt()
+                && t.receiptPhase == Trade.Phase.COLLECT_BUY
+                && "BOUGHT".equals(t.terminal) && t.receiptWorld == v.world
+                && v.freshBank && v.bankEpoch > 0 && v.bank >= 0
+                && !matching(t, v) && v.inventory.getOrDefault(t.item, 0) == 0;
+    }
+
     boolean refresh(SlotBook book, StandaloneFlipperScript.View v) {
         int count = isolated.size();
         if (world != v.world) {
@@ -60,7 +71,7 @@ final class AutomaticReview {
     boolean needed(SlotBook book, StandaloneFlipperScript.View v, long now) {
         checking.clear();
         for (Trade t : book.open) {
-            if (eligible(t) && !isolated.containsKey(t.id) && !matching(t, v)
+            if (eligible(t) && !isolated.containsKey(t.id) && !t.missingStockQuarantined && !matching(t, v)
                     && t.slot < v.capacity && retries.pending(t, v.world, now) == null)
                 checking.put(t.id, t);
         }
@@ -101,7 +112,7 @@ final class AutomaticReview {
                 if (!eligible(t) || matching(t, v) || t.slot >= v.capacity
                         || retries.pending(t, v.world, now) != null) continue;
                 ReviewEvidence proof = journal.inspect(t, v, now, last, receipts);
-                if (proof != null && (proof.buySide || "BOUGHT".equals(t.terminal)))
+                if (proof != null && (proof.buySide || "BOUGHT".equals(t.terminal) || missingPaidPurchase(t, v)))
                     samples.put(t.id, proof);
             }
             sampled = now;
@@ -114,7 +125,11 @@ final class AutomaticReview {
             if (proof == null || !proof.matches(t, v) || matching(t, v)) continue;
             int held = v.inventory.getOrDefault(t.item, 0);
             long banked = v.bankItems.getOrDefault(t.item, 0L);
-            if (held == 0) {
+            if (held == 0 && banked == 0 && missingPaidPurchase(t, v) && !t.missingStockQuarantined && recovered == null) {
+                recovered = Trade.read(t.snapshot());
+                recovered.missingStockQuarantined = true;
+            }
+            if (held == 0 && (missingPaidPurchase(t, v) || proof.verifiedPurchase)) {
                 isolated.put(t.id, "Reserved • inventory 0 • bank " + banked
                         + (historyItems.contains(t.item) ? " • history item seen" : "")
                         + " • outcome unknown");

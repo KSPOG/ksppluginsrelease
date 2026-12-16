@@ -59,6 +59,7 @@ final class Trade {
     int offerWorld;
     Long bankStockBefore, bankCoinsBefore;
     boolean bankedStock, bankReceipt;
+    boolean missingStockQuarantined;
     int receiptWorld;
     long receiptStarted;
     String collectBatch;

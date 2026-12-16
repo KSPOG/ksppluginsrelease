@@ -33,6 +33,7 @@ final class GlobalCollection {
             result.settle(t.purchased, v.coins);
             result.coinsBefore = t.coinsBefore;
             if (result.phase != Trade.Phase.HELD) continue;
+            result.missingStockQuarantined = false;
             result.reason = "Verified historical stock-only purchase; unrelated GP not attributed";
             return result;
         }
