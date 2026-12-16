@@ -1,4 +1,27 @@
-# KSP Seasonal Events v0.2.18
+# KSP Seasonal Events v0.3.0
+
+## Christmas 2026 — A Change of Claus
+
+Source: https://oldschool.runescape.wiki/w/2026_Christmas_event (user-supplied PDF, 16 December 2026).
+Select **Christmas** in the sidebar, choose the first unfinished checkpoint and press Start.
+
+The independent Christmas runner implements all 17 checkpoints: introduction at the castle gates,
+four decoration boxes (Anti-Santa, General Store, Toby/cages, Blue Moon Inn), return for the letter,
+read the letter, unlock the present box by Horvik with **JOLLY**, deliver to Roland, Felix and Madeline,
+meet Anti-Santa east of the cages, return to the square for magic dust, use it on the Ice Fiend,
+Spider and Frost Crab, and return to Anti-Santa for the actual completion scroll.
+
+**Initial guided implementation, not yet live-qualified:** exact Christmas varbits, object names,
+spawn tiles and letter-wheel widgets are not published in the supplied walkthrough or the
+available RuneLite generated definitions. Search coordinates are approximate landmarks, not
+verified NPC/object spawns. The script interacts only with recognized live targets and pauses on
+unknown dialogue, ambiguous boxes, or unconfirmed outcomes. Enter JOLLY manually if the lock is
+not an ordinary exact dialogue choice. Confirm a checkpoint only after verifying it in-game; the
+final checkpoint cannot be manually confirmed and requires the visible Event complete! scroll.
+Present and dust changes are observed where the item name matches; other steps can require
+manual confirmation. On restart select the first unfinished checkpoint; no cross-account
+Christmas progress is assumed. The Halloween code and its stored progress remain separate.
+
 
 A **standalone Microbot plugin**, independent of Chopper, with its own
 config, navigation panel, Start / Pause / Resume / Stop / Reset progress,

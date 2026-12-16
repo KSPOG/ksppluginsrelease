@@ -1,0 +1,32 @@
+name: Seasonal Events Christmas regression
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'kspseasonalevents/**'
+      - '.github/workflows/seasonal-christmas.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  christmas-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Parse all seasonal Java sources as Java 11
+        run: |
+          mkdir -p "$RUNNER_TEMP/syntax"
+          javac --release 11 -d "$RUNNER_TEMP/syntax" kspstandaloneflipper/tools/Java11SyntaxCheck.java
+          java -cp "$RUNNER_TEMP/syntax" Java11SyntaxCheck kspseasonalevents
+      - name: Test walkthrough checkpoints and terminal guard
+        run: |
+          mkdir -p "$RUNNER_TEMP/seasonal"
+          javac --release 11 -d "$RUNNER_TEMP/seasonal" kspseasonalevents/KspSeasonalEvent.java kspseasonalevents/KspChristmas2026Step.java kspseasonalevents/tests/KspChristmas2026StepTest.java
+          java -ea -cp "$RUNNER_TEMP/seasonal" net.runelite.client.plugins.microbot.kspseasonalevents.KspChristmas2026StepTest

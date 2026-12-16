@@ -1,0 +1,372 @@
+package net.runelite.client.plugins.microbot.kspseasonalevents;
+
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import javax.inject.Singleton;
+import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.widgets.Widget;
+import net.runelite.client.plugins.microbot.Microbot;
+import net.runelite.client.plugins.microbot.Script;
+import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
+import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
+import net.runelite.client.plugins.microbot.util.dialogues.Rs2Dialogue;
+import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
+import net.runelite.client.plugins.microbot.util.player.Rs2Player;
+import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
+
+/**
+ * Independent, conservative Christmas 2026 workflow.
+ * Source: https://oldschool.runescape.wiki/w/2026_Christmas_event
+ * The initial walkthrough supplies objectives, not live varbits or lock widgets.
+ * Unknown dialogue and unverified outcomes require a player-confirmed checkpoint.
+ * No Halloween state, config keys, NPC IDs or handlers are reused.
+ */
+@Singleton
+public final class KspChristmas2026Script extends Script {
+    private static final long ACTION_TIMEOUT = 15_000L;
+    private static final long WALK_TIMEOUT = 30_000L;
+    private static final long DIALOGUE_INTERVAL = 800L;
+    private static final String[] LETTERS = {"Letter from Santa", "Santa's letter"};
+    private static final String[] PRESENTS = {"Christmas present", "Present"};
+    private static final String[] DUST = {"Magic dust"};
+    private final Set<WorldPoint> decorationTiles = new HashSet<>();
+
+    private volatile KspChristmas2026Step step = KspChristmas2026Step.INTRO;
+    private volatile boolean active, paused, review, completed;
+    private volatile String status = "Stopped - select current checkpoint and press Start";
+    private KspSeasonalEventsConfig config;
+    private Runnable completionCallback;
+    private long startedStep, actionAt, lastDialogueAt, missingSince, lastWalkAt;
+    private int beforeItems, dialogueClicks;
+    private WorldPoint pendingTile;
+    private boolean exactDecoration;
+
+    public void setCompletionCallback(Runnable callback) { completionCallback = callback; }
+    public boolean isActive() { return active; }
+    public boolean isPaused() { return paused; }
+    public boolean isReview() { return review; }
+    public boolean isCompleted() { return completed; }
+    public KspChristmas2026Step getStep() { return step; }
+    public String getStatus() { return status; }
+
+    public synchronized boolean start(KspSeasonalEventsConfig configuration, KspChristmas2026Step from) {
+        if (active) return true;
+        config = configuration;
+        step = from == null ? KspChristmas2026Step.INTRO : from;
+        active = true;
+        paused = review = completed = false;
+        decorationTiles.clear();
+        resetAttempt();
+        mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(
+                this::safeTick, 0L, 300L, TimeUnit.MILLISECONDS);
+        return true;
+    }
+
+    private void resetAttempt() {
+        startedStep = System.currentTimeMillis();
+        actionAt = lastDialogueAt = missingSince = lastWalkAt = 0L;
+        beforeItems = dialogueClicks = 0;
+        pendingTile = null;
+        exactDecoration = false;
+        status = step.instruction;
+    }
+
+    public synchronized void setPaused(boolean value) {
+        if (!active) return;
+        paused = value;
+        if (value) {
+            Rs2Walker.clearWalkingRoute("ksp_christmas_paused");
+            status = "Paused - " + step.instruction;
+        } else {
+            // Resume after review repeats only the same checkpoint; never advances.
+            if (review) resetAttempt();
+            review = false;
+        }
+    }
+
+    /** Explicit checkpoint acknowledgement, never a substitute for the completion scroll. */
+    public synchronized void confirmStep() {
+        if (!active || !review || !step.allowsManualConfirmation()) return;
+        advance("Player verified objective");
+    }
+
+    private void advance(String evidence) {
+        if (!step.allowsManualConfirmation()) return;
+        if (step.kind == KspChristmas2026Step.Kind.DECORATION && pendingTile != null)
+            decorationTiles.add(pendingTile);
+        Rs2Walker.clearWalkingRoute("ksp_christmas_next");
+        step = step.next();
+        review = paused = false;
+        resetAttempt();
+        status = evidence + "; " + step.instruction;
+    }
+
+    private void needsReview(String reason) {
+        review = paused = true;
+        Rs2Walker.clearWalkingRoute("ksp_christmas_review");
+        status = reason;
+    }
+
+    private synchronized void safeTick() {
+        if (!active) return;
+        try {
+            if (!Microbot.isLoggedIn()) {
+                status = "Waiting for login";
+                startedStep = System.currentTimeMillis();
+                return;
+            }
+            if (step == KspChristmas2026Step.FINAL_TALK && completionVisible()) {
+                completed = true;
+                paused = review = false;
+                status = "Event complete! Completion scroll confirmed.";
+                if (completionCallback != null) completionCallback.run();
+                return;
+            }
+            if (!paused && !completed) tick();
+        } catch (Exception ex) {
+            needsReview("Client API or interface changed: " + ex.getClass().getSimpleName());
+        }
+    }
+
+    private boolean completionVisible() {
+        return Microbot.getClientThread().runOnClientThreadOptional(() -> {
+            if (Microbot.getClient() == null) return false;
+            Widget widget = Microbot.getClient().getWidget(807, 5);
+            return widget != null && !widget.isHidden()
+                    && "Event complete!".equalsIgnoreCase(clean(widget.getText()));
+        }).orElse(false);
+    }
+
+    private static String clean(String value) {
+        return value == null ? "" : value.replaceAll("<[^>]*>", "").trim();
+    }
+
+    private static boolean named(String name, String... allowed) {
+        for (String value : allowed)
+            if (value.equalsIgnoreCase(clean(name))) return true;
+        return false;
+    }
+
+    private static boolean decorationName(String name) {
+        return named(name, "Decoration box", "Decorations box", "Box of decorations",
+                "Christmas decoration box", "Box of Christmas decorations");
+    }
+
+    private static boolean presentsBoxName(String name) {
+        return named(name, "Box of presents", "Present box", "Christmas present box");
+    }
+
+    private WorldPoint anchor() { return new WorldPoint(step.x, step.y, 0); }
+
+    private boolean nearAnchor(WorldPoint point) {
+        return point != null && point.distanceTo(anchor()) <= step.radius;
+    }
+
+    private static int quantity(String[] names) {
+        int count = 0;
+        for (String name : names) count += Rs2Inventory.count(name, true);
+        return count;
+    }
+
+    private static String heldName(String[] names) {
+        String found = null;
+        for (String name : names) {
+            if (Rs2Inventory.count(name, true) <= 0) continue;
+            if (found != null) return null;
+            found = name;
+        }
+        return found;
+    }
+
+    private String[] observedItems() {
+        switch (step) {
+            case REPORT_DECORATIONS: return LETTERS;
+            case OPEN_PRESENTS:
+            case DELIVER_ROLAND:
+            case DELIVER_FELIX:
+            case DELIVER_MADELINE: return PRESENTS;
+            case GET_DUST:
+            case DUST_FIEND:
+            case DUST_SPIDER:
+            case DUST_CRAB: return DUST;
+            default: return new String[0];
+        }
+    }
+
+    private boolean receiptConfirmed() {
+        if (actionAt == 0L) return false;
+        int now = quantity(observedItems());
+        switch (step) {
+            case REPORT_DECORATIONS:
+            case OPEN_PRESENTS:
+            case GET_DUST: return now > beforeItems;
+            case DELIVER_ROLAND:
+            case DELIVER_FELIX:
+            case DELIVER_MADELINE:
+            case DUST_FIEND:
+            case DUST_SPIDER:
+            case DUST_CRAB: return now < beforeItems;
+            default: return false;
+        }
+    }
+
+    private void tick() {
+        long now = System.currentTimeMillis();
+        boolean choice = Rs2Dialogue.hasSelectAnOption();
+        boolean continuation = Rs2Dialogue.hasContinue();
+        if (choice || continuation) {
+            if (actionAt == 0L) {
+                needsReview("Existing dialogue: finish it manually, then confirm or resume");
+                return;
+            }
+            if (now - lastDialogueAt < DIALOGUE_INTERVAL) return;
+            if (++dialogueClicks > 30) {
+                needsReview("Dialogue did not finish - inspect the current conversation");
+                return;
+            }
+            lastDialogueAt = now;
+            if (choice) {
+                // A code in an actual option list is safe; a letter-wheel UI is not a text input.
+                if (step == KspChristmas2026Step.OPEN_PRESENTS && !Rs2Dialogue.isInCutScene()
+                        && Rs2Dialogue.clickOption(KspChristmas2026Step.LOCK_CODE, true)) return;
+                needsReview("Unverified dialogue option - choose manually; lock code is JOLLY");
+                return;
+            }
+            Rs2Dialogue.clickContinue();
+            return;
+        }
+        if (Rs2Dialogue.isInCutScene()) {
+            status = "Waiting for cutscene";
+            return;
+        }
+        WorldPoint player = Rs2Player.getWorldLocation();
+        if (player == null) return;
+        if (actionAt != 0L) {
+            if (receiptConfirmed()) {
+                advance("Inventory change observed");
+                return;
+            }
+            if (exactDecoration && pendingTile != null && player.distanceTo(pendingTile) <= 6
+                    && !Rs2Player.isMoving()) {
+                boolean stillOpen = Microbot.getRs2TileObjectCache().query().fromWorldView()
+                        .where(o -> o != null && pendingTile.equals(o.getWorldLocation())
+                                && decorationName(o.getName()) && o.hasActionContaining("Open"))
+                        .nearestOnClientThread() != null;
+                if (stillOpen) missingSince = 0L;
+                else if (missingSince == 0L) missingSince = now;
+                else if (now - missingSince >= 1_200L) {
+                    advance("Decoration box Open action removed in nearby scene");
+                    return;
+                }
+            }
+            long waitFrom = Math.max(actionAt, lastDialogueAt);
+            if (now - waitFrom >= ACTION_TIMEOUT) {
+                needsReview(step == KspChristmas2026Step.OPEN_PRESENTS
+                        ? "Enter J-O-L-L-Y on the visible lock; confirm only after obtaining presents"
+                        : "Check the game objective; confirm only if completed, or Resume to retry");
+            }
+            return;
+        }
+        if (step.kind == KspChristmas2026Step.Kind.LETTER) {
+            String name = heldName(LETTERS);
+            if (name == null) {
+                needsReview("Find and read Santa's event letter; its exact item name is unverified");
+                return;
+            }
+            if (Rs2Inventory.interact(name, "Read")) {
+                actionAt = now;
+                status = "Reading Santa's letter";
+            } else needsReview("Read the event letter manually");
+            return;
+        }
+
+        if (now - startedStep > WALK_TIMEOUT) {
+            needsReview("Target not found at its Wiki location; move near it and Resume");
+            return;
+        }
+        if (step.kind == KspChristmas2026Step.Kind.DECORATION || step.kind == KspChristmas2026Step.Kind.LOCK) {
+            boolean decoration = step.kind == KspChristmas2026Step.Kind.DECORATION;
+            List<Rs2TileObjectModel> candidates = Microbot.getRs2TileObjectCache().query().fromWorldView()
+                    .where(o -> o != null && nearAnchor(o.getWorldLocation())
+                            && !decorationTiles.contains(o.getWorldLocation())
+                            && (decoration ? decorationName(o.getName()) : presentsBoxName(o.getName()))
+                            && o.hasActionContaining("Open"))
+                    .toListOnClientThread();
+            if (candidates.size() > 1) {
+                needsReview("Multiple matching boxes; open the one at the stated landmark manually");
+                return;
+            }
+            if (candidates.size() == 1) {
+                Rs2TileObjectModel target = candidates.get(0);
+                if (player.distanceTo(target.getWorldLocation()) > 8) {
+                    walk(player, target.getWorldLocation(), 5, now);
+                    return;
+                }
+                Rs2Walker.clearWalkingRoute("ksp_christmas_box");
+                beforeItems = quantity(observedItems());
+                if (target.click(target.findAction("Open"))) {
+                    actionAt = now;
+                    pendingTile = target.getWorldLocation();
+                    exactDecoration = decoration;
+                    status = decoration ? "Waiting for decoration confirmation" : "Unlock code: JOLLY";
+                } else needsReview("Open the specified event box manually");
+                return;
+            }
+        } else {
+            Rs2NpcModel npc = Microbot.getRs2NpcCache().query().withName(step.target)
+                    .where(n -> nearAnchor(n.getWorldLocation()))
+                    .nearestOnClientThread();
+            if (npc != null) {
+                if (player.distanceTo(npc.getWorldLocation()) > 8) {
+                    walk(player, npc.getWorldLocation(), 5, now);
+                    return;
+                }
+                Rs2Walker.clearWalkingRoute("ksp_christmas_npc");
+                beforeItems = quantity(observedItems());
+                boolean clicked;
+                if (step.kind == KspChristmas2026Step.Kind.DUST) {
+                    String name = heldName(DUST);
+                    if (name == null) {
+                        needsReview("Magic dust is missing or its item name is unverified");
+                        return;
+                    }
+                    var item = Rs2Inventory.get(name, true);
+                    clicked = item != null && Rs2Inventory.useItemOnNpc(item.getId(),
+                            new net.runelite.client.plugins.microbot.util.npc.Rs2NpcModel(npc.getNpc()));
+                } else {
+                    clicked = npc.click("Talk-to");
+                }
+                if (clicked) {
+                    actionAt = now;
+                    status = "Waiting for " + step.target + " interaction";
+                } else needsReview("Interact with " + step.target + " manually, then verify the objective");
+                return;
+            }
+        }
+        if (player.distanceTo(anchor()) > 5) walk(player, anchor(), 4, now);
+        else status = "Looking for the exact event target near its Wiki landmark";
+    }
+
+    private void walk(WorldPoint player, WorldPoint destination, int distance, long now) {
+        if (player.distanceTo(destination) <= distance) return;
+        if (!config.walkToEvent()) {
+            needsReview("Travel disabled - walk to the stated landmark manually and Resume");
+            return;
+        }
+        if (!Rs2Player.isMoving() && now - lastWalkAt >= 8_000L) {
+            lastWalkAt = now;
+            Rs2Walker.walkTo(destination, distance);
+        }
+        status = "Traveling to approximate Wiki landmark";
+    }
+
+    @Override public synchronized void shutdown() {
+        active = paused = review = false;
+        Rs2Walker.clearWalkingRoute("ksp_christmas_stopped");
+        super.shutdown();
+        if (!completed) status = "Stopped - select the current checkpoint before restarting";
+    }
+}

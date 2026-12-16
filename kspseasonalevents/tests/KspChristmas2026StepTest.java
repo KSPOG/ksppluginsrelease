@@ -1,0 +1,25 @@
+package net.runelite.client.plugins.microbot.kspseasonalevents;
+
+public final class KspChristmas2026StepTest {
+    public static void main(String[] args) {
+        KspChristmas2026Step[] steps = KspChristmas2026Step.values();
+        assert steps.length == 17;
+        assert steps[0] == KspChristmas2026Step.INTRO;
+        int boxes = 0, gifts = 0, dust = 0;
+        for (int i = 0; i < steps.length - 1; i++) {
+            assert steps[i].next() == steps[i + 1];
+            assert steps[i].allowsManualConfirmation();
+            if (steps[i].kind == KspChristmas2026Step.Kind.DECORATION) boxes++;
+            if (steps[i].kind == KspChristmas2026Step.Kind.GIFT) gifts++;
+            if (steps[i].kind == KspChristmas2026Step.Kind.DUST) dust++;
+        }
+        assert boxes == 4 && gifts == 3 && dust == 3;
+        assert "JOLLY".equals(KspChristmas2026Step.LOCK_CODE);
+        assert steps[16] == KspChristmas2026Step.FINAL_TALK;
+        assert steps[16].next() == steps[16];
+        assert !steps[16].allowsManualConfirmation();
+        assert KspSeasonalEvent.HALLOWEEN.toString().equals("Halloween");
+        assert KspSeasonalEvent.CHRISTMAS.toString().equals("Christmas");
+        System.out.println("PASS Christmas walkthrough order, objective counts, terminal guard and event selector");
+    }
+}
