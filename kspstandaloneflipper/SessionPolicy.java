@@ -281,7 +281,8 @@ final class SessionPolicy {
         Wait blocker = precheck(t, q);
         if (blocker != null) return blocker;
         if (q.analysis.fiveMinuteOnly) return Wait.blocked(t, "hourly feed unavailable");
-        // Expired quotes permit only a bounded retry before the offer's stale deadline.
+        // Expired quotes have no reliable fill estimate. Allow only a short
+        // check before the next required stale-offer inspection.
         if (!StandaloneFlipperStrategy.fresh(q.lowTime, now / 1000, ageSeconds)
                 || !StandaloneFlipperStrategy.fresh(q.highTime, now / 1000, ageSeconds)) {
             // Expired quotes do not prove an imminent fill, but they also cannot
