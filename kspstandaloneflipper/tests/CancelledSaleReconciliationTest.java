@@ -79,16 +79,14 @@ public final class CancelledSaleReconciliationTest {
         assert restored.cost == 15540 && restored.tax == 31;
 
         Trade previouslySold = cancelled(0, 0, 196368);
-        previouslySold.soldBefore = 2;
-        previouslySold.sold = 2;
+        // Missing accounting evidence must not be inferred from stock alone.
         previouslySold.proceeds = 760;
+        previouslySold.sold = 2;
         previouslySold.saleValue = 780;
         previouslySold.valueBefore = 780;
-        previouslySold.tax = 20;
-        previouslySold.receiptPhase = Trade.Phase.COLLECT_SELL;
-        assert previouslySold.cancelledSaleReview();
+        assert !previouslySold.awaitingReceipt();
         assert new ReceiptRecovery().observe(new SlotBook(List.of(previouslySold)), view(40, 196368),
-                NOW + 1000, 2) == null : "Earlier sale accounting must not be inferred";
+                NOW + 1000, 2) == null;
 
         var noReview = Trade.read(t.snapshot());
         noReview.receiptPhase = null;
