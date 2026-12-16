@@ -103,6 +103,22 @@ public interface StandaloneFlipperConfig extends Config {
         return false;
     }
 
+    enum PriceSource {
+        OSRS_WIKI("OSRS Wiki"),
+        FLIPPING_COPILOT("Flipping Copilot (feed unavailable)");
+
+        private final String label;
+        PriceSource(String label) { this.label = label; }
+        @Override public String toString() { return label; }
+    }
+
+    @ConfigItem(keyName = "priceSource", name = "Price Source",
+            description = "Choose the market quote provider. Flipping Copilot currently has no verified public feed; selecting it pauses quote-dependent trading rather than silently using Wiki prices.",
+            position = -1, section = marketSection)
+    default PriceSource priceSource() {
+        return PriceSource.OSRS_WIKI;
+    }
+
     @ConfigItem(
             keyName = "manualMarket",
             name = "Use manual market settings",

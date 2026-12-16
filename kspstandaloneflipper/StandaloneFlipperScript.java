@@ -318,6 +318,7 @@ public final class StandaloneFlipperScript extends Script {
                 config.waitMinutes(),
                 config.restMinutes());
         market = new StandaloneFlipperMarket();
+        market.priceSource = config::priceSource;
         market.paperEnabled = config::automaticPaperTrading;
         market.start();
     }
