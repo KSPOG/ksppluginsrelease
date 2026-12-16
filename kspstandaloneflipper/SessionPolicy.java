@@ -269,6 +269,8 @@ final class SessionPolicy {
             return Wait.blocked(t, "offer not active");
         if (t.bankUnits > 0 || t.awaitingReceipt() || t.uncertainIntent())
             return Wait.blocked(t, "unresolved stock or transaction evidence");
+        if (t.outstanding() <= 0 && !t.buying())
+            return Wait.blocked(t, "sale completion requires reconciliation");
         long untilStale = minutes(staleMinutes) - (now - t.updated) - 15000;
         boolean actionableStale = abortStale && !protectedSale;
         if (actionableStale && untilStale <= 0)
