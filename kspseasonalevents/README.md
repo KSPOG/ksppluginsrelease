@@ -1,4 +1,29 @@
-# KSP Seasonal Events v0.3.8
+# KSP Seasonal Events v0.3.9
+
+## Confirmed Box of Presents and JOLLY lock (0.3.9)
+
+The player Object Examiner log confirms the following exact scene target:
+
+- Tile (3236,3432,0), by the fountain near Horvik.
+- Raw interaction ID **63943**, active definition / Examine ID **63944**.
+- Native **Interact** (opcode 3), not Open.
+
+Direct loaded-scene discovery matches those identifiers and the tile, avoiding
+a stale Microbot object cache or incorrect menu action. The provided
+[video guide](https://www.youtube.com/watch?v=WpdJs2ZD5a0&t=74s) confirms
+the next objective: unlock with JOLLY, receive three presents, talk to the
+newly spawned Anti-Santa and use blue on Roland, red on Felix and yellow on
+Madeline. The Wiki PDF confirms the fountain and code. Use the actual
+coloured inventory item on each recipient and observe its consumption.
+
+For the reusable RuneLite combination lock group 809, the runner inspects
+live dynamic letter and rotation widgets. It rotates one identifiable wheel
+at a time, verifies that only that wheel changed, and confirms only after
+reading JOLLY. It waits for three actual presents before advancing.
+The event's lock group and wheel widget layout are not yet player-verified;
+unknown layouts log their available widgets and stop for review rather
+than guessing coordinates. The colour-specific inventory names are
+compatible aliases and still require in-game confirmation.
 
 ## Confirmed Christmas letter parchment X (0.3.8)
 
@@ -27,8 +52,8 @@ confirmed in the player's 0.3.8 screenshot.
 Exactly four decoration objectives are required, in this order:
 Anti-Santa at the castle gates, Varrock General Store, Toby beside the
 three cages, and the Blue Moon Inn. All decoration boxes must use **Interact**
-(first object option, opcode 3), not Open. Open remains separate for the
-present-box lock.
+(first object option, opcode 3), not Open. The present box now also uses
+the player-confirmed Interact action.
 
 Four player-observed scene-ID/tile pairs all share active definition
 `63574` and offer Interact. The Examine identifier 63574 is not the raw
@@ -85,9 +110,9 @@ dialogue choices and live quest progression still need in-client confirmation.
 Source: https://oldschool.runescape.wiki/w/2026_Christmas_event (user-supplied PDF, 16 December 2026).
 Select **Christmas** in the sidebar, choose the first unfinished checkpoint and press Start.
 
-The independent Christmas runner implements all 17 checkpoints: introduction at the castle gates,
+The independent Christmas runner implements all 18 checkpoints: introduction at the castle gates,
 four decoration boxes (Anti-Santa, General Store, Toby/cages, Blue Moon Inn), return for the letter,
-read the letter, unlock the present box by Horvik with **JOLLY**, deliver to Roland, Felix and Madeline,
+read the letter, unlock the present box by Horvik with **JOLLY**, talk to Anti-Santa by the box, deliver to Roland, Felix and Madeline,
 meet Anti-Santa east of the cages, return to the square for magic dust, use it on the Ice Fiend,
 Spider and Frost Crab, and return to Anti-Santa for the actual completion scroll.
 
@@ -95,8 +120,8 @@ Spider and Frost Crab, and return to Anti-Santa for the actual completion scroll
 spawn tiles and letter-wheel widgets are not published in the supplied walkthrough or the
 available RuneLite generated definitions. Search coordinates are approximate landmarks unless explicitly marked as
 player-verified. The script interacts only with recognized live targets and pauses on
-unknown dialogue, ambiguous boxes, or unconfirmed outcomes. Enter JOLLY manually if the lock is
-not an ordinary exact dialogue choice. Confirm a checkpoint only after verifying it in-game; the
+unknown dialogue, ambiguous boxes, or unconfirmed outcomes. The lock is handled automatically when its live widget layout is recognised;
+enter JOLLY manually if the layout is unsupported. Confirm a checkpoint only after verifying it in-game; the
 final checkpoint cannot be manually confirmed and requires the visible Event complete! scroll.
 Present and dust changes are observed where the item name matches; other steps can require
 manual confirmation. On restart select the first unfinished checkpoint; no cross-account

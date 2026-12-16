@@ -32,7 +32,13 @@ public final class KspChristmas2026Script extends Script {
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(KspChristmas2026Script.class);
     private static final long DIALOGUE_INTERVAL = 800L;
     private static final String[] LETTERS = {"Letter from Santa", "Santa's letter"};
-    private static final String[] PRESENTS = {"Christmas present", "Present"};
+    private static final String[] BLUE_PRESENTS = {"Blue Christmas present", "Blue present", "Christmas present (blue)"};
+    private static final String[] RED_PRESENTS = {"Red Christmas present", "Red present", "Christmas present (red)"};
+    private static final String[] YELLOW_PRESENTS = {"Yellow Christmas present", "Yellow present", "Christmas present (yellow)"};
+    private static final String[] PRESENTS = {"Christmas present", "Present",
+            "Blue Christmas present", "Blue present", "Christmas present (blue)",
+            "Red Christmas present", "Red present", "Christmas present (red)",
+            "Yellow Christmas present", "Yellow present", "Christmas present (yellow)"};
     private static final String[] DUST = {"Magic dust"};
     private final Set<WorldPoint> decorationTiles = new HashSet<>();
 
@@ -47,6 +53,9 @@ public final class KspChristmas2026Script extends Script {
     private int introTalkAttempts;
     private final KspChristmasConversation conversation = new KspChristmasConversation();
     private final KspChristmasLetter letter = new KspChristmasLetter();
+    private final KspChristmasPresentLock presentLock = new KspChristmasPresentLock();
+    private long lockVisibleAt;
+    private boolean lockLayoutLogged;
     private String lastDialogueText = "";
     private int beforeItems, dialogueClicks;
     private WorldPoint pendingTile;
@@ -80,6 +89,9 @@ public final class KspChristmas2026Script extends Script {
         introTalkAttempts = 0;
         conversation.reset();
         letter.reset();
+        presentLock.reset();
+        lockVisibleAt = 0L;
+        lockLayoutLogged = false;
         lastDialogueText = "";
         actionAt = lastDialogueAt = missingSince = lastWalkAt = 0L;
         beforeItems = dialogueClicks = 0;
@@ -141,6 +153,9 @@ public final class KspChristmas2026Script extends Script {
                 lastSearchPosition = null;
                 conversation.reset();
                 letter.reset();
+                presentLock.reset();
+                lockVisibleAt = 0L;
+                lockLayoutLogged = false;
                 // Do not carry conversation evidence across a logout.
                 actionAt = lastDialogueAt = 0L;
                 dialogueClicks = introTalkAttempts = 0;
@@ -179,10 +194,6 @@ public final class KspChristmas2026Script extends Script {
         return false;
     }
 
-    private static boolean presentsBoxName(String name) {
-        return named(name, "Box of presents", "Present box", "Christmas present box");
-    }
-
     private WorldPoint anchor() { return new WorldPoint(step.x, step.y, 0); }
 
     private boolean nearAnchor(WorldPoint point) {
@@ -208,10 +219,10 @@ public final class KspChristmas2026Script extends Script {
     private String[] observedItems() {
         switch (step) {
             case REPORT_DECORATIONS: return LETTERS;
-            case OPEN_PRESENTS:
-            case DELIVER_ROLAND:
-            case DELIVER_FELIX:
-            case DELIVER_MADELINE: return PRESENTS;
+            case OPEN_PRESENTS: return PRESENTS;
+            case DELIVER_ROLAND: return BLUE_PRESENTS;
+            case DELIVER_FELIX: return RED_PRESENTS;
+            case DELIVER_MADELINE: return YELLOW_PRESENTS;
             case GET_DUST:
             case DUST_FIEND:
             case DUST_SPIDER:
@@ -225,8 +236,8 @@ public final class KspChristmas2026Script extends Script {
         int now = quantity(observedItems());
         switch (step) {
             case REPORT_DECORATIONS:
-            case OPEN_PRESENTS:
             case GET_DUST: return now > beforeItems;
+            case OPEN_PRESENTS: return now >= beforeItems + 3;
             case DELIVER_ROLAND:
             case DELIVER_FELIX:
             case DELIVER_MADELINE:
@@ -296,6 +307,48 @@ public final class KspChristmas2026Script extends Script {
         }
     }
 
+    /**
+     * Handle a visible combination lock before ordinary dialogue or object clicks.
+     * Return false when the lock is not visible so the normal box/receipt logic can run.
+     */
+    private boolean tickPresentLock(long now) {
+        KspChristmasPresentLock.Snapshot snapshot = KspChristmasPresentLock.inspect();
+        if (snapshot == null || !snapshot.open) return false;
+        if (actionAt == 0L) {
+            // Recover at the selected checkpoint if the user already opened the lock.
+            beforeItems = quantity(PRESENTS);
+            actionAt = now;
+        }
+        if (lockVisibleAt == 0L) lockVisibleAt = now;
+        if (!snapshot.ready()) {
+            status = "Recognising JOLLY lock wheels";
+            if (!lockLayoutLogged) {
+                LOG.info("Christmas combination lock layout | {}", snapshot.diagnostic);
+                lockLayoutLogged = true;
+            }
+            if (now - lockVisibleAt >= ACTION_TIMEOUT)
+                needsReview("Unrecognised lock layout; enter JOLLY and confirm after receiving presents");
+            return true;
+        }
+        KspChristmasPresentLock.Decision decision = presentLock.decide(snapshot, now);
+        switch (decision.kind) {
+            case ROTATE:
+            case CONFIRM:
+                LOG.info("Christmas lock | {} current={} wheel={}", decision.reason, snapshot.letters, decision.wheel);
+                Microbot.getMouse().click(decision.bounds);
+                presentLock.dispatched(decision, snapshot, now);
+                lastDialogueAt = now;
+                status = decision.reason + " (" + snapshot.letters + ")";
+                break;
+            case REVIEW:
+                needsReview(decision.reason + "; inspect JOLLY lock and Resume");
+                break;
+            default:
+                status = decision.reason + " (" + snapshot.letters + ")";
+        }
+        return true;
+    }
+
     private void tick() {
         long now = System.currentTimeMillis();
         if (step.kind == KspChristmas2026Step.Kind.LETTER) {
@@ -306,6 +359,8 @@ public final class KspChristmas2026Script extends Script {
             tickLetter(now);
             return;
         }
+        if (step.kind == KspChristmas2026Step.Kind.LOCK && !Rs2Dialogue.isInCutScene()
+                && tickPresentLock(now)) return;
         boolean choice = Rs2Dialogue.hasSelectAnOption();
         boolean continuation = Rs2Dialogue.hasContinue();
         if (choice || continuation) {
@@ -338,8 +393,7 @@ public final class KspChristmas2026Script extends Script {
                 lastDialogueText = text;
             }
             Rs2Dialogue.clickContinue();
-            if (step == KspChristmas2026Step.INTRO || step == KspChristmas2026Step.MEET_SOUTHEAST)
-                conversation.continued();
+            if (conversationOnlyStep()) conversation.continued();
             return;
         }
         if (Rs2Dialogue.isInCutScene()) {
@@ -349,9 +403,7 @@ public final class KspChristmas2026Script extends Script {
         }
         // The Wiki requires conversation alone at these two checkpoints, not item receipt.
         // Observe an actual Continue page and a stable closed dialogue before proceeding.
-        if (actionAt != 0L && (step == KspChristmas2026Step.INTRO
-                || step == KspChristmas2026Step.MEET_SOUTHEAST)
-                && conversation.closed(now)) {
+        if (actionAt != 0L && conversationOnlyStep() && conversation.closed(now)) {
             advance("Anti-Santa conversation finished");
             return;
         }
@@ -360,6 +412,11 @@ public final class KspChristmas2026Script extends Script {
         boolean changedPosition = !player.equals(lastSearchPosition);
         search.observe(now, changedPosition);
         lastSearchPosition = player;
+        if (step == KspChristmas2026Step.OPEN_PRESENTS && actionAt == 0L
+                && quantity(BLUE_PRESENTS) > 0 && quantity(RED_PRESENTS) > 0 && quantity(YELLOW_PRESENTS) > 0) {
+            advance("All three coloured presents already held");
+            return;
+        }
         if (actionAt != 0L) {
             if (receiptConfirmed()) {
                 advance("Inventory change observed");
@@ -399,11 +456,7 @@ public final class KspChristmas2026Script extends Script {
             boolean decoration = step.kind == KspChristmas2026Step.Kind.DECORATION;
             List<Rs2TileObjectModel> candidates = decoration
                     ? KspChristmasDecorationScene.find(step, decorationTiles)
-                    : Microbot.getRs2TileObjectCache().query().fromWorldView()
-                        .where(o -> o != null && nearAnchor(o.getWorldLocation())
-                                && !decorationTiles.contains(o.getWorldLocation())
-                                && presentsBoxName(o.getName()) && o.hasActionContaining("Open"))
-                        .toListOnClientThread();
+                    : KspChristmasDecorationScene.findPresentBoxes(step, decorationTiles);
             if (candidates.size() > 1) {
                 needsReview("Multiple matching boxes; interact with the one at the stated landmark manually");
                 return;
@@ -421,7 +474,7 @@ public final class KspChristmas2026Script extends Script {
                 Rs2Walker.clearWalkingRoute("ksp_christmas_box");
                 beforeItems = quantity(observedItems());
                 String action = decoration ? KspChristmasDecorationScene.actionFor(target)
-                        : target.findAction("Open");
+                        : KspChristmasDecorationScene.presentActionFor(target);
                 if (action == null) {
                     needsReview("Box interaction is no longer available; inspect the target and Resume");
                     return;
@@ -451,10 +504,12 @@ public final class KspChristmas2026Script extends Script {
                 Rs2Walker.clearWalkingRoute("ksp_christmas_npc");
                 beforeItems = quantity(observedItems());
                 boolean clicked;
-                if (step.kind == KspChristmas2026Step.Kind.DUST) {
-                    String name = heldName(DUST);
+                if (step.kind == KspChristmas2026Step.Kind.DUST || step.kind == KspChristmas2026Step.Kind.GIFT) {
+                    String name = heldName(step.kind == KspChristmas2026Step.Kind.DUST ? DUST : observedItems());
                     if (name == null) {
-                        needsReview("Magic dust is missing or its item name is unverified");
+                        needsReview(step.kind == KspChristmas2026Step.Kind.DUST
+                                ? "Magic dust is missing or its item name is unverified"
+                                : "Correct coloured present is missing or its item name is unverified");
                         return;
                     }
                     var item = Rs2Inventory.get(name, true);
@@ -485,7 +540,14 @@ public final class KspChristmas2026Script extends Script {
                 ? "Looking for Anti-Santa (17006)"
                 : step.kind == KspChristmas2026Step.Kind.DECORATION
                     ? "Looking for " + step.instruction + " near " + anchor()
+                    : step.kind == KspChristmas2026Step.Kind.LOCK
+                    ? "Looking for the Box of presents near Horvik's fountain"
                     : "Looking for the exact event target near its Wiki landmark";
+    }
+
+    private boolean conversationOnlyStep() {
+        return step == KspChristmas2026Step.INTRO || step == KspChristmas2026Step.MEET_SOUTHEAST
+                || step == KspChristmas2026Step.TALK_AFTER_PRESENTS;
     }
 
     private Rs2NpcModel findNpc() {

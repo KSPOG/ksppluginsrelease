@@ -63,7 +63,7 @@ public final class KspChristmasDecorationSceneTest {
         GameObject exact = proxy(GameObject.class, Map.of(
                 "getId", id, "getWorldLocation", anchor, "shown", true));
         GroundObject fallback = box(9999, other, true);
-        Tile[][][] tiles = new Tile[1][32][40];
+        Tile[][][] tiles = new Tile[1][48][48];
         tiles[0][10][38] = tile(exact);
         tiles[0][11][38] = tile(fallback);
         Scene scene = proxy(Scene.class, Map.of("getTiles", tiles));
@@ -167,6 +167,24 @@ public final class KspChristmasDecorationSceneTest {
         candidates = KspChristmasDecorationScene.scanCheckpoint(client, view, KspChristmas2026Step.DECORATE_INN, Set.of());
         check(candidates.size() == 1 && candidates.get(0).getId() == 8889,
                 "Use the actual Interact box in the inn landmark area");
-        System.out.println("Christmas decoration scene regression tests passed.");
+        // Exact Object Examiner evidence for the Box of Presents.
+        WorldPoint presentTile = new WorldPoint(3236,3432,0);
+        int presentId = KspChristmasDecorationScene.PRESENT_BOX_SCENE_ID;
+        int presentActive = KspChristmasDecorationScene.PRESENT_BOX_ACTIVE_ID;
+        check(presentId == 63943 && presentActive == 63944, "Verified present raw and Examine IDs");
+        definitions.put(presentId, proxy(ObjectComposition.class,
+                Map.of("getId", presentId, "getImpostorIds", new int[]{presentActive},
+                        "getImpostor", definition(presentActive, "Box of Presents", "Interact"))));
+        tiles[0][36][32] = tile(box(presentId, presentTile, true));
+        tiles[0][35][32] = tile(box(presentId, new WorldPoint(3235,3432,0), true));
+        List<Rs2TileObjectModel> presents = KspChristmasDecorationScene.scanPresentBoxes(client, view, presentTile, 6, Set.of());
+        check(presents.size() == 1 && presentTile.equals(presents.get(0).getWorldLocation())
+                        && presents.get(0).getId() == presentId,
+                "Only the confirmed raw ID at the confirmed tile with active Interact is eligible");
+        check(KspChristmasDecorationScene.presentAction(box(presentId, presentTile, true),
+                definition(presentActive, "Box of Presents", "Open")) == null, "Reject stale Open action");
+        check(KspChristmasDecorationScene.scanPresentBoxes(client, view, presentTile, 6, Set.of(presentTile)).isEmpty(),
+                "Exclude completed tile even if identical nearby objects are present");
+        System.out.println("Christmas decoration and exact present-box scene regression tests passed.");
     }
 }

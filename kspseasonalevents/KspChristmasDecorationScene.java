@@ -15,11 +15,15 @@ import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
 
-/** Direct loaded-scene discovery for decoration boxes, independent of Microbot's object cache. */
+/** Direct loaded-scene discovery for event boxes, independent of Microbot's object cache. */
 final class KspChristmasDecorationScene {
     // Verified by native menu and loaded scene inspection, not inferred from the name.
     static final int DECORATION_BOX_SCENE_ID = KspChristmas2026Step.DECORATE_GATE.decorationObjectId;
     static final int DECORATION_BOX_ACTIVE_ID = 63574;
+    // Player's live Object Examiner: Interact uses the raw scene ID, Examine the active ID.
+    static final int PRESENT_BOX_SCENE_ID = 63943;
+    static final int PRESENT_BOX_ACTIVE_ID = 63944;
+    private static final WorldPoint PRESENT_BOX_TILE = new WorldPoint(3236, 3432, 0);
     enum Observation { ACTIONABLE, NO_ACTION, UNKNOWN }
 
     private KspChristmasDecorationScene() {}
@@ -113,6 +117,72 @@ final class KspChristmasDecorationScene {
         return exact.isEmpty() ? named : exact;
     }
 
+    static List<Rs2TileObjectModel> findPresentBoxes(KspChristmas2026Step step, Set<WorldPoint> excluded) {
+        return Microbot.getClientThread().runOnClientThreadOptional(() -> {
+            Client client = Microbot.getClient();
+            return scanPresentBoxes(client, playerView(client), new WorldPoint(step.x, step.y, 0),
+                    step.radius, excluded);
+        }).orElseGet(Collections::emptyList);
+    }
+
+    static List<Rs2TileObjectModel> scanPresentBoxes(Client client, WorldView view, WorldPoint anchor,
+                                                    int radius, Set<WorldPoint> excluded) {
+        Tile[][] plane = plane(view, anchor);
+        if (client == null || plane == null) return Collections.emptyList();
+        List<Rs2TileObjectModel> candidates = new ArrayList<>();
+        Set<TileObject> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        int sx = anchor.getX() - view.getBaseX(), sy = anchor.getY() - view.getBaseY();
+        for (int x = Math.max(0, sx - radius); x <= Math.min(plane.length - 1, sx + radius); x++) {
+            if (plane[x] == null) continue;
+            for (int y = Math.max(0, sy - radius); y <= Math.min(plane[x].length - 1, sy + radius); y++) {
+                for (TileObject object : objects(plane[x][y])) {
+                    if (object == null || !seen.add(object)) continue;
+                    ObjectComposition definition = visibleDefinition(client, object);
+                    if (!isPresentBox(object, definition) || presentAction(object, definition) == null) continue;
+                    Rs2TileObjectModel model = new Rs2TileObjectModel(object);
+                    WorldPoint tile = model.getWorldLocation();
+                    if (PRESENT_BOX_TILE.equals(tile) && tile.distanceTo(anchor) <= radius
+                            && !excluded.contains(tile)) candidates.add(model);
+                }
+            }
+        }
+        // Only the exact player-confirmed scene ID and tile can enter this list.
+        return candidates;
+    }
+
+    static boolean presentBoxName(String name) {
+        if (name == null) return false;
+        String cleaned = name.replaceAll("<[^>]*>", "").trim();
+        return "Box of presents".equalsIgnoreCase(cleaned)
+                || "Present box".equalsIgnoreCase(cleaned)
+                || "Presents box".equalsIgnoreCase(cleaned)
+                || "Christmas present box".equalsIgnoreCase(cleaned)
+                || "Box of Christmas presents".equalsIgnoreCase(cleaned);
+    }
+
+    static String presentActionFor(Rs2TileObjectModel model) {
+        if (model == null) return null;
+        return Microbot.getClientThread().runOnClientThreadOptional(() -> {
+            Client client = Microbot.getClient();
+            if (client == null) return null;
+            TileObject object = model.getTileObject();
+            ObjectComposition definition = visibleDefinition(client, object);
+            return PRESENT_BOX_TILE.equals(model.getWorldLocation()) && isPresentBox(object, definition)
+                    ? presentAction(object, definition) : null;
+        }).orElse(null);
+    }
+
+    static boolean isPresentBox(TileObject object, ObjectComposition definition) {
+        return object != null && object.getId() == PRESENT_BOX_SCENE_ID
+                && definition != null && definition.getId() == PRESENT_BOX_ACTIVE_ID
+                && presentBoxName(definition.getName());
+    }
+
+    static String presentAction(TileObject object, ObjectComposition definition) {
+        // The native menu log explicitly verifies Interact (opcode 3), not Open.
+        return availableAction(object, definition);
+    }
+
     static Observation observe(WorldPoint tile, int pendingId) {
         return Microbot.getClientThread().runOnClientThreadOptional(() -> {
             Client client = Microbot.getClient();
@@ -202,8 +272,7 @@ final class KspChristmasDecorationScene {
             if (override != null) action = override;
             if (action == null || !object.isOpShown(i)) continue;
             String cleaned = action.replaceAll("<[^>]*>", "").trim();
-            // All four decoration objectives use Interact. Open belongs to
-            // the separate present-box workflow, never to a decoration box.
+            // Both the decoration and verified present boxes use Interact.
             if ("Interact".equalsIgnoreCase(cleaned)) return "Interact";
         }
         return null;

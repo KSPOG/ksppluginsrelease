@@ -3,7 +3,7 @@ package net.runelite.client.plugins.microbot.kspseasonalevents;
 public final class KspChristmas2026StepTest {
     public static void main(String[] args) {
         KspChristmas2026Step[] steps = KspChristmas2026Step.values();
-        assert steps.length == 17;
+        assert steps.length == 18;
         assert steps[0] == KspChristmas2026Step.INTRO;
         int boxes = 0, gifts = 0, dust = 0;
         for (int i = 0; i < steps.length - 1; i++) {
@@ -42,9 +42,13 @@ public final class KspChristmas2026StepTest {
         assert KspChristmas2026Step.DECORATE_CAGES.matchesDecorationArea(3225,3415,0);
         assert KspChristmas2026Step.DECORATE_INN.matchesDecorationArea(3216,3403,0);
         assert "JOLLY".equals(KspChristmas2026Step.LOCK_CODE);
-        assert steps[16] == KspChristmas2026Step.FINAL_TALK;
-        assert steps[16].next() == steps[16];
-        assert !steps[16].allowsManualConfirmation();
+        assert KspChristmas2026Step.OPEN_PRESENTS.x == 3236 && KspChristmas2026Step.OPEN_PRESENTS.y == 3432;
+        assert KspChristmas2026Step.OPEN_PRESENTS.radius == 0;
+        assert KspChristmas2026Step.OPEN_PRESENTS.next() == KspChristmas2026Step.TALK_AFTER_PRESENTS;
+        assert KspChristmas2026Step.TALK_AFTER_PRESENTS.next() == KspChristmas2026Step.DELIVER_ROLAND;
+        assert steps[17] == KspChristmas2026Step.FINAL_TALK;
+        assert steps[17].next() == steps[17];
+        assert !steps[17].allowsManualConfirmation();
         assert KspSeasonalEvent.HALLOWEEN.toString().equals("Halloween");
         assert KspSeasonalEvent.CHRISTMAS.toString().equals("Christmas");
         System.out.println("PASS Christmas walkthrough order, objective counts, terminal guard and event selector");
