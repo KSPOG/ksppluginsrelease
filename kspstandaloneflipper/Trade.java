@@ -61,6 +61,9 @@ final class Trade {
     boolean bankedStock, bankReceipt;
     int receiptWorld;
     long receiptStarted;
+    String collectBatch;
+    long batchBase, batchCredit;
+    int batchSize, batchStock;
 
     boolean cancelledSaleReview() {
         return phase == Phase.REVIEW && bankUnits == 0 && purchased > 0 && cost > 0
