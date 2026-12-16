@@ -51,6 +51,23 @@ public final class CancelledSaleReconciliationTest {
         assert !recovery.sampling();
         assert new SlotBook(List.of(held)).reserved == 15540;
 
+        // Migrate the live v4.7.33 HELD row once the retry limit is exhausted.
+        held.reprices = 2;
+        assert !held.parkExhausted(2, true, 41, false);
+        assert !held.parkExhausted(2, true, 42, true);
+        assert !held.parkExhausted(2, false, 42, false);
+        assert held.parkExhausted(2, true, 42, false);
+        held = Trade.read(held.snapshot());
+        assert held.recoveryHold() && held.cost == 15540 && held.proceeds == 0;
+        var parked = new SlotBook(List.of(held));
+        assert parked.parked() == 1 && parked.active.isEmpty() && parked.stable(v);
+        assert parked.next(v, NOW + 3000, 15, true, 0) == null;
+        assert !held.parkExhausted(2, true, 42, false);
+        assert !HoldRecovery.finalListing(held, 389, 2);
+        assert HoldRecovery.finalListing(held, 390, 2);
+        held.beginSale(0, 390, true);
+        assert held.reprices == 2 && held.recoveryRelisted && !held.recoveryHold();
+
         var missingStock = view(41, 196368);
         assert new ReceiptRecovery().observe(book, missingStock, NOW + 1000, 2) == null;
         var wrongGp = view(42, 196369);
