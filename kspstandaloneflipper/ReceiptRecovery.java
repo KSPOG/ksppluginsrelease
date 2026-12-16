@@ -192,7 +192,7 @@ final class ReceiptRecovery {
 
     private Trade verify(Trade t, SlotBook book, StandaloneFlipperScript.View view, long now, int retries, long base) {
         if (view.world != t.receiptWorld || t.slot >= view.capacity || now < t.receiptStarted
-                || AutomaticReview.matching(t, view)
+                || AutomaticReview.matching(t, view) || book.ambiguousCredit(t, view)
                 || base < 0 || base > Integer.MAX_VALUE || view.coins > Integer.MAX_VALUE)
             return null;
         // A cancelled sale without new fills has no GP credit; exact inventory,
