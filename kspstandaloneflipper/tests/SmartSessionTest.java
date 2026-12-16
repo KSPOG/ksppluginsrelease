@@ -72,6 +72,8 @@ public final class SmartSessionTest {
         buy.updated = NOW - 10 * 60000;
         assert SessionPolicy.waitFor(buy, quote(42, 100), NOW,
                 120, 500, 10, 10, 5, false).millis == 0;
+        assert SessionPolicy.waitFor(buy, stale, NOW,
+                120, 500, 10, 10, 5, false).millis == 0;
     }
 
     private static void returns() {
