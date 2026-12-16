@@ -140,7 +140,8 @@ final class GlobalCollection {
         // receipt checkpoints. Only the new legs receive a new receipt checkpoint.
         for (int i = 0; i < fresh.size(); i++) {
             Trade candidate = fresh.get(i);
-            Trade persisted = old.stream().filter(t -> t.id.equals(candidate.id)).findFirst().orElse(null);
+            final String candidateId = candidate.id;
+            Trade persisted = old.stream().filter(t -> t.id.equals(candidateId)).findFirst().orElse(null);
             if (persisted != null) {
                 candidate = Trade.read(persisted.snapshot());
                 fresh.set(i, candidate);
