@@ -1,4 +1,13 @@
-# KSP Seasonal Events v0.3.2
+# KSP Seasonal Events v0.3.3
+
+Christmas decoration box: prioritize the player-confirmed native object ID
+`63574` (including its active morph) in each decoration checkpoint's local
+landmark area, without relying on the Microbot object cache. Preserve exact
+name matching for other boxes whose IDs have not yet been confirmed. Log
+Open interactions with the raw object ID and world tile. Confirm an Open
+option's disappearance only on the loaded scene tile; an unavailable scene
+or definition does not count as completion. Live event completion still
+requires in-game validation.
 
 Christmas dialogue progression: after an observed Anti-Santa Continue page and
 two seconds of closed dialogue (outside cutscenes), advance from INTRO to

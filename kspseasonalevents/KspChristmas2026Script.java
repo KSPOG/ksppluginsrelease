@@ -50,6 +50,7 @@ public final class KspChristmas2026Script extends Script {
     private int beforeItems, dialogueClicks;
     private WorldPoint pendingTile;
     private boolean exactDecoration;
+    private int pendingDecorationId = -1;
 
     public void setCompletionCallback(Runnable callback) { completionCallback = callback; }
     public boolean isActive() { return active; }
@@ -82,6 +83,7 @@ public final class KspChristmas2026Script extends Script {
         beforeItems = dialogueClicks = 0;
         pendingTile = null;
         exactDecoration = false;
+        pendingDecorationId = -1;
         status = step.instruction;
     }
 
@@ -172,11 +174,6 @@ public final class KspChristmas2026Script extends Script {
         for (String value : allowed)
             if (value.equalsIgnoreCase(clean(name))) return true;
         return false;
-    }
-
-    private static boolean decorationName(String name) {
-        return named(name, "Decoration box", "Decorations box", "Box of decorations",
-                "Christmas decoration box", "Box of Christmas decorations");
     }
 
     private static boolean presentsBoxName(String name) {
@@ -300,17 +297,16 @@ public final class KspChristmas2026Script extends Script {
             }
             if (exactDecoration && pendingTile != null && player.distanceTo(pendingTile) <= 6
                     && !Rs2Player.isMoving()) {
-                boolean stillOpen = Microbot.getRs2TileObjectCache().query().fromWorldView()
-                        .where(o -> o != null && pendingTile.equals(o.getWorldLocation())
-                                && decorationName(o.getName()) && o.hasActionContaining("Open"))
-                        .nearestOnClientThread() != null;
-                if (stillOpen) missingSince = 0L;
+                KspChristmasDecorationScene.Observation observation =
+                        KspChristmasDecorationScene.observe(pendingTile, pendingDecorationId);
+                // Neither a missing object cache entry nor an unavailable scene proves success.
+                if (observation != KspChristmasDecorationScene.Observation.NO_OPEN) missingSince = 0L;
                 else if (missingSince == 0L) missingSince = now;
                 else if (now - missingSince >= 1_200L) {
                     advance("Decoration box Open action removed in nearby scene");
                     return;
                 }
-            }
+            } else if (exactDecoration) missingSince = 0L;
             if (step == KspChristmas2026Step.INTRO && lastDialogueAt == 0L
                     && !Rs2Player.isMoving() && now - actionAt >= 8_000L
                     && introTalkAttempts < 3) {
@@ -344,12 +340,13 @@ public final class KspChristmas2026Script extends Script {
 
         if (step.kind == KspChristmas2026Step.Kind.DECORATION || step.kind == KspChristmas2026Step.Kind.LOCK) {
             boolean decoration = step.kind == KspChristmas2026Step.Kind.DECORATION;
-            List<Rs2TileObjectModel> candidates = Microbot.getRs2TileObjectCache().query().fromWorldView()
-                    .where(o -> o != null && nearAnchor(o.getWorldLocation())
-                            && !decorationTiles.contains(o.getWorldLocation())
-                            && (decoration ? decorationName(o.getName()) : presentsBoxName(o.getName()))
-                            && o.hasActionContaining("Open"))
-                    .toListOnClientThread();
+            List<Rs2TileObjectModel> candidates = decoration
+                    ? KspChristmasDecorationScene.find(anchor(), step.radius, decorationTiles)
+                    : Microbot.getRs2TileObjectCache().query().fromWorldView()
+                        .where(o -> o != null && nearAnchor(o.getWorldLocation())
+                                && !decorationTiles.contains(o.getWorldLocation())
+                                && presentsBoxName(o.getName()) && o.hasActionContaining("Open"))
+                        .toListOnClientThread();
             if (candidates.size() > 1) {
                 needsReview("Multiple matching boxes; open the one at the stated landmark manually");
                 return;
@@ -366,10 +363,13 @@ public final class KspChristmas2026Script extends Script {
                 }
                 Rs2Walker.clearWalkingRoute("ksp_christmas_box");
                 beforeItems = quantity(observedItems());
-                if (target.click(target.findAction("Open"))) {
+                LOG.info("Christmas box Open | step={} objectId={} tile={} player={}",
+                        step, target.getId(), target.getWorldLocation(), player);
+                if (target.click(decoration ? "Open" : target.findAction("Open"))) {
                     actionAt = now;
                     pendingTile = target.getWorldLocation();
                     exactDecoration = decoration;
+                    pendingDecorationId = decoration ? target.getId() : -1;
                     status = decoration ? "Waiting for decoration confirmation" : "Unlock code: JOLLY";
                 } else needsReview("Open the specified event box manually");
                 return;
