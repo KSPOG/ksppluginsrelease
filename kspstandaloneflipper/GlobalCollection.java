@@ -191,6 +191,30 @@ final class GlobalCollection {
             if (t.collecting()) delivered.add(t);
         }
         if (v.coins == expected) return delivered;
+        // A single outstanding sale can be reconciled from the exact residual
+        // only when all other batch members are fully delivered and their
+        // credits are fixed. The residual must satisfy the existing sale
+        // receipt constraints and the recorded gross, never exceed either.
+        if (rows.stream().noneMatch(t -> v.offers.containsKey(t.slot))) {
+            List<Trade> sales = delivered.stream()
+                    .filter(t -> t.phase == Trade.Phase.COLLECT_SELL && t.batchCredit > 0)
+                    .collect(java.util.stream.Collectors.toList());
+            if (sales.size() == 1) {
+                Trade sale = sales.get(0);
+                long actual = v.coins - (expected - sale.batchCredit);
+                long gross = sale.saleValue - sale.valueBefore;
+                // Only a plausible tax difference is attributable. A receipt
+                // above recorded gross or below the listed net remains disputed.
+                int units = sale.sold - sale.soldBefore;
+                if (units > 0 && actual >= sale.batchCredit && actual <= gross
+                        && actual >= gross - Math.min(5_000_000L * units, gross / 50)) {
+                    Trade adjusted = Trade.read(sale.snapshot());
+                    adjusted.batchCredit = actual;
+                    delivered.set(delivered.indexOf(sale), adjusted);
+                    return delivered;
+                }
+            }
+        }
         // Inventory-only purchases have no monetary receipt to allocate.
         // Their exact stock and vanished offer prove delivery independently
         // of a disputed cash movement. Never credit the unexplained balance.
