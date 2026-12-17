@@ -59,6 +59,8 @@ public final class KspChristmas2026Script extends Script {
     private String lastDialogueText = "";
     private int beforeItems, dialogueClicks;
     private boolean receiptLogged;
+    private long nextDustDiagnosticAt;
+    private KspChristmasDustTargets.Target pendingDust;
     private WorldPoint pendingTile;
     private boolean exactDecoration;
     private int pendingDecorationId = -1;
@@ -97,6 +99,8 @@ public final class KspChristmas2026Script extends Script {
         actionAt = lastDialogueAt = missingSince = lastWalkAt = 0L;
         beforeItems = dialogueClicks = 0;
         receiptLogged = false;
+        nextDustDiagnosticAt = 0L;
+        pendingDust = null;
         pendingTile = null;
         exactDecoration = false;
         pendingDecorationId = -1;
@@ -162,6 +166,8 @@ public final class KspChristmas2026Script extends Script {
                 actionAt = lastDialogueAt = 0L;
                 dialogueClicks = introTalkAttempts = 0;
                 receiptLogged = false;
+                pendingDust = null;
+                nextDustDiagnosticAt = 0L;
                 return;
             }
             if (step == KspChristmas2026Step.FINAL_TALK && completionVisible()) {
@@ -453,20 +459,25 @@ public final class KspChristmas2026Script extends Script {
             return;
         }
         if (actionAt != 0L) {
-            boolean receipt = receiptConfirmed();
+            boolean inventoryReceipt = receiptConfirmed();
+            boolean dustDisappeared = step.kind == KspChristmas2026Step.Kind.DUST
+                    && KspChristmasDustTargets.disappeared(step, pendingDust);
+            boolean receipt = inventoryReceipt || dustDisappeared;
             boolean settled = conversation.receiptClosed(receipt, now);
             if (receipt) {
                 if (!receiptLogged) {
-                    LOG.info("Christmas receipt observed | step={} version={} before={} after={} awaiting dialogue closure",
-                            step, KspSeasonalEventsPlugin.VERSION, beforeItems, quantity(observedItems()));
+                    LOG.info("Christmas receipt observed | step={} version={} before={} after={} minionDisappeared={} awaiting dialogue closure",
+                            step, KspSeasonalEventsPlugin.VERSION, beforeItems, quantity(observedItems()), dustDisappeared);
                     receiptLogged = true;
                 }
                 // Consumption can precede the recipient's first dialogue page.
                 // Keep actionAt and this recipient's checkpoint until all pages
                 // have been continued and dialogue has remained absent.
-                if (settled) advance("Inventory change observed and dialogue settled");
+                if (settled) advance(inventoryReceipt ? "Inventory change observed and dialogue settled"
+                        : "Event minion disappeared from loaded scene after dust use and dialogue settled");
                 else status = "Waiting for " + (step.target.isEmpty() ? "event" : step.target)
-                        + " dialogue to finish after inventory change";
+                        + (inventoryReceipt ? " dialogue to finish after inventory change"
+                                : " dialogue to finish after minion disappearance");
                 return;
             }
             if (exactDecoration && pendingTile != null && player.distanceTo(pendingTile) <= 6
@@ -537,7 +548,23 @@ public final class KspChristmas2026Script extends Script {
                 return;
             }
         } else {
-            Rs2NpcModel npc = findNpc();
+            Rs2NpcModel npc;
+            KspChristmasDustTargets.Target dustTarget = null;
+            if (step.kind == KspChristmas2026Step.Kind.DUST) {
+                KspChristmasDustTargets.Scan dust = KspChristmasDustTargets.inspect(step);
+                if (dust.matches.size() > 1) {
+                    LOG.warn("Christmas dust target ambiguous | step={} {}", step, dust.diagnostic());
+                    needsReview("Multiple matching " + step.target + " NPCs; verify the event minion");
+                    return;
+                }
+                dustTarget = dust.unique();
+                npc = dustTarget == null ? null : new Rs2NpcModel(dustTarget.npc);
+                if (npc == null && now >= nextDustDiagnosticAt) {
+                    LOG.info("Christmas dust target search | step={} version={} {}", step,
+                            KspSeasonalEventsPlugin.VERSION, dust.diagnostic());
+                    nextDustDiagnosticAt = now + 5_000L;
+                }
+            } else npc = findNpc();
             if (npc != null) {
                 if (player.distanceTo(npc.getWorldLocation()) > 8) {
                     if (search.expired(now)) {
@@ -573,6 +600,7 @@ public final class KspChristmas2026Script extends Script {
                 }
                 if (clicked) {
                     actionAt = now;
+                    pendingDust = dustTarget;
                     status = "Waiting for " + step.target + " interaction";
                 } else needsReview("Interact with " + step.target + " manually, then verify the objective");
                 return;
@@ -592,7 +620,9 @@ public final class KspChristmas2026Script extends Script {
                     ? "Looking for " + step.instruction + " near " + anchor()
                     : step.kind == KspChristmas2026Step.Kind.LOCK
                     ? "Looking for the Box of presents near Horvik's fountain"
-                    : "Looking for the exact event target near its Wiki landmark";
+                    : step.kind == KspChristmas2026Step.Kind.DUST
+                        ? "Looking for " + step.target + " near " + anchor()
+                        : "Looking for the exact event target near its Wiki landmark";
     }
 
     private boolean conversationOnlyStep() {

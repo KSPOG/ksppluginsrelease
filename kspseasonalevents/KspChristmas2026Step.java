@@ -18,9 +18,9 @@ public enum KspChristmas2026Step {
     DELIVER_MADELINE("Give Madeline her present (by Apothecary)", Kind.GIFT, "Madeline", 3196, 3404, 22),
     MEET_SOUTHEAST("Find Anti-Santa east of the cages", Kind.TALK, "Anti-Santa", 3239, 3401, 13),
     GET_DUST("Meet Anti-Santa in the square for magic dust", Kind.TALK, "Anti-Santa", 3212, 3428, 12),
-    DUST_FIEND("Use magic dust on the Ice Fiend near Anti-Santa", Kind.DUST, "Ice Fiend", 3212, 3428, 15),
-    DUST_SPIDER("Use magic dust on the Spider west of Aubury", Kind.DUST, "Spider", 3248, 3401, 17),
-    DUST_CRAB("Use magic dust on the Frost Crab south of Thessalia", Kind.DUST, "Frost Crab", 3207, 3406, 18),
+    DUST_FIEND("Use magic dust on the Ice Fiend near Anti-Santa", Kind.DUST, "Icefiend", 3212, 3428, 15),
+    DUST_SPIDER("Use magic dust on the Spider west of Aubury", Kind.DUST, "Spider Minion", 3248, 3401, 17),
+    DUST_CRAB("Use magic dust on the Frost Crab south of Thessalia", Kind.DUST, "Crab Minion", 3207, 3406, 18),
     FINAL_TALK("Return to Anti-Santa in the square for the completion scroll", Kind.FINAL, "Anti-Santa", 3212, 3428, 12);
 
     enum Kind { TALK, DECORATION, LETTER, LOCK, GIFT, DUST, FINAL }

@@ -1,4 +1,23 @@
-# KSP Seasonal Events v0.3.14
+# KSP Seasonal Events v0.3.15
+
+## Player-confirmed magic dust NPCs (0.3.15)
+
+The live 0.3.14 log confirms checkpoint 14 received one Magic dust,
+then stopped searching at checkpoint 15. The player verified the actual
+names and IDs: Icefiend 17024, Spider Minion 17022, Crab Minion 17020.
+Search the player's loaded world view directly using these exact raw
+or active definition IDs within the corresponding Wiki landmark.
+Reject unrelated normal monsters and ambiguous targets. Log nearby NPCs
+and matching identities while searching. The earlier exact-name search
+failed because it requested Ice Fiend rather than Icefiend.
+Because the received dust is a single item, it may be reusable; the
+user has not yet tested consumption. After a successful item-use
+dispatch, accept either a verified inventory decrease or the exact
+minion disappearing from the same loaded scene while still nearby,
+with its tile loaded, no matching minion remaining, and three seconds
+of stable dialogue-free evidence. No missing NPC at initial checkpoint
+selection is treated as completion. Live dust reuse and disappearance
+still need confirmation.
 
 ## Post-cutscene checkpoint recovery (0.3.14)
 
