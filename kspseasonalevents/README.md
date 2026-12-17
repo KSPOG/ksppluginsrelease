@@ -1,4 +1,20 @@
-# KSP Seasonal Events v0.3.12
+# KSP Seasonal Events v0.3.13
+
+## Finish recipient dialogue before advancing (0.3.13)
+
+The live 0.3.12 log confirms JOLLY was solved, three presents were
+received, and Anti-Santa's next conversation completed. Roland's gift
+was consumed at 02:16:23, but his dialogue became visible after the
+runner had switched to Felix, triggering the existing-dialogue guard.
+Keep inventory-based objectives active until the required inventory
+change persists and dialogue/cutscenes have been absent for three
+seconds. Every visible dialogue page resets the settling window; normal
+Continue pages remain associated with the original interaction. Unknown
+choices still require review. The same guard protects receipt-based
+letter, present, and magic-dust objectives. Log confirmed inventory
+change and item/NPC interactions. Regression coverage reproduces the
+observed delayed dialogue and verifies the quiet receipt-only path.
+Live completion of subsequent objectives is not yet verified.
 
 ## Independent dial and confirmation recognition (0.3.12)
 

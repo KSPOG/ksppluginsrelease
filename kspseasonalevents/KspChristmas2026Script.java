@@ -58,6 +58,7 @@ public final class KspChristmas2026Script extends Script {
     private boolean lockLayoutLogged, lockRecognisedLogged, lockConfirmMissingLogged;
     private String lastDialogueText = "";
     private int beforeItems, dialogueClicks;
+    private boolean receiptLogged;
     private WorldPoint pendingTile;
     private boolean exactDecoration;
     private int pendingDecorationId = -1;
@@ -95,6 +96,7 @@ public final class KspChristmas2026Script extends Script {
         lastDialogueText = "";
         actionAt = lastDialogueAt = missingSince = lastWalkAt = 0L;
         beforeItems = dialogueClicks = 0;
+        receiptLogged = false;
         pendingTile = null;
         exactDecoration = false;
         pendingDecorationId = -1;
@@ -159,6 +161,7 @@ public final class KspChristmas2026Script extends Script {
                 // Do not carry conversation evidence across a logout.
                 actionAt = lastDialogueAt = 0L;
                 dialogueClicks = introTalkAttempts = 0;
+                receiptLogged = false;
                 return;
             }
             if (step == KspChristmas2026Step.FINAL_TALK && completionVisible()) {
@@ -314,6 +317,7 @@ public final class KspChristmas2026Script extends Script {
     private boolean tickPresentLock(long now) {
         KspChristmasPresentLock.Snapshot snapshot = KspChristmasPresentLock.inspect();
         if (snapshot == null || !snapshot.open) return false;
+        conversation.visible();
         if (actionAt == 0L) {
             // Recover at the selected checkpoint if the user already opened the lock.
             beforeItems = quantity(PRESENTS);
@@ -434,8 +438,20 @@ public final class KspChristmas2026Script extends Script {
             return;
         }
         if (actionAt != 0L) {
-            if (receiptConfirmed()) {
-                advance("Inventory change observed");
+            boolean receipt = receiptConfirmed();
+            boolean settled = conversation.receiptClosed(receipt, now);
+            if (receipt) {
+                if (!receiptLogged) {
+                    LOG.info("Christmas receipt observed | step={} version={} before={} after={} awaiting dialogue closure",
+                            step, KspSeasonalEventsPlugin.VERSION, beforeItems, quantity(observedItems()));
+                    receiptLogged = true;
+                }
+                // Consumption can precede the recipient's first dialogue page.
+                // Keep actionAt and this recipient's checkpoint until all pages
+                // have been continued and dialogue has remained absent.
+                if (settled) advance("Inventory change observed and dialogue settled");
+                else status = "Waiting for " + (step.target.isEmpty() ? "event" : step.target)
+                        + " dialogue to finish after inventory change";
                 return;
             }
             if (exactDecoration && pendingTile != null && player.distanceTo(pendingTile) <= 6
@@ -529,6 +545,10 @@ public final class KspChristmas2026Script extends Script {
                         return;
                     }
                     var item = Rs2Inventory.get(name, true);
+                    if (item != null) {
+                        LOG.info("Christmas use item | step={} npcId={} item={} itemId={} tile={} player={}",
+                                step, npc.getId(), name, item.getId(), npc.getWorldLocation(), player);
+                    }
                     clicked = item != null && Rs2Inventory.useItemOnNpc(item.getId(),
                             new net.runelite.client.plugins.microbot.util.npc.Rs2NpcModel(npc.getNpc()));
                 } else {
