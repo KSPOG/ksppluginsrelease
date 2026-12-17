@@ -304,7 +304,7 @@ public final class KspChristmas2026Script extends Script {
                 return;
             default:
                 status = letter.group() >= 0 ? "Waiting for Santa's letter to close" : "Waiting for Santa's letter to open";
-                if (now - actionAt >= ACTION_TIMEOUT)
+                if (conversation.actionTimedOut(now, actionAt, lastDialogueAt, ACTION_TIMEOUT))
                     needsReview("Letter interface not confirmed | group=" + letter.group()
                             + "; close the letter manually and confirm only after reading");
         }
@@ -371,15 +371,28 @@ public final class KspChristmas2026Script extends Script {
 
     private void tick() {
         long now = System.currentTimeMillis();
+        boolean inCutscene = Rs2Dialogue.isInCutScene();
+        KspChristmasConversation.CutsceneTransition transition = conversation.observeCutscene(inCutscene, now);
+        if (transition != KspChristmasConversation.CutsceneTransition.NONE) {
+            LOG.info("Christmas cutscene | step={} transition={} version={}",
+                    step, transition, KspSeasonalEventsPlugin.VERSION);
+            if (transition == KspChristmasConversation.CutsceneTransition.ENDED) {
+                // Script movement/search may have been suspended by the cutscene.
+                // Allow a fresh interaction timeout and stable closure window.
+                search.reset(now);
+                lastSearchPosition = null;
+                lockVisibleAt = 0L;
+            }
+        }
         if (step.kind == KspChristmas2026Step.Kind.LETTER) {
-            if (Rs2Dialogue.isInCutScene()) {
+            if (inCutscene) {
                 status = "Waiting for cutscene";
                 return;
             }
             tickLetter(now);
             return;
         }
-        if (step.kind == KspChristmas2026Step.Kind.LOCK && !Rs2Dialogue.isInCutScene()
+        if (step.kind == KspChristmas2026Step.Kind.LOCK && !inCutscene
                 && tickPresentLock(now)) return;
         boolean choice = Rs2Dialogue.hasSelectAnOption();
         boolean continuation = Rs2Dialogue.hasContinue();
@@ -397,7 +410,7 @@ public final class KspChristmas2026Script extends Script {
             lastDialogueAt = now;
             if (choice) {
                 // A code in an actual option list is safe; a letter-wheel UI is not a text input.
-                if (step == KspChristmas2026Step.OPEN_PRESENTS && !Rs2Dialogue.isInCutScene()
+                if (step == KspChristmas2026Step.OPEN_PRESENTS && !inCutscene
                         && Rs2Dialogue.clickOption(KspChristmas2026Step.LOCK_CODE, true)) return;
                 LOG.info("Christmas dialogue choice | step={} question={} options={}", step,
                         Rs2Dialogue.getQuestion(), Rs2Dialogue.getDialogueOptions().stream()
@@ -416,15 +429,17 @@ public final class KspChristmas2026Script extends Script {
             if (conversationOnlyStep()) conversation.continued();
             return;
         }
-        if (Rs2Dialogue.isInCutScene()) {
+        if (inCutscene) {
             conversation.visible();
             status = "Waiting for cutscene";
             return;
         }
-        // The Wiki requires conversation alone at these two checkpoints, not item receipt.
-        // Observe an actual Continue page and a stable closed dialogue before proceeding.
-        if (actionAt != 0L && conversationOnlyStep() && conversation.closed(now)) {
-            advance("Anti-Santa conversation finished");
+        // Conversation-only objectives require an observed Continue page and
+        // a stable closed dialogue. Give this closure check priority over the
+        // ordinary interaction timeout, even if a long cutscene just ended.
+        if (actionAt != 0L && conversationOnlyStep() && conversation.hasContinued()) {
+            if (conversation.closed(now)) advance("Anti-Santa conversation finished");
+            else status = "Waiting for Anti-Santa dialogue and cutscene to settle";
             return;
         }
         WorldPoint player = Rs2Player.getWorldLocation();
@@ -467,7 +482,7 @@ public final class KspChristmas2026Script extends Script {
                 }
             } else if (exactDecoration) missingSince = 0L;
             if (step == KspChristmas2026Step.INTRO && lastDialogueAt == 0L
-                    && !Rs2Player.isMoving() && now - actionAt >= 8_000L
+                    && !Rs2Player.isMoving() && conversation.actionTimedOut(now, actionAt, lastDialogueAt, 8_000L)
                     && introTalkAttempts < 3) {
                 LOG.info("Christmas Anti-Santa dialogue not observed; retrying attempt {}", introTalkAttempts + 1);
                 actionAt = 0L;
@@ -476,8 +491,7 @@ public final class KspChristmas2026Script extends Script {
                 search.reset(now);
                 return;
             }
-            long waitFrom = Math.max(actionAt, lastDialogueAt);
-            if (now - waitFrom >= ACTION_TIMEOUT) {
+            if (conversation.actionTimedOut(now, actionAt, lastDialogueAt, ACTION_TIMEOUT)) {
                 needsReview(step == KspChristmas2026Step.OPEN_PRESENTS
                         ? "Enter J-O-L-L-Y on the visible lock; confirm only after obtaining presents"
                         : "Check the game objective; confirm only if completed, or Resume to retry");

@@ -1,4 +1,21 @@
-# KSP Seasonal Events v0.3.13
+# KSP Seasonal Events v0.3.14
+
+## Post-cutscene checkpoint recovery (0.3.14)
+
+The live 0.3.13 log confirms Felix and Madeline completed and step 13
+reached Anti-Santa at (3238,3411,0), NPC 17007. Its last dialogue was
+logged at 02:20:59; the script requested review at 02:21:17 after the
+player-reported cutscene. The previous inactivity timeout could expire
+during that cutscene and trigger before the two-second closure window.
+Track the client cutscene flag, reset the interaction timeout and search
+watchdog on exit, and prioritise closure of the already-observed
+conversation over generic timeout checks. Continue pages remain
+associated with the active checkpoint; no checkpoint advances during a
+cutscene. A real missing interaction still has a bounded timeout. Log
+cutscene start/end and the loaded version. Test the reported timing,
+repeated cutscenes, and the absence of inherited completion evidence.
+The Wiki walkthrough places magic dust collection in the square next.
+Live completion of subsequent objectives remains to be verified.
 
 ## Finish recipient dialogue before advancing (0.3.13)
 
