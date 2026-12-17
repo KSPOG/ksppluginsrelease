@@ -1,4 +1,18 @@
-# KSP Seasonal Events v0.3.11
+# KSP Seasonal Events v0.3.12
+
+## Independent dial and confirmation recognition (0.3.12)
+
+The complete player log now verifies all 36 dynamic children in 809:4,
+including centre 30, lower 31, upper 32 and preview letters 33–34.
+The observed initial code is MLPSA, with lower previews JIORY and upper
+previews PORTE. A missing Confirm rectangle previously prevented recognising
+even a valid five-wheel layout. Wheel recognition and rotation no longer
+depend on 809:5 being available. After JOLLY is observed, the runner waits
+for the verified Confirm component and stops for review if unavailable
+for 15 seconds. The version, detected centre code, control indices and
+Confirm bounds are logged. The complete player layout is regression
+tested with no Confirm, delayed Confirm and missing/invalid controls.
+Actual in-game completion remains to be verified.
 
 ## Player-confirmed Turn Dial controls (0.3.11)
 

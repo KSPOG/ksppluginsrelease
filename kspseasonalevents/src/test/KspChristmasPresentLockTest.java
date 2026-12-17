@@ -54,14 +54,17 @@ public final class KspChristmasPresentLockTest {
         return KspChristmasPresentLock.scan(client);
     }
 
-    /**
-     * Recreate the player's log: first four dial sections are observed;
-     * the fifth is synthetic, using the same seven-child signature.
-     */
     private static List<KspChristmasPresentLock.Element> loggedDials(String centers, int downSprite) {
+        return loggedDials(centers, "RAESX", "CENUZ", downSprite);
+    }
+
+    /** Recreate the complete 36-child player log, including all five wheels. */
+    private static List<KspChristmasPresentLock.Element> loggedDials(
+            String centers, String below, String above, int downSprite) {
         List<KspChristmasPresentLock.Element> elements = new ArrayList<>();
         int id = InterfaceID.CombinationLock.LOCK;
-        String below = "RAESX", above = "CENUZ";
+        elements.add(new KspChristmasPresentLock.Element(id, -1, -1,
+                "", null, new Rectangle(566, 262, 290, 112), false));
         for (int i = 0; i < centers.length(); i++) {
             int x = 590 + i * 56, center = 2 + i * 7;
             elements.add(new KspChristmasPresentLock.Element(id, center - 2, i == 0 ? 4740 : 4739,
@@ -71,9 +74,9 @@ public final class KspChristmasPresentLockTest {
             elements.add(new KspChristmasPresentLock.Element(id, center, -1,
                     centers.substring(i, i + 1), null, new Rectangle(x, 310, 18, 18), false));
             elements.add(new KspChristmasPresentLock.Element(id, center + 1, downSprite,
-                    "", new String[]{"Turn Dial"}, new Rectangle(x - 6, 337, 30, 30), false));
+                    "", new String[]{"Turn Dial"}, new Rectangle(x - 6, 337, 30, 30), true));
             elements.add(new KspChristmasPresentLock.Element(id, center + 2, 4743,
-                    "", new String[]{"Turn Dial"}, new Rectangle(x - 6, 269, 30, 30), false));
+                    "", new String[]{"Turn Dial"}, new Rectangle(x - 6, 269, 30, 30), true));
             elements.add(new KspChristmasPresentLock.Element(id, center + 3, -1,
                     below.substring(i, i + 1), null, new Rectangle(x, 342, 18, 18), false));
             elements.add(new KspChristmasPresentLock.Element(id, center + 4, -1,
@@ -166,6 +169,47 @@ public final class KspChristmasPresentLockTest {
         }
         check(KspChristmasPresentLock.parse(loggedDials("SCLTY", 9999), confirmBounds).ready(),
                 "Live Turn Dial action and three-row geometry can survive a changed arrow sprite");
-        System.out.println("PASS Christmas JOLLY lock verified 809 hierarchy, actual Turn Dial indices, wheel tracking and confirmation");
+        // Exact full player log from 21:51:30, without any Confirm widget data.
+        List<KspChristmasPresentLock.Element> fullLog = loggedDials("MLPSA", "JIORY", "PORTE", 4742);
+        KspChristmasPresentLock.Snapshot missingConfirm = KspChristmasPresentLock.parse(fullLog, null);
+        check(missingConfirm.ready() && "MLPSA".equals(missingConfirm.letters) && missingConfirm.confirm == null,
+                "The full logged wheel layout is independently valid without Confirm bounds");
+        for (int i = 0; i < 5; i++)
+            check(missingConfirm.controls.get(i).index == 3 + 7 * i, "All five observed controls");
+        solver.reset();
+        next = solver.decide(missingConfirm, 12000);
+        check(next.kind == KspChristmasPresentLock.Kind.ROTATE && next.wheel == 0,
+                "Start rotating the exact player layout even when Confirm is unavailable");
+        check(KspChristmasPresentLock.parse(fullLog, new Rectangle()).ready(),
+                "A zero-size Confirm rectangle must not block dial recognition");
+        // Exercise the actual scan through the same component hierarchy.
+        Widget[] fullChildren = fullLog.stream().filter(e -> e.index >= 0)
+                .map(e -> widget(e.id, e.index, e.text, e.actions, e.bounds)).toArray(Widget[]::new);
+        Widget fullRoot = widget(lockId, -1, "", null, new Rectangle(566, 262, 290, 112), fullChildren);
+        KspChristmasPresentLock.Snapshot scanned = inspect(Map.of(lockId, fullRoot));
+        check(scanned.ready() && "MLPSA".equals(scanned.letters) && scanned.confirm == null
+                        && scanned.diagnostic.contains("Confirm parent=missing"),
+                "Live scanner reads full wheels with missing Confirm and reports why");
+        Widget nestedButton = widget(confirmId, -1, "", null, new Rectangle(), confirmLabel);
+        Widget main = widget(InterfaceID.CombinationLock.MAIN, -1, "", null, new Rectangle(), nestedButton);
+        scanned = inspect(Map.of(lockId, fullRoot, InterfaceID.CombinationLock.MAIN, main));
+        check(scanned.ready() && labelBounds.equals(scanned.confirm),
+                "Find verified Confirm child through MAIN when direct lookup is absent");
+        solver.reset();
+        KspChristmasPresentLock.Snapshot solvedNoConfirm =
+                KspChristmasPresentLock.parse(loggedDials("JOLLY", 4742), null);
+        check(solvedNoConfirm.ready(), "Solved letters are recognisable without Confirm");
+        check(solver.decide(solvedNoConfirm, 20000).kind == KspChristmasPresentLock.Kind.WAIT,
+                "Do not dispatch Confirm until its bounds are available");
+        check(solver.decide(solvedNoConfirm, 34999).kind == KspChristmasPresentLock.Kind.WAIT,
+                "Allow bounded time for Confirm to appear");
+        check(solver.decide(solvedNoConfirm, 35000).kind == KspChristmasPresentLock.Kind.REVIEW,
+                "Missing Confirm times out without an unsafe click");
+        solver.reset();
+        check(solver.decide(solvedNoConfirm, 40000).kind == KspChristmasPresentLock.Kind.WAIT,
+                "Wait for delayed Confirm");
+        check(solver.decide(KspChristmasPresentLock.parse(loggedDials("JOLLY", 4742), confirmBounds), 40300)
+                .kind == KspChristmasPresentLock.Kind.CONFIRM, "Confirm as soon as the verified control appears");
+        System.out.println("PASS Christmas JOLLY lock verified full player layout, independent dial detection, wheel tracking and delayed confirmation");
     }
 }

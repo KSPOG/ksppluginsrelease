@@ -55,7 +55,7 @@ public final class KspChristmas2026Script extends Script {
     private final KspChristmasLetter letter = new KspChristmasLetter();
     private final KspChristmasPresentLock presentLock = new KspChristmasPresentLock();
     private long lockVisibleAt;
-    private boolean lockLayoutLogged;
+    private boolean lockLayoutLogged, lockRecognisedLogged, lockConfirmMissingLogged;
     private String lastDialogueText = "";
     private int beforeItems, dialogueClicks;
     private WorldPoint pendingTile;
@@ -91,7 +91,7 @@ public final class KspChristmas2026Script extends Script {
         letter.reset();
         presentLock.reset();
         lockVisibleAt = 0L;
-        lockLayoutLogged = false;
+        lockLayoutLogged = lockRecognisedLogged = lockConfirmMissingLogged = false;
         lastDialogueText = "";
         actionAt = lastDialogueAt = missingSince = lastWalkAt = 0L;
         beforeItems = dialogueClicks = 0;
@@ -155,7 +155,7 @@ public final class KspChristmas2026Script extends Script {
                 letter.reset();
                 presentLock.reset();
                 lockVisibleAt = 0L;
-                lockLayoutLogged = false;
+                lockLayoutLogged = lockRecognisedLogged = lockConfirmMissingLogged = false;
                 // Do not carry conversation evidence across a logout.
                 actionAt = lastDialogueAt = 0L;
                 dialogueClicks = introTalkAttempts = 0;
@@ -325,7 +325,8 @@ public final class KspChristmas2026Script extends Script {
             if (lockVisibleAt == 0L) lockVisibleAt = now;
             status = "Recognising JOLLY lock wheels";
             if (!lockLayoutLogged) {
-                LOG.info("Christmas combination lock layout | {}", snapshot.diagnostic);
+                LOG.info("Christmas combination lock layout | version={} {}",
+                        KspSeasonalEventsPlugin.VERSION, snapshot.diagnostic);
                 lockLayoutLogged = true;
             }
             if (now - lockVisibleAt >= ACTION_TIMEOUT)
@@ -333,11 +334,17 @@ public final class KspChristmas2026Script extends Script {
             return true;
         }
         lockVisibleAt = 0L;
-        if (!lockLayoutLogged) {
-            LOG.info("Christmas combination lock recognised | centre={} controlChildren={}",
-                    snapshot.letters, snapshot.controls.stream().map(control -> control == null ? "-" : Integer.toString(control.index))
-                            .collect(java.util.stream.Collectors.joining(",")));
-            lockLayoutLogged = true;
+        if (!lockRecognisedLogged) {
+            LOG.info("Christmas combination lock recognised | version={} centre={} controlChildren={} confirm={}",
+                    KspSeasonalEventsPlugin.VERSION, snapshot.letters,
+                    snapshot.controls.stream().map(control -> control == null ? "-" : Integer.toString(control.index))
+                            .collect(java.util.stream.Collectors.joining(",")), snapshot.confirm);
+            lockRecognisedLogged = true;
+        }
+        if (KspChristmas2026Step.LOCK_CODE.equals(snapshot.letters) && snapshot.confirm == null
+                && !lockConfirmMissingLogged) {
+            LOG.info("Christmas combination lock waiting for Confirm | {}", snapshot.diagnostic);
+            lockConfirmMissingLogged = true;
         }
         KspChristmasPresentLock.Decision decision = presentLock.decide(snapshot, now);
         switch (decision.kind) {

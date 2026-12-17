@@ -19,6 +19,7 @@ import net.runelite.client.plugins.microbot.Microbot;
 final class KspChristmasPresentLock {
     private static final long RESPONSE_TIMEOUT = 1_800L;
     private static final int MAX_CLICKS = 135;
+    private static final long CONFIRM_TIMEOUT = 15_000L;
     private static final String CODE = KspChristmas2026Step.LOCK_CODE;
     private static final int DIAL_DOWN_SPRITE = 4742;
     private static final int DIAL_UP_SPRITE = 4743;
@@ -81,12 +82,14 @@ final class KspChristmasPresentLock {
             this.open = open;
             this.letters = letters;
             this.controls = controls;
-            this.confirm = confirm == null ? null : new Rectangle(confirm);
+            this.confirm = confirm == null || confirm.width <= 0 || confirm.height <= 0
+                    ? null : new Rectangle(confirm);
             this.diagnostic = diagnostic;
         }
 
         boolean ready() {
-            if (!open || letters == null || controls.size() != CODE.length() || confirm == null) return false;
+            if (!open || letters == null || letters.length() != CODE.length()
+                    || controls.size() != CODE.length()) return false;
             for (int i = 0; i < CODE.length(); i++)
                 if (letters.charAt(i) != CODE.charAt(i) && controls.get(i) == null) return false;
             return true;
@@ -111,7 +114,7 @@ final class KspChristmasPresentLock {
 
     private String previous;
     private int pendingWheel = -1;
-    private long clickedAt;
+    private long clickedAt, confirmMissingSince = -1L;
     private int retries, clicks;
     private boolean confirmed;
     private final Set<Character> visited = new HashSet<>();
@@ -121,6 +124,7 @@ final class KspChristmasPresentLock {
         previous = null;
         pendingWheel = -1;
         clickedAt = 0L;
+        confirmMissingSince = -1L;
         retries = clicks = 0;
         confirmed = false;
         visited.clear();
@@ -150,7 +154,17 @@ final class KspChristmasPresentLock {
             pendingWheel = -1;
             retries = 0;
         }
-        if (CODE.equals(letters)) return new Decision(Kind.CONFIRM, snapshot.confirm, -1, "Confirm JOLLY");
+        if (CODE.equals(letters)) {
+            if (snapshot.confirm != null) {
+                confirmMissingSince = -1L;
+                return new Decision(Kind.CONFIRM, snapshot.confirm, -1, "Confirm JOLLY");
+            }
+            if (confirmMissingSince < 0L) confirmMissingSince = now;
+            return now - confirmMissingSince >= CONFIRM_TIMEOUT
+                    ? review("JOLLY set but Confirm control is unavailable")
+                    : waitFor("JOLLY set; waiting for Confirm control");
+        }
+        confirmMissingSince = -1L;
         if (clicks >= MAX_CLICKS) return review("Maximum wheel rotations reached");
         for (int i = 0; i < CODE.length(); i++) {
             if (letters.charAt(i) == CODE.charAt(i)) continue;
@@ -195,24 +209,43 @@ final class KspChristmasPresentLock {
         List<Element> elements = new ArrayList<>();
         collect(root, elements, Collections.newSetFromMap(new IdentityHashMap<>()), 0);
 
-        // Player inspector confirms 809:5 is a button container with dynamic children.
-        // Prefer the visible container's live bounds, otherwise use its own Confirm label.
-        Rectangle confirmBounds = null;
-        if (visible(confirm)) {
-            Rectangle bounds = confirm.getBounds();
-            if (bounds != null && bounds.width > 0 && bounds.height > 0) confirmBounds = bounds;
-            if (confirmBounds == null) {
-                List<Element> buttonChildren = new ArrayList<>();
-                collect(confirm, buttonChildren, Collections.newSetFromMap(new IdentityHashMap<>()), 0);
-                for (Element child : buttonChildren) {
-                    if ("Confirm".equalsIgnoreCase(child.text)) {
-                        confirmBounds = child.bounds;
-                        break;
-                    }
-                }
-            }
+        // A disabled or missing Confirm must not prevent reading/turning the wheels.
+        // Look only in the known group 809 hierarchy for the verified 809:5 component.
+        List<Element> buttonElements = new ArrayList<>();
+        Set<Widget> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        collect(confirm, buttonElements, seen, 0);
+        Rectangle confirmBounds = findConfirm(buttonElements);
+        if (confirmBounds == null) {
+            collect(client.getWidget(InterfaceID.CombinationLock.MAIN), buttonElements, seen, 0);
+            collect(client.getWidget(InterfaceID.CombinationLock.CONTENTS), buttonElements, seen, 0);
+            collect(universe, buttonElements, seen, 0);
+            confirmBounds = findConfirm(buttonElements);
         }
-        return parse(elements, confirmBounds);
+        String confirmDiagnostic = "Confirm parent=" + (confirm == null ? "missing"
+                : "hidden=" + confirm.isHidden() + " bounds=" + confirm.getBounds()
+                + " actions=" + java.util.Arrays.toString(confirm.getActions()))
+                + " resolved=" + confirmBounds + "; ";
+        StringBuilder buttonDiagnostic = new StringBuilder(confirmDiagnostic);
+        for (Element element : buttonElements) {
+            if (element.id == InterfaceID.CombinationLock.CONFIRM_BUTTON)
+                appendDiagnostic(buttonDiagnostic, element);
+        }
+        Snapshot parsed = parse(elements, confirmBounds);
+        return new Snapshot(parsed.open, parsed.letters, parsed.controls, parsed.confirm,
+                buttonDiagnostic + parsed.diagnostic);
+    }
+
+    private static Rectangle findConfirm(List<Element> elements) {
+        Rectangle label = null, container = null;
+        for (Element element : elements) {
+            if (element.id != InterfaceID.CombinationLock.CONFIRM_BUTTON) continue;
+            for (String action : element.actions)
+                if (action != null && "Confirm".equalsIgnoreCase(action.replaceAll("<[^>]*>", "").trim()))
+                    return element.bounds;
+            if ("Confirm".equalsIgnoreCase(element.text)) label = element.bounds;
+            if (element.index == -1) container = element.bounds;
+        }
+        return label != null ? label : container;
     }
 
     private static boolean visible(Widget widget) { return widget != null && !widget.isHidden(); }
@@ -230,12 +263,11 @@ final class KspChristmasPresentLock {
     }
 
     /**
-     * Player log verifies four identical seven-child dial sections. Validate
-     * the same signature for all five live sections before trusting their indices.
+     * Player log verifies all five identical seven-child dial sections. Validate
+     * their live signature before trusting their indices.
      * Each selected letter is the centre child, not either adjacent preview.
      */
     private static Snapshot parseVerifiedDials(List<Element> elements, Rectangle confirm, String diagnostic) {
-        if (confirm == null || confirm.width <= 0 || confirm.height <= 0) return null;
         StringBuilder selected = new StringBuilder(CODE.length());
         List<Element> controls = new ArrayList<>();
         int previousX = Integer.MIN_VALUE;
@@ -279,6 +311,15 @@ final class KspChristmasPresentLock {
         return found;
     }
 
+    private static void appendDiagnostic(StringBuilder diagnostic, Element element) {
+        if (diagnostic.length() < 16_000)
+            diagnostic.append(element.id).append(':').append(element.index).append(" text=")
+                    .append(element.text).append(" sprite=").append(element.sprite)
+                    .append(" listener=").append(element.listener)
+                    .append(" actions=").append(java.util.Arrays.toString(element.actions))
+                    .append(" bounds=").append(element.bounds).append("; ");
+    }
+
     /** Accept only five independently identifiable, horizontally arranged letter wheels. */
     static Snapshot parse(List<Element> elements, Rectangle confirm) {
         List<Element> letters = new ArrayList<>(), rotations = new ArrayList<>();
@@ -286,12 +327,7 @@ final class KspChristmasPresentLock {
         for (Element element : elements) {
             if (element.letter()) letters.add(element);
             if (element.rotation()) rotations.add(element);
-            if (diagnostic.length() < 16_000)
-                diagnostic.append(element.id).append(':').append(element.index).append(" text=")
-                        .append(element.text).append(" sprite=").append(element.sprite)
-                        .append(" listener=").append(element.listener)
-                        .append(" actions=").append(java.util.Arrays.toString(element.actions))
-                        .append(" bounds=").append(element.bounds).append("; ");
+            appendDiagnostic(diagnostic, element);
         }
         Snapshot verified = parseVerifiedDials(elements, confirm, diagnostic.toString());
         if (verified != null) return verified;
@@ -309,7 +345,7 @@ final class KspChristmasPresentLock {
         }
         StringBuilder code = new StringBuilder();
         List<Element> controls = new ArrayList<>();
-        if (columns.size() == CODE.length() && confirm != null && confirm.width > 0 && confirm.height > 0) {
+        if (columns.size() == CODE.length()) {
             for (List<Element> column : columns) {
                 column.sort(Comparator.comparingInt(Element::y));
                 if (column.size() != 1 && column.size() != 3) break;
