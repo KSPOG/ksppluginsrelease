@@ -73,6 +73,7 @@ public final class PvpBuilderRegression
         check(!task("impcatcher").waypoints.get(0).reached(new WorldPoint(3103,3163,0)),"wrong plane not arrival");
         testSprint();
         testBankBudget();
+        testQuestGuideShopping();
         testAutoProgress();
         testPrayerAcknowledgement();
         testXpLamps();
@@ -144,6 +145,51 @@ public final class PvpBuilderRegression
     private static PvpProgress.Snapshot withCash(PvpProgress.Snapshot s,PvpCashBalance cash)
     {
         return new PvpProgress.Snapshot(s.levels,s.xp,s.completed,s.known,s.memberWorld,cash,s.combat,s.guard,s.location,s.supplies);
+    }
+
+    private static void testQuestGuideShopping()
+    {
+        PvpBuildConfig cook=new PvpBuildConfig(){
+            @Override public boolean questGuide(){return true;}
+            @Override public String guideQuest(){return "cook";}
+        };
+        Map<Integer,Long> prices=Map.of(1927,100L,1944,50L,1933,50L);
+        PvpProgress.Snapshot fresh=withSupplies(state(false,1,1,1,1,1,0,Set.of(),""),new PvpSprintSupplies(Map.of(),prices,true));
+        check(PvpQuestGuide.next(fresh,cook).id.equals("sprintfund"),"quest lacking money routes to funding");
+        PvpProgress.Snapshot funded=withCash(fresh,new PvpCashBalance(0,1000,true));
+        check(PvpQuestGuide.next(funded,cook).id.equals("sprintstock"),"quest funded by bank routes to shopping");
+        PvpShoppingPlan shopping=PvpShoppingPlan.recommend(funded,cook,task("cook"));
+        check(shopping.cost==200&&shopping.reserve==200&&shopping.lines.size()==3,"exact quest quantities and prices");
+        PvpProgress.Snapshot banked=withSupplies(funded,new PvpSprintSupplies(Map.of(),prices,true,Map.of(1927,1,1944,1,1933,1)));
+        check(PvpQuestGuide.next(banked,cook).id.equals("sprintbank"),"owned banked quest items are withdrawn before buying");
+        PvpShoppingPlan bankPlan=PvpShoppingPlan.recommend(banked,cook,task("cook"));
+        check(bankPlan.cost==0&&bankPlan.lines.size()==3&&bankPlan.lines.stream().noneMatch(l->l.buy),"no duplicate purchases");
+        PvpProgress.Snapshot carried=withSupplies(funded,new PvpSprintSupplies(Map.of(1927,1,1944,1,1933,1),prices,true));
+        check(PvpQuestGuide.next(carried,cook).id.equals("cook"),"owned materials unlock quest route");
+        PvpProgress.Snapshot done=withSupplies(state(false,1,1,1,1,1,0,Set.of(Quest.COOKS_ASSISTANT),""),carried.supplies);
+        check(PvpQuestGuide.next(done,cook)==null||!PvpQuestGuide.next(done,cook).id.equals("cook"),"completed quest advances");
+        PvpBuildConfig horror=new PvpBuildConfig(){
+            @Override public Membership membership(){return Membership.MEMBERS;}
+            @Override public boolean questGuide(){return true;}
+            @Override public String guideQuest(){return "horror";}
+        };
+        PvpProgress.Snapshot h=withSupplies(state(true,1,1,1,1,1,10000,Set.of(),""),new PvpSprintSupplies(Map.of(),Map.of(),true));
+        check(PvpQuestGuide.next(h,horror).id.equals("barcrawl"),"quest prerequisite first");
+        h=withSupplies(state(true,1,1,1,1,1,10000,Set.of(Quest.ALFRED_GRIMHANDS_BARCRAWL),""),h.supplies);
+        PvpTask skill=PvpQuestGuide.next(h,horror);
+        check(skill.trainingSkill==AGILITY&&skill.goalLevel==35,"missing skill requirement generated");
+        h=withSupplies(state(true,1,1,1,1,35,10000,Set.of(Quest.ALFRED_GRIMHANDS_BARCRAWL),""),h.supplies);
+        check(PvpQuestGuide.next(h,horror).id.equals("horror"),"verified skill milestone advances to quest");
+        check(!PvpSalePlan.eligible(COINS,true,new String[0],Set.of()),"coins not listed as saleable stock");
+        check(!PvpSalePlan.eligible(IRON_DART,true,new String[]{"Wield"},Set.of()),"training equipment protected");
+        check(PvpSalePlan.eligible(COWHIDE,true,new String[0],Set.of()),"raw drops sale candidate");
+        PvpSalePlan sales=new PvpSalePlan(List.of(new PvpSalePlan.Sale(COWHIDE,"Cowhide",2,3,100)),true);
+        check(sales.estimatedGross==500,"carried and banked sales estimated together");
+        PvpProgress.Snapshot saleFunded=withSupplies(fresh,new PvpSprintSupplies(Map.of(),prices,true,Map.of(),sales));
+        check(PvpQuestGuide.next(saleFunded,cook).id.equals("sprintstock")&&saleFunded.cash.total()==0,"sale candidate routes to stock without crediting unrealized cash");
+        PvpShoppingPlan f2p=PvpShoppingPlan.recommend(withSupplies(state(false,1,40,1,1,1,10000,Set.of(),""),new PvpSprintSupplies(Map.of(),Map.of(IRON_DART,1L,SHORTBOW,5L,IRON_ARROW,5L),true)),F2P,null);
+        check(f2p.lines.stream().noneMatch(l->l.id==IRON_DART),"F2P excludes members darts");
+        check(f2p.cost<=f2p.total-f2p.reserve,"purchases respect reserve");
     }
 
     private static void testAutoProgress()
@@ -483,7 +529,7 @@ public final class PvpBuilderRegression
             PvpBuildPanel panel=new PvpBuildPanel(null,MEMBERS);
             JTabbedPane tabs=findComponent(panel,JTabbedPane.class);
             JList<?> tasks=findComponent(panel,JList.class);
-            check(tabs!=null&&tabs.getTabCount()==2,"overview and task browser available");
+            check(tabs!=null&&tabs.getTabCount()==3,"overview and task browser available");
             PvpProgress.Snapshot fresh=withSupplies(state(true,1,1,1,1,1,0,Set.of(),""),new PvpSprintSupplies(Map.of(),Map.of(),true));
             PvpTask starter=task("sprintstarter");
             panel.update(fresh,"","Routing",true,"Idle",false,starter,starter.waypoints.get(0),"Travelling",null,"","XP lamps ready");

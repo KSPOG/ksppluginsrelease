@@ -7,6 +7,7 @@ import java.awt.BasicStroke;
 import java.awt.image.BufferedImage;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;
@@ -43,7 +44,7 @@ import net.runelite.client.ui.NavigationButton;
 )
 public class KspPvpAccountBuilderPlugin extends Plugin
 {
-    public static final String VERSION="1.1.4";
+    public static final String VERSION="1.1.5";
     private static final String BASELINE="protectedXpV1";
     // Verified against Rs2Combat#setAutoRetaliate in Microbot 2.6.74: varp 172 = 1 when off.
     private static final int AUTO_RETALIATE_VARP=172;
@@ -62,6 +63,10 @@ public class KspPvpAccountBuilderPlugin extends Plugin
     private boolean autoWasEnabled;
     private Map<Integer,Long> prices=Map.of();
     private long nextPriceRefresh;
+    private Map<Integer,Integer> saleInventory=Map.of(),saleBank=Map.of();
+    private Set<Integer> saleEquipped=Set.of();
+    private Map<Integer,Long> salePrices=Map.of();
+    private PvpSalePlan cachedSales=PvpSalePlan.UNKNOWN;
 
 
     private volatile PvpBuildPanel panel;
@@ -183,10 +188,11 @@ public class KspPvpAccountBuilderPlugin extends Plugin
                 for(Quest q:task.prerequisites)readQuest(q,known,done);
             }
             ItemContainer inventory=client.getItemContainer(InventoryID.INVENTORY);
-            PvpCashBalance cash=readCash(inventory);
+            Map<Integer,Integer> bankStock=new HashMap<>();
+            PvpCashBalance cash=readCash(inventory,bankStock);
             Set<WorldType> world=client.getWorldType();
             snapshot=new PvpProgress.Snapshot(levels,xp,done,known,world.contains(WorldType.MEMBERS),cash,
-                client.getLocalPlayer().getCombatLevel(),guard,client.getLocalPlayer().getWorldLocation(),readSupplies(inventory));
+                client.getLocalPlayer().getCombatLevel(),guard,client.getLocalPlayer().getWorldLocation(),readSupplies(inventory,bankStock),client.getVarpValue(net.runelite.api.VarPlayer.QUEST_POINTS));
             safety=travelSafety(guard,world);
             PvpTravel t=travel;
             if(config.autoAdvance()!=autoWasEnabled) {
@@ -281,7 +287,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
     }
 
     /** Use Microbot's existing per-profile bank mirror; never add a live bank container to it. */
-    private PvpCashBalance readCash(ItemContainer inventory)
+    private PvpCashBalance readCash(ItemContainer inventory,Map<Integer,Integer> stock)
     {
         long carried=0;
         if(inventory!=null)for(Item item:inventory.getItems())
@@ -294,35 +300,52 @@ public class KspPvpAccountBuilderPlugin extends Plugin
             Rs2Bank.restoreBankMirrorCache();
             if(!Rs2Bank.hasBankMirrorSnapshot())return new PvpCashBalance(carried,0,false);
             long banked=0;
-            for(Rs2ItemModel item:Rs2Bank.bankItems())
-                if(item!=null&&item.getId()==ItemID.COINS&&item.getQuantity()>0)banked+=item.getQuantity();
-            if(!profile.equals(configManager.getRSProfileKey()))return new PvpCashBalance(carried,0,false);
+            for(Rs2ItemModel item:Rs2Bank.bankItems()) {
+                if(item==null||item.getId()<=0||item.getQuantity()<=0)continue;
+                if(item.getId()==ItemID.COINS)banked+=item.getQuantity();
+                else stock.merge(item.getId(),item.getQuantity(),(a,b)->(int)Math.min(Integer.MAX_VALUE,(long)a+b));
+            }
+            if(!profile.equals(configManager.getRSProfileKey())){stock.clear();return new PvpCashBalance(carried,0,false);}
             return new PvpCashBalance(carried,banked,true);
         } catch(RuntimeException|LinkageError ex) {
             // Bank cache unavailable: retain inventory funds, never invent a bank balance.
+            stock.clear();
             return new PvpCashBalance(carried,0,false);
         }
     }
 
-    private PvpSprintSupplies readSupplies(ItemContainer inventory)
+    private PvpSprintSupplies readSupplies(ItemContainer inventory,Map<Integer,Integer> bankStock)
     {
-        if(!PvpSprintPolicy.active(config))return PvpSprintSupplies.UNKNOWN;
         ItemContainer equipment=client.getItemContainer(InventoryID.EQUIPMENT);
         if(inventory==null||equipment==null)return PvpSprintSupplies.UNKNOWN;
-        long now=System.nanoTime();
-        if(prices.isEmpty()||now-nextPriceRefresh>=0) {
-            Map<Integer,Long> fresh=new HashMap<>();
-            for(int id:PvpSprintSupplies.DARTS) {
-                try {long price=itemManager.getItemPrice(id);if(price>0)fresh.put(id,price);}
-                catch(RuntimeException ignored) { /* Do not invent missing market prices. */ }
-            }
-            prices=Map.copyOf(fresh);nextPriceRefresh=now+30_000_000_000L;
-        }
-        Map<Integer,Integer> items=new HashMap<>();
+        Map<Integer,Integer> items=new HashMap<>(),inventoryOnly=new HashMap<>();
+        Set<Integer> equipped=new HashSet<>();
         for(ItemContainer container:new ItemContainer[]{inventory,equipment})
-            for(Item item:container.getItems())if(item!=null&&item.getId()>0&&item.getQuantity()>0)
+            for(Item item:container.getItems())if(item!=null&&item.getId()>0&&item.getQuantity()>0) {
                 items.merge(item.getId(),item.getQuantity(),(a,b)->(int)Math.min(Integer.MAX_VALUE,(long)a+b));
-        return new PvpSprintSupplies(items,prices,true);
+                if(container==inventory)inventoryOnly.merge(item.getId(),item.getQuantity(),(a,b)->(int)Math.min(Integer.MAX_VALUE,(long)a+b));
+                else equipped.add(item.getId());
+            }
+        long now=System.nanoTime();
+        Set<Integer> priced=new HashSet<>(PvpShoppingPlan.PRICE_IDS);
+        priced.addAll(inventoryOnly.keySet());priced.addAll(bankStock.keySet());priced.remove(ItemID.COINS);
+        if(prices.isEmpty()||now-nextPriceRefresh>=0||!prices.keySet().containsAll(priced)) {
+            Map<Integer,Long> fresh=now-nextPriceRefresh>=0?new HashMap<>():new HashMap<>(prices);
+            for(int id:priced)if(!fresh.containsKey(id)) {
+                try {
+                    // Unknown/untradeable quest items remain checklist entries only.
+                    net.runelite.api.ItemComposition definition=client.getItemDefinition(id);
+                    fresh.put(id,definition!=null&&definition.isGeTradeable()?(long)Math.max(0,itemManager.getItemPrice(id)):0L);
+                }
+                catch(RuntimeException ignored) {fresh.put(id,0L);}
+            }
+            prices=Map.copyOf(fresh);if(now-nextPriceRefresh>=0)nextPriceRefresh=now+30_000_000_000L;
+        }
+        if(!cachedSales.known||salePrices!=prices||!saleInventory.equals(inventoryOnly)||!saleBank.equals(bankStock)||!saleEquipped.equals(equipped)) {
+            cachedSales=PvpSalePlan.inspect(client,inventoryOnly,bankStock,equipped,prices);
+            saleInventory=Map.copyOf(inventoryOnly);saleBank=Map.copyOf(bankStock);saleEquipped=Set.copyOf(equipped);salePrices=prices;
+        }
+        return new PvpSprintSupplies(items,prices,true,bankStock,cachedSales);
     }
 
     private void readQuest(Quest q,Set<Quest> known,Set<Quest> done)
@@ -363,6 +386,39 @@ public class KspPvpAccountBuilderPlugin extends Plugin
                 if(result.status!=PvpProgress.Status.READY) t.cancel(result.detail);
                 else t.request(task,waypoint,snapshot.location);
             }
+            publish();
+        });
+    }
+
+    void setQuestGuide(boolean enable,PvpTask target)
+    {
+        clientThread.invokeLater(() -> {
+            if(!running)return;
+            PvpTravel t=travel;if(t!=null)t.cancel("Quest guide changed");
+            trainer.stop("Quest guide changed");auto.reset("Quest guide changed");
+            configManager.setConfiguration(PvpBuildConfig.GROUP,"guideQuest",target!=null&&target.quest!=null?target.id:"");
+            configManager.setConfiguration(PvpBuildConfig.GROUP,"questGuide",enable);
+            if(enable){configManager.setConfiguration(PvpBuildConfig.GROUP,"autoAdvance",true);autoWasEnabled=true;}
+            if(client.getGameState()==GameState.LOGGED_IN)refresh();else publish();
+        });
+    }
+
+    void walkQuestHelperStep(PvpTask task)
+    {
+        clientThread.invokeLater(() -> {
+            if(!running||task==null||task.quest==null)return;
+            boolean follow=config.autoAdvance()&&auto.task()==task;
+            if(!follow)pauseAuto("Manual quest step travel");
+            refresh();
+            PvpTravel t=travel;if(t==null||t.busy())return;
+            if(snapshot==null||!safety.isEmpty()||PvpProgress.evaluate(task,snapshot,config).status!=PvpProgress.Status.READY) {
+                t.cancel("Quest requirements or travel safety not satisfied");publish();return;
+            }
+            if(companion!=null&&companion.busy()){t.cancel("Stop KSP AIO Fighter before quest step travel");publish();return;}
+            try {
+                PvpTask.Waypoint wp=PvpQuestHelperBridge.resolve(pluginManager,client,task);
+                if(t.request(task,wp,snapshot.location)&&follow)auto.adoptWaypoint(task,wp);
+            } catch(RuntimeException|LinkageError ex){t.cancel(ex.getMessage()==null?"Quest Helper step unavailable":ex.getMessage());}
             publish();
         });
     }
