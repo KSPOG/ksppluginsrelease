@@ -12,6 +12,9 @@ public interface PvpBuildConfig extends Config
 
     enum Membership { F2P, MEMBERS }
 
+    @ConfigItem(keyName="membershipSprint", name="Membership sprint", description="In members mode prioritize Ranged and Strength, ignore the normal combat cap, skip optional quests, and fund only missing supplies.", position=6)
+    default boolean membershipSprint() { return true; }
+
     @ConfigItem(keyName="membership", name="Account mode", description="F2P or members progression plan.", position=0)
     default Membership membership() { return Membership.F2P; }
 

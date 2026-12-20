@@ -6,6 +6,7 @@ import java.awt.Graphics2D;
 import java.awt.BasicStroke;
 import java.awt.image.BufferedImage;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;
@@ -18,6 +19,7 @@ import net.runelite.api.events.StatChanged;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.game.ItemManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
@@ -36,7 +38,7 @@ import net.runelite.client.ui.NavigationButton;
 )
 public class KspPvpAccountBuilderPlugin extends Plugin
 {
-    public static final String VERSION="1.0.0";
+    public static final String VERSION="1.1.0";
     private static final String BASELINE="protectedXpV1";
     // Verified against Rs2Combat#setAutoRetaliate in Microbot 2.6.74: varp 172 = 1 when off.
     private static final int AUTO_RETALIATE_VARP=172;
@@ -46,6 +48,11 @@ public class KspPvpAccountBuilderPlugin extends Plugin
     @Inject private ConfigManager configManager;
     @Inject private PvpBuildConfig config;
     @Inject private ClientToolbar toolbar;
+    @Inject private ItemManager itemManager;
+    private final PvpCrabTrainer trainer=new PvpCrabTrainer();
+    private Map<Integer,Long> prices=Map.of();
+    private long nextPriceRefresh;
+
 
     private volatile PvpBuildPanel panel;
     private volatile PvpTravel travel;
@@ -74,6 +81,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
     @Override protected void shutDown()
     {
         running=false;
+        trainer.stop("Trainer stopped");
         PvpTravel old=travel;
         travel=null;
         if(old!=null) old.close();
@@ -93,6 +101,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
         if(!running) return;
         if(event.getGameState()!=GameState.LOGGED_IN) {
             profile=null;baseline=Map.of();snapshot=null;safety="Not logged in";
+            trainer.stop(safety);
             PvpTravel t=travel;if(t!=null)t.cancel(safety);
             publish();
         }
@@ -103,6 +112,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
         if(!running || profile==null || !PvpProgress.PROTECTED.contains(event.getSkill())) return;
         Integer old=baseline.get(event.getSkill());
         if(old!=null && event.getXp()>old) {
+            trainer.stop(event.getSkill().getName()+" XP increased; protected baseline violated.");
             PvpTravel t=travel;if(t!=null)t.cancel(event.getSkill().getName()+" XP increased; protected baseline violated.");
         }
     }
@@ -123,6 +133,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
                 profile=null;baseline=Map.of();guard="Waiting for RuneScape profile; protected XP baseline not yet established.";
             } else if(!key.equals(profile)) {
                 PvpTravel t=travel;if(t!=null)t.cancel("Account/profile changed; select travel again.");
+                trainer.stop("Account/profile changed; restart trainer explicitly.");
                 profile=key;
                 String stored=configManager.getRSProfileConfiguration(PvpBuildConfig.GROUP,BASELINE);
                 if(stored==null) {
@@ -149,15 +160,38 @@ public class KspPvpAccountBuilderPlugin extends Plugin
             int coins=inventory==null?0:inventory.count(995);
             Set<WorldType> world=client.getWorldType();
             snapshot=new PvpProgress.Snapshot(levels,xp,done,known,world.contains(WorldType.MEMBERS),coins,
-                client.getLocalPlayer().getCombatLevel(),guard,client.getLocalPlayer().getWorldLocation());
+                client.getLocalPlayer().getCombatLevel(),guard,client.getLocalPlayer().getWorldLocation(),readSupplies(inventory));
             safety=travelSafety(guard,world);
             PvpTravel t=travel;
             if(t!=null)t.tick(snapshot,config,safety);
+            trainer.tick(client,snapshot,config,safety,t!=null&&t.busy());
         } catch(RuntimeException ex) {
             snapshot=null;safety="Could not read account state: "+ex.getClass().getSimpleName();
+            trainer.stop(safety);
             PvpTravel t=travel;if(t!=null)t.cancel(safety);
         }
         publish();
+    }
+
+    private PvpSprintSupplies readSupplies(ItemContainer inventory)
+    {
+        if(!PvpSprintPolicy.active(config))return PvpSprintSupplies.UNKNOWN;
+        ItemContainer equipment=client.getItemContainer(InventoryID.EQUIPMENT);
+        if(inventory==null||equipment==null)return PvpSprintSupplies.UNKNOWN;
+        long now=System.nanoTime();
+        if(prices.isEmpty()||now-nextPriceRefresh>=0) {
+            Map<Integer,Long> fresh=new HashMap<>();
+            for(int id:PvpSprintSupplies.DARTS) {
+                try {long price=itemManager.getItemPrice(id);if(price>0)fresh.put(id,price);}
+                catch(RuntimeException ignored) { /* Do not invent missing market prices. */ }
+            }
+            prices=Map.copyOf(fresh);nextPriceRefresh=now+30_000_000_000L;
+        }
+        Map<Integer,Integer> items=new HashMap<>();
+        for(ItemContainer container:new ItemContainer[]{inventory,equipment})
+            for(Item item:container.getItems())if(item!=null&&item.getId()>0&&item.getQuantity()>0)
+                items.merge(item.getId(),item.getQuantity(),(a,b)->(int)Math.min(Integer.MAX_VALUE,(long)a+b));
+        return new PvpSprintSupplies(items,prices,true);
     }
 
     private void readQuest(Quest q,Set<Quest> known,Set<Quest> done)
@@ -186,6 +220,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
     {
         clientThread.invokeLater(() -> {
             if(!running)return;
+            trainer.stop("Trainer stopped for travel");
             refresh();
             PvpTravel t=travel;
             if(t==null)return;
@@ -204,9 +239,46 @@ public class KspPvpAccountBuilderPlugin extends Plugin
         clientThread.invokeLater(() -> {
             if(!running)return;
             PvpTravel t=travel;if(t!=null)t.cancel("Account mode changed; select travel again.");
+            trainer.stop("Account mode changed; restart trainer explicitly.");
             configManager.setConfiguration(PvpBuildConfig.GROUP,"membership",membership);
             if(client.getGameState()==GameState.LOGGED_IN)refresh();else publish();
         });
+    }
+
+    void setSprint(boolean enabled)
+    {
+        clientThread.invokeLater(() -> {
+            if(!running)return;
+            trainer.stop("Sprint mode changed.");
+            PvpTravel t=travel;if(t!=null)t.cancel("Sprint mode changed.");
+            configManager.setConfiguration(PvpBuildConfig.GROUP,"membershipSprint",enabled);
+            if(enabled)configManager.setConfiguration(PvpBuildConfig.GROUP,"membership",PvpBuildConfig.Membership.MEMBERS);
+            if(client.getGameState()==GameState.LOGGED_IN)refresh();else publish();
+        });
+    }
+
+    void startTrainer(PvpTask task)
+    {
+        clientThread.invokeLater(() -> {
+            if(!running)return;
+            trainer.stop("Checking trainer prerequisites");
+            refresh();
+            PvpTravel t=travel;
+            if(snapshot==null||!safety.isEmpty()||t==null||t.busy()
+                ||task==null||!("gemrange".equals(task.id)||"gemstrength".equals(task.id))
+                ||PvpProgress.evaluate(task,snapshot,config).status!=PvpProgress.Status.READY) {
+                trainer.stop("Trainer unavailable: "+(safety.isEmpty()?"check selected crab task and travel":safety));
+            } else {
+                trainer.start(task.trainingSkill,snapshot,config);
+                trainer.tick(client,snapshot,config,safety,false);
+            }
+            publish();
+        });
+    }
+
+    void stopTrainer()
+    {
+        clientThread.invokeLater(() -> {trainer.stop("Trainer stopped by user; disengage if needed.");publish();});
     }
 
     void stopTravel()
@@ -221,7 +293,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
         SwingUtilities.invokeLater(() -> {
             synchronized(this) { refreshPending=false; }
             PvpBuildPanel p=panel;PvpTravel t=travel;
-            if(running && p!=null && t!=null)p.update(snapshot,safety,t.status(),t.busy());
+            if(running && p!=null && t!=null)p.update(snapshot,safety,t.status(),t.busy(),trainer.status(),trainer.active());
         });
     }
 

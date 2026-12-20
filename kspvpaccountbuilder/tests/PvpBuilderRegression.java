@@ -13,6 +13,7 @@ import net.runelite.api.Quest;
 import net.runelite.api.Skill;
 import net.runelite.api.coords.WorldPoint;
 import static net.runelite.api.Skill.*;
+import static net.runelite.api.ItemID.*;
 import static net.runelite.client.plugins.microbot.kspvpaccountbuilder.PvpProgress.Status.*;
 
 public final class PvpBuilderRegression
@@ -57,8 +58,45 @@ public final class PvpBuilderRegression
         check(PvpProgress.freezeViolation(PvpProgress.parseBaseline("0,0,0"),Map.of(ATTACK,0,DEFENCE,0,PRAYER,0,HITPOINTS,2000)).isEmpty(),"HP allowed");
         check(task("impcatcher").waypoints.get(0).reached(new WorldPoint(3103,3163,2)),"arrival on correct plane");
         check(!task("impcatcher").waypoints.get(0).reached(new WorldPoint(3103,3163,0)),"wrong plane not arrival");
+        testSprint();
         testTravel();
         System.out.println("PASS: "+assertions+" assertions");
+    }
+
+    private static void testSprint()
+    {
+        PvpSprintSupplies empty=new PvpSprintSupplies(Map.of(),Map.of(IRON_DART,5L,STEEL_DART,15L),true);
+        PvpSprintSupplies armed=new PvpSprintSupplies(Map.of(IRON_DART,800,COOKED_CHICKEN,4),Map.of(IRON_DART,5L),true);
+        PvpProgress.Snapshot fresh=withSupplies(state(true,1,1,1,1,1,0,Set.of(),""),empty);
+        check(PvpProgress.recommend(fresh,MEMBERS).id.equals("sprintstarter"),"fresh account trains strength and earns supplies");
+        check(PvpProgress.recommend(withSupplies(state(true,1,1,1,1,1,3000,Set.of(),""),empty),MEMBERS).id.equals("sprintstock"),"funded account restocks");
+        check(PvpProgress.recommend(withSupplies(fresh,armed),MEMBERS).id.equals("childrensun"),"stocked account prioritizes access quest");
+        Set<Quest> unlocked=Set.of(Quest.CHILDREN_OF_THE_SUN);
+        check(PvpProgress.recommend(withSupplies(state(true,1,1,1,1,1,0,unlocked,""),armed),MEMBERS).id.equals("gemrange"),"unlocked ranged training without GP grind");
+        check(PvpProgress.recommend(withSupplies(state(true,1,1,10,1,1,0,unlocked,""),armed),MEMBERS).id.equals("gemstrength"),"balanced strength milestone");
+        check(PvpProgress.recommend(withSupplies(state(true,1,10,10,1,1,0,unlocked,""),armed),MEMBERS).id.equals("gemrange"),"next ranged batch");
+        check(PvpProgress.target(STRENGTH,MEMBERS)==99&&PvpProgress.target(RANGED,MEMBERS)==99,"sprint overrides normal target");
+        check(PvpProgress.combatCap(MEMBERS)==126&&PvpProgress.combatCap(F2P)==40,"no configured sprint cap; F2P unchanged");
+        check(PvpProgress.evaluate(task("gemstrength"),withSupplies(state(true,1,70,70,1,1,0,unlocked,""),armed),MEMBERS).status==READY,"high-skill sprint continues");
+        check(PvpProgress.recommend(withSupplies(state(true,1,1,1,1,1,0,unlocked,"Prayer XP increased"),armed),MEMBERS)==null,"sprint protected XP gate");
+        check(PvpProgress.recommend(state(true,1,1,1,1,1,0,unlocked,""),MEMBERS)==null,"unknown supplies wait");
+        check(empty.ammunition(1,0)==null,"zero-capital supply offer");
+        PvpSprintSupplies.Offer offer=empty.ammunition(5,2000);
+        check(offer!=null&&offer.cost()<=1600&&offer.name.equals("Iron darts"),"affordable bulk and reserve");
+        check(armed.rangedShots(1)==800&&armed.hasFood(),"recognize carried supplies");
+        check(PvpSprintSupplies.UNKNOWN.ammunition(20,100000)==null,"unknown prices not invented");
+        check(PvpCrabTrainer.safeStyle(STRENGTH,"AGGRESSIVE"),"strength-only style");
+        check(PvpCrabTrainer.safeStyle(RANGED,"RANGING"),"ranged-only style");
+        for(String style:java.util.List.of("ACCURATE","CONTROLLED","DEFENSIVE","LONGRANGE","CASTING","OTHER"))
+            check(!PvpCrabTrainer.safeStyle(STRENGTH,style)&&!PvpCrabTrainer.safeStyle(RANGED,style),"reject unsafe style "+style);
+        check(!PvpCrabTrainer.safeStyle(RANGED,null),"unknown style rejected");
+        check(PvpCrabTrainer.actionIndex(new String[]{null,"Attack","Examine"},"Attack",5)==1,"exact action resolved");
+        check(PvpCrabTrainer.actionIndex(new String[]{"Attack other"},"Attack",5)==-1,"reject inexact actions");
+    }
+
+    private static PvpProgress.Snapshot withSupplies(PvpProgress.Snapshot s,PvpSprintSupplies supplies)
+    {
+        return new PvpProgress.Snapshot(s.levels,s.xp,s.completed,s.known,s.memberWorld,s.coins,s.combat,s.guard,s.location,supplies);
     }
 
     private static void testTravel() throws Exception

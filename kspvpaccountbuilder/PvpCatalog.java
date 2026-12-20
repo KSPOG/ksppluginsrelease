@@ -67,6 +67,10 @@ final class PvpCatalog
             "Bring two complete H.A.M. outfits, a safe light source, pickaxe and food. Meet Mistag via the castle basement. Defeat the level 50 enemy using Magic or Strength-only melee; do not use defensive casting or controlled attacks.",
             "2,000 Ranged and 2,000 Thieving XP; Dorgeshuun crossbow special attack; 1 QP", "Death_to_the_Dorgeshuun",
             wp("Lumbridge Castle basement entrance",3209,3216,0,2)),
+        quest("childrensun", "Children of the Sun", true, CHILDREN_OF_THE_SUN, List.of(), Map.of(), Map.of(), false,
+            "Talk to Alina or Noah on the east side of Varrock square. Follow the delegation, guard and investigation. No combat or supplies required. This is the only quest prioritized by the membership sprint.",
+            "Varlamore access; 1 QP; no fixed XP", "Children_of_the_Sun",
+            wp("Alina, Varrock Square",3225,3426,0,2)),
         quest("dwarf", "Dwarf Cannon", true, DWARF_CANNON, List.of(), Map.of(), Map.of(CRAFTING,750), false,
             "Speak to Captain Lawgof. Complete the railings, rescue and cannon repair. Bring food for the route. Cannon and ammunition cost GP; check live prices before purchase.",
             "750 Crafting XP; multicannon access; 1 QP", "Dwarf_Cannon",
@@ -105,6 +109,13 @@ final class PvpCatalog
         training("sandstrength","Members Strength: sand crabs",true,STRENGTH,0,Map.of(STRENGTH,20),true,
             "Bring food and a 1-Attack weapon with an aggressive Strength-only attack style. Confirm the style after weapon changes. Do not use controlled or defensive styles.",
             "Strength and natural Hitpoints XP","Manual training only","Sand_Crab",wp("Hosidius beach",1720,3465,0,5)),
+        sprintTraining("gemrange", "Gemstone Crab: Ranged", RANGED,
+            "Equip affordable darts, or a bow with compatible ammunition. Choose Rapid or Accurate; never Longrange. Stand at a live Gemstone Crab; use the cave when it burrows. Use the guarded trainer only after checking equipment and style."),
+        sprintTraining("gemstrength", "Gemstone Crab: Strength", STRENGTH,
+            "Equip an eligible 1-Attack weapon, verify Aggressive / Strength-only, and bring food. Use the cave when the crab burrows. Improve gear if you can afford it; do not train Attack to use a weapon."),
+        training("sprintstarter","Starter Strength + collect drops",false,STRENGTH,10,Map.of(),true,
+            "Use the tutorial weapon on chickens with Strength-only experience; collect feathers and raw chicken. Cook food or sell drops to buy affordable arrows/darts. Do not bury bones or use defensive/controlled styles.",
+            "Strength, incidental HP and saleable drops","Manual startup training","Chicken",wp("Lumbridge chicken farm",3230,3296,0,4)),
         training("mine10","Mining 10 for The Knight's Sword",false,MINING,10,Map.of(),false,
             "Mine copper/tin with a bronze pickaxe. Bank or drop ore. Upgrade only if its Mining requirement is met; keep pickaxes in your inventory rather than equipping them.",
             "Mining XP; unlocks Knight's Sword requirement","KSP Mining (manual configuration; no combat)","Free-to-play_Mining_training",
@@ -138,6 +149,13 @@ final class PvpCatalog
             "Agility XP","Manual training; no combat requirements","Agility_training",
             wp("Gnome Stronghold agility course",2474,3436,0,4),wp("Draynor rooftop start",3103,3279,0,2),
             wp("Al Kharid rooftop start",3273,3195,0,2),wp("Varrock rooftop start",3221,3414,0,2)),
+        money("sprintfund","Collect startup supplies / GP",false,Map.of(),false,0,
+            "Collect already-dropped cowhides or feathers; cook chicken for food if needed, then sell eligible drops at the GE. Do not bury bones. If neither gear nor GP is available, use these simple drops instead of long skilling or quest detours.",
+            "No intentional protected XP","Manual collection; KSP GE Looter optional","Cowhide",
+            wp("Lumbridge cow field",3256,3285,0,5),wp("Lumbridge chicken farm",3230,3296,0,4),wp("Grand Exchange",3165,3487,0,4)),
+        money("sprintstock","Sell drops / buy sprint supplies",false,Map.of(),false,0,
+            "Sell surplus drops, check the live supply advice in the panel, buy enough affordable ammunition and food, then return to combat. Keep a small GP reserve. Check actual GE offers before buying; never fund a new skill or quest just to spend membership time.",
+            "Restock, not a money grinding target","Manual purchases only","Grand_Exchange",wp("Grand Exchange",3165,3487,0,4)),
         money("loot","Collect freely available GE drops",false,Map.of(),false,0,
             "Collect only items already on the ground; sell tradeable loot at the GE. Do not attack, bury bones, or enable combat. Respect new-account trade restrictions. Profit depends on available drops.",
             "No intentional XP", "KSP GE Looter", "Grand_Exchange",wp("Grand Exchange",3165,3487,0,4)),
@@ -165,6 +183,13 @@ final class PvpCatalog
     private static PvpTask training(String id,String name,boolean members,Skill skill,int goal,Map<Skill,Integer> req,
         boolean combat,String instruction,String reward,String companion,String ref,PvpTask.Waypoint... route)
     { return new PvpTask(id,name,combat?COMBAT:REQUIREMENT,members,null,List.of(),req,Map.of(),skill,goal,combat,0,instruction,reward,companion,ref,route); }
+
+    private static PvpTask sprintTraining(String id,String name,Skill skill,String instruction)
+    {
+        return new PvpTask(id,name,COMBAT,true,null,List.of(CHILDREN_OF_THE_SUN),Map.of(),Map.of(),skill,0,true,0,
+            instruction,skill.getName()+" and incidental Hitpoints XP","Built-in guarded Gemstone Crab trainer (optional)",
+            "Gemstone_Crab/Strategies",wp("Tlati Rainforest crab cave approach",1274,3168,0,5));
+    }
 
     private static PvpTask money(String id,String name,boolean members,Map<Skill,Integer> req,boolean combat,int cash,
         String instruction,String reward,String companion,String ref,PvpTask.Waypoint... route)
