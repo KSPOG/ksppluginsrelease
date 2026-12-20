@@ -7,6 +7,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.awt.Dimension;
+import java.awt.Point;
+import javax.swing.*;
+import javax.swing.text.DefaultCaret;
 import java.util.function.BooleanSupplier;
 import net.runelite.api.Experience;
 import net.runelite.api.Client;
@@ -72,6 +78,8 @@ public final class PvpBuilderRegression
         testXpLamps();
         testLampDialogFlow();
         testTravel();
+        testScrollPreservation();
+        testRouteRecovery();
         System.out.println("PASS: "+assertions+" assertions");
     }
 
@@ -215,6 +223,22 @@ public final class PvpBuilderRegression
         PvpProgress.Snapshot violation=withSupplies(state(true,1,1,1,1,1,0,Set.of(),"Prayer XP increased"),empty);
         paused.tick(violation,MEMBERS,"Prayer XP increased",false,p);
         check(p.routes==0,"protected XP guard prevents auto travel");
+
+        PvpAutoProgress handoff=new PvpAutoProgress();
+        FakeAutoActions h=new FakeAutoActions();
+        h.routeBlock="Waiting for KSP AIO Fighter to stop";
+        handoff.tick(readyStock,MEMBERS,"",false,h);
+        check(h.routes==0&&handoff.status().contains("AIO Fighter"),"fighter hand-off blocks route");
+        h.routeBlock="Waiting for another walker";
+        handoff.tick(readyStock,MEMBERS,"",false,h);
+        check(h.routes==0,"foreign route blocks request");
+        h.routeBlock="";
+        handoff.tick(readyStock,MEMBERS,"",false,h);
+        check(h.routes==1,"route starts after hand-off");
+        handoff.tick(supplies,MEMBERS,"",false,h);
+        check(handoff.task().id.equals("sprintstock")&&h.routes==1&&h.travelling,"in-flight restock survives changing supply recommendation");
+        check(PvpCompanionHandoff.fighterScript("net.runelite.client.plugins.microbot.kspaiofighter.KspAioFighterScript"),"identify only exact fighter");
+        check(!PvpCompanionHandoff.fighterScript("net.runelite.client.plugins.microbot.other.KspAioFighterScript"),"do not confuse other scripts");
     }
 
     private static PvpProgress.Snapshot at(PvpProgress.Snapshot s,WorldPoint point)
@@ -225,7 +249,8 @@ public final class PvpBuilderRegression
     private static final class FakeAutoActions implements PvpAutoProgress.Actions {
         boolean travelling,training,nearby,accept=true;
         int routes,starts;
-        String trainingBlock="";
+        String trainingBlock="",routeBlock="";
+        public String routeBlock(){return routeBlock;}
         public boolean travelling(){return travelling;}
         public boolean training(){return training;}
         public boolean request(PvpTask t,PvpTask.Waypoint wp){routes++;travelling=accept;return accept;}
@@ -374,6 +399,20 @@ public final class PvpBuilderRegression
             travel.cancel("Stop");
             check(external.target!=null,"external target not cleared");
         }
+        FakeWalker intermediate=new FakeWalker();
+        try(PvpTravel travel=new PvpTravel(intermediate)){
+            check(travel.request(t,wp,snapshot.location),"intermediate route accepted");
+            check(intermediate.entered.await(2,TimeUnit.SECONDS),"intermediate walker starts");
+            intermediate.target=new WorldPoint(3201,3201,0);
+            travel.tick(snapshot,F2P,"");
+            check(travel.busy()&&intermediate.exited.getCount()==1,"intermediate target is not an interruption");
+            intermediate.target=null;
+            travel.tick(snapshot,F2P,"");
+            check(travel.busy()&&intermediate.exited.getCount()==1,"temporary null target is not an interruption");
+            travel.tick(at(snapshot,wp.point),F2P,"");
+            check(intermediate.exited.await(2,TimeUnit.SECONDS),"arrival completes worker through callback");
+            check(!intermediate.interrupted&&intermediate.clears==0,"normal arrival does not interrupt or clear");
+        }
         FakeWalker arrival=new FakeWalker();
         try(PvpTravel travel=new PvpTravel(arrival)){
             check(travel.request(t,wp,wp.point),"arrival accepted");
@@ -383,16 +422,91 @@ public final class PvpBuilderRegression
 
     private static final class FakeWalker implements PvpTravel.Walker {
         volatile WorldPoint target;
+        volatile boolean interrupted;
+        volatile int clears;
         final CountDownLatch entered=new CountDownLatch(1),exited=new CountDownLatch(1);
         public WorldPoint currentTarget(){return target;}
         public boolean walk(PvpTask.Waypoint wp,BooleanSupplier cancelled){
             target=wp.point;entered.countDown();
             try {while(!cancelled.getAsBoolean())Thread.sleep(10);}
-            catch(InterruptedException ex){Thread.currentThread().interrupt();}
+            catch(InterruptedException ex){interrupted=true;Thread.currentThread().interrupt();}
             finally {exited.countDown();}
             return false;
         }
-        public void clear(){target=null;}
+        public void clear(String reason){clears++;target=null;}
+    }
+
+    private static void testRouteRecovery() throws Exception
+    {
+        AtomicLong clock=new AtomicLong();
+        AtomicInteger calls=new AtomicInteger();
+        PvpTask t=task("loot");
+        PvpTask.Waypoint wp=t.waypoints.get(0);
+        PvpProgress.Snapshot snapshot=state(false,1,1,1,1,1,0,Set.of(),"");
+        PvpTravel.Walker failed=new PvpTravel.Walker(){
+            public WorldPoint currentTarget(){return null;}
+            public boolean walk(PvpTask.Waypoint w,BooleanSupplier done){calls.incrementAndGet();return false;}
+            public void clear(String reason){throw new AssertionError("Never clear returned route");}
+        };
+        try(PvpTravel travel=new PvpTravel(failed,clock::get)) {
+            check(travel.request(t,wp,snapshot.location),"recoverable route accepted");
+            for(int i=1;i<=4;i++) {
+                long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(2);
+                while(!travel.status().contains("recovering")&&System.nanoTime()<deadline){
+                    Thread.sleep(5);travel.tick(snapshot,F2P,"");
+                }
+                check(calls.get()==i&&travel.status().contains("recovering"),"wait for route attempt "+i+" to return");
+                clock.addAndGet(TimeUnit.SECONDS.toNanos(4));
+                travel.tick(snapshot,F2P,"");
+            }
+            check(calls.get()==4&&!travel.busy()&&travel.status().contains("4 attempts"),"bounded path recovery");
+        }
+    }
+
+    private static void testScrollPreservation() throws Exception
+    {
+        SwingUtilities.invokeAndWait(()->{
+            PvpBuildPanel.QuietTextArea details=new PvpBuildPanel.QuietTextArea(10,16);
+            ((DefaultCaret)details.getCaret()).setUpdatePolicy(DefaultCaret.NEVER_UPDATE);
+            String content="Task detail\n".repeat(100);
+            details.replaceQuietly(content);
+            JViewport viewport=new JViewport();
+            viewport.setSize(150,100);viewport.setView(details);
+            details.setSize(new Dimension(150,1800));
+            viewport.setViewSize(details.getSize());
+            viewport.setViewPosition(new Point(0,320));
+            Point original=viewport.getViewPosition();
+            details.replaceQuietly(content+"Updated live requirement");
+            check(viewport.getViewPosition().equals(original),"live detail refresh preserves viewport");
+            details.replaceQuietly(content+"Updated live requirement");
+            check(viewport.getViewPosition().equals(original),"identical detail does not move viewport");
+            PvpBuildPanel panel=new PvpBuildPanel(null,MEMBERS);
+            JTabbedPane tabs=findComponent(panel,JTabbedPane.class);
+            JList<?> tasks=findComponent(panel,JList.class);
+            check(tabs!=null&&tabs.getTabCount()==2,"overview and task browser available");
+            PvpProgress.Snapshot fresh=withSupplies(state(true,1,1,1,1,1,0,Set.of(),""),new PvpSprintSupplies(Map.of(),Map.of(),true));
+            PvpTask starter=task("sprintstarter");
+            panel.update(fresh,"","Routing",true,"Idle",false,starter,starter.waypoints.get(0),"Travelling",null,"","XP lamps ready");
+            check(tabs.getSelectedIndex()==0,"automatic selection stays on overview");
+            tabs.setSelectedIndex(1);
+            tasks.setSelectedIndex(0);
+            Object selected=tasks.getSelectedValue();
+            PvpTask next=task("sprintstock");
+            panel.update(fresh,"","Routing",true,"Idle",false,next,next.waypoints.get(0),"Travelling",null,"","XP lamps ready");
+            check(tabs.getSelectedIndex()==1&&tasks.getSelectedValue()==selected,"background task transition preserves open tab and browsed selection");
+        });
+    }
+
+    private static <T extends java.awt.Component> T findComponent(java.awt.Container root,Class<T> type)
+    {
+        for(java.awt.Component child:root.getComponents()) {
+            if(type.isInstance(child))return type.cast(child);
+            if(child instanceof java.awt.Container) {
+                T match=findComponent((java.awt.Container)child,type);
+                if(match!=null)return match;
+            }
+        }
+        return null;
     }
 
     private static PvpTask task(String id){return PvpCatalog.TASKS.stream().filter(t->t.id.equals(id)).findFirst().orElseThrow();}

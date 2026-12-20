@@ -9,6 +9,7 @@ final class PvpAutoProgress
     {
         boolean travelling();
         boolean training();
+        default String routeBlock(){return "";}
         boolean request(PvpTask task,PvpTask.Waypoint waypoint);
         void cancelTravel(String reason);
         void stopTraining(String reason);
@@ -84,6 +85,10 @@ final class PvpAutoProgress
         if(next!=null&&!PvpSprintPolicy.active(c)&&next.category==PvpTask.Category.MONEY&&s.cash.total()>=c.cashGoal())
             next=null;
         PvpTask current=task;
+        // Finish a valid in-flight journey even if a bank mirror/inventory update temporarily
+        // changes the recommendation. Protected XP and real task completion remain hard stops.
+        if(current!=null&&a.travelling()&&PvpProgress.evaluate(current,s,c).status==PvpProgress.Status.READY)
+            next=current;
         // Hold a manual quest or fixed-level starter task until its real completion, even if
         // picking up a feather or receiving intermediate quest XP changes the recommendation.
         if(current!=null&&PvpProgress.evaluate(current,s,c).status==PvpProgress.Status.READY
@@ -117,6 +122,8 @@ final class PvpAutoProgress
         if(interfaceOpen){status="Finish or close the current interface";return;}
         if(!arrived) {
             if(requested){status="Route stopped before arrival. Pause/resume to retry.";return;}
+            String routeBlock=a.routeBlock();
+            if(!routeBlock.isEmpty()){status=routeBlock;return;}
             requested=true;
             if(a.request(task,waypoint))status="Travelling to "+waypoint.label;
             else status="Route unavailable. Pause/resume to retry.";
