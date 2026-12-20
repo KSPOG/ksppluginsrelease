@@ -17,6 +17,7 @@ import net.runelite.api.Quest;
 import net.runelite.api.QuestState;
 import net.runelite.api.Skill;
 import net.runelite.api.WorldType;
+import net.runelite.api.VarPlayer;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.config.ConfigManager;
@@ -29,8 +30,9 @@ final class PvpTrackerSnapshot {
     private String accountKey,anonymousId;
     private final PvpTrackerItems items=new PvpTrackerItems();
     private final PvpTrackerItems.Bank bankCache=new PvpTrackerItems.Bank();
+    private final PvpQuestObservations questJournal=new PvpQuestObservations();
 
-    synchronized void reset(){accountKey=null;anonymousId=null;bankCache.reset();items.reset();}
+    synchronized void reset(){accountKey=null;anonymousId=null;bankCache.reset();items.reset();questJournal.reset();}
 
     private static String skillKey(Skill skill){return skill.name().toLowerCase(Locale.ROOT);}
     private static boolean uuid(String value){return value!=null&&value.matches("[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}");}
@@ -46,7 +48,10 @@ final class PvpTrackerSnapshot {
         try{return items.capture(container,client::getItemDefinition);}
         catch(RuntimeException|LinkageError unavailable){return null;}
     }
-    private static Boolean questComplete(Client client){try{QuestState q=Quest.CHILDREN_OF_THE_SUN.getState(client);return q==null?null:q==QuestState.FINISHED;}catch(RuntimeException|LinkageError e){return null;}}
+    private static Integer questPoints(Client client){
+        try {int value=client.getVarpValue(VarPlayer.QUEST_POINTS);return value>=0?value:null;}
+        catch(RuntimeException|LinkageError unavailable){return null;}
+    }
 
     synchronized String capture(Client client,ConfigManager config,String profile,Map<Skill,Integer> baseline,KspPvpAccountBuilderPlugin.View guard){
         if(client.getGameState()!=GameState.LOGGED_IN||client.getLocalPlayer()==null||profile==null||profile.isBlank()||!profile.equals(config.getRSProfileKey())){reset();return null;}
@@ -80,7 +85,12 @@ final class PvpTrackerSnapshot {
         Map<String,Integer> bases=new LinkedHashMap<>();if(PvpXpBaseline.valid(baseline))for(Skill skill:PvpXpBaseline.PROTECTED)bases.put(skillKey(skill),baseline.get(skill));
         Map<String,Object> result=new LinkedHashMap<>();result.put("version",1);result.put("loggedIn",true);result.put("profileId",anonymousId);result.put("observedAt",System.currentTimeMillis());result.put("skills",skills);result.put("baseline",bases);
         result.put("inventoryCoins",coins(inventory));result.put("bankCoins",bankCache.coins());result.put("bankObservedAt",bankCache.observedAt());
-        result.put("inventoryItems",inventoryItems);result.put("equipmentItems",equipmentItems);result.put("bankItems",bankCache.entries());result.put("bankOpen",bankOpen);result.put("childrenOfSun",questComplete(client));result.put("membersWorld",client.getWorldType().contains(WorldType.MEMBERS));result.put("combat",client.getLocalPlayer().getCombatLevel());
+        result.put("inventoryItems",inventoryItems);result.put("equipmentItems",equipmentItems);result.put("bankItems",bankCache.entries());result.put("bankOpen",bankOpen);questJournal.refresh(System.currentTimeMillis(),q->q.getState(client));
+        Map<String,String> questStates=questJournal.states();
+        String sun=questStates.get(Quest.CHILDREN_OF_THE_SUN.name());
+        result.put("childrenOfSun",sun==null?null:QuestState.FINISHED.name().equals(sun));
+        result.put("quests",questStates);result.put("questPoints",questPoints(client));result.put("questObservedAt",questJournal.observedAt());
+        result.put("membersWorld",client.getWorldType().contains(WorldType.MEMBERS));result.put("combat",client.getLocalPlayer().getCombatLevel());
         result.put("guard",Map.of("style",guard.style,"risk",guard.risk,"retaliation",guard.retaliation,"blocked",guard.blockedClicks));
         // Profile keys/usernames, credentials, and other client data are never serialized.
         return JSON.toJson(result);
