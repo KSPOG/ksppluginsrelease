@@ -66,10 +66,10 @@ final class PvpBuildPanel extends PluginPanel
     private boolean training,lastSprint;
     private final JLabel stats=new JLabel();
     private final JLabel lock=new JLabel();
-    private final JButton acceptPrayer=new JButton("Accept Prayer XP");
-    private final JLabel prayerStatus=new JLabel();
+    private final JButton acceptXp=new JButton("Accept accidental XP");
+    private final JLabel xpAcknowledgementStatus=new JLabel();
     private final JLabel lampStatus=new JLabel();
-    private PvpProgress.PrayerAcknowledgement pendingPrayer;
+    private PvpProgress.XpAcknowledgement pendingXp;
     private final JLabel funding=new JLabel();
     
     private final DefaultListModel<PvpTask> model=new DefaultListModel<>();
@@ -135,10 +135,10 @@ final class PvpBuildPanel extends PluginPanel
         put(actions,route,stopAllTravel,trainerStatus,stopAllTrainer,lampStatus);
         overview.add(actions);
         JPanel account=section("Account");
-        put(account,stats,lock,acceptPrayer,prayerStatus);
+        put(account,stats,lock,acceptXp,xpAcknowledgementStatus);
         overview.add(account);
-        acceptPrayer.setVisible(false);prayerStatus.setVisible(false);
-        acceptPrayer.addActionListener(e -> confirmPrayer());
+        acceptXp.setVisible(false);xpAcknowledgementStatus.setVisible(false);
+        acceptXp.addActionListener(e -> confirmXp());
         JPanel money=section("Training budget");
         put(money,funding,supplyAdvice,shopSummary,viewShopping);
         overview.add(money);
@@ -398,31 +398,36 @@ final class PvpBuildPanel extends PluginPanel
         @Override public void scrollRectToVisible(Rectangle r){if(!updating)super.scrollRectToVisible(r);}
     }
 
-    private void confirmPrayer()
+    private void confirmXp()
     {
-        PvpProgress.PrayerAcknowledgement confirmed=pendingPrayer;
+        PvpProgress.XpAcknowledgement confirmed=pendingXp;
         if(confirmed==null)return;
-        String message="Prayer XP increased from "+String.format("%,d",confirmed.before)+" to "
-            +String.format("%,d",confirmed.after)+" (+"+String.format("%,d",confirmed.after-confirmed.before)+").\n\n"
-            +"Accept this exact Prayer XP for the current account?\n"
-            +"This cannot remove XP or lower your Prayer level.\n"
-            +"Attack and Defence baselines stay unchanged.\n"
-            +"Any further Prayer XP increase will stop progression again.";
-        if(JOptionPane.showConfirmDialog(this,message,"Acknowledge accidental Prayer XP",
+        String skill=confirmed.skill.getName();
+        int oldLevel=net.runelite.api.Experience.getLevelForXp(confirmed.before);
+        int newLevel=net.runelite.api.Experience.getLevelForXp(confirmed.after);
+        String message=skill+" XP increased from "+String.format("%,d",confirmed.before)+" to "
+            +String.format("%,d",confirmed.after)+" (+"+String.format("%,d",confirmed.after-confirmed.before)+").\n"
+            +"Level: "+oldLevel+" → "+newLevel+".\n\n"
+            +"Accept this exact XP for the current account?\n"
+            +"This cannot remove XP or lower your level.\n"
+            +"Other protected skill baselines stay unchanged.\n"
+            +"Any further protected XP increase will stop progression again.";
+        if(JOptionPane.showConfirmDialog(this,message,"Acknowledge accidental "+skill+" XP",
             JOptionPane.YES_NO_OPTION,JOptionPane.WARNING_MESSAGE)==JOptionPane.YES_OPTION) {
-            acceptPrayer.setEnabled(false);
-            plugin.acknowledgePrayerXp(confirmed);
+            acceptXp.setEnabled(false);
+            plugin.acknowledgeProtectedXp(confirmed);
         }
     }
 
-    void update(PvpProgress.Snapshot newSnapshot,String newSafety,String travelStatus,boolean travelling,String newTrainerStatus,boolean trainerActive,PvpTask autoTask,PvpTask.Waypoint autoWaypoint,String progressionStatus,PvpProgress.PrayerAcknowledgement acknowledgement,String acknowledgementStatus,String xpLampStatus)
+    void update(PvpProgress.Snapshot newSnapshot,String newSafety,String travelStatus,boolean travelling,String newTrainerStatus,boolean trainerActive,PvpTask autoTask,PvpTask.Waypoint autoWaypoint,String progressionStatus,PvpProgress.XpAcknowledgement acknowledgement,String acknowledgementStatus,String xpLampStatus)
     {
         snapshot=newSnapshot;safety=newSafety;busy=travelling;training=trainerActive;
-        pendingPrayer=acknowledgement;
-        acceptPrayer.setVisible(acknowledgement!=null);
-        acceptPrayer.setEnabled(acknowledgement!=null);
-        prayerStatus.setVisible(!acknowledgementStatus.isEmpty());
-        label(prayerStatus,html(acknowledgementStatus));
+        pendingXp=acknowledgement;
+        if(acknowledgement!=null)acceptXp.setText("Accept "+acknowledgement.skill.getName()+" XP");
+        acceptXp.setVisible(acknowledgement!=null);
+        acceptXp.setEnabled(acknowledgement!=null);
+        xpAcknowledgementStatus.setVisible(!acknowledgementStatus.isEmpty());
+        label(xpAcknowledgementStatus,html(acknowledgementStatus));
         label(lampStatus,html(config.autoXpLamps()&&config.autoAdvance()?xpLampStatus:"XP lamps: paused"));
         boolean sprintMode=PvpSprintPolicy.active(config);
         boolean automatic=config.autoAdvance();

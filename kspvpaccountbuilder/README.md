@@ -1,4 +1,4 @@
-# KSP PvP Account Builder v1.1.5
+# KSP PvP Account Builder v1.1.6
 
 A progression and navigation assistant for a low-combat Old School RuneScape account. It is separate from the existing KSP Account Builder and does not change it.
 
@@ -49,7 +49,7 @@ This mode does not estimate an exact expiry time or assume a specific XP/hour ra
 
 Only Strength, Ranged and Magic may be intentionally trained among combat skills; incidental HP XP from allowed combat is permitted. Noncombat skills can be trained for requirements and money making. Attack, Defence and Prayer are protected. The account's exact existing XP in these three skills is persisted once per authenticated RuneScape profile; a subsequent increase, corrupt baseline or missing account state stops and blocks this plugin's travel. Existing non-level-1 stats are not reset, and the baseline is not silently rewritten on restart. The monitor is not a game-wide XP blocker and cannot undo XP awarded by another plugin or manual action.
 
-If Prayer XP alone was accidentally gained (for example by burying bones), **Accept Prayer XP** appears beneath the protected XP status. The confirmation shows the exact old and new XP. The client thread rechecks the original profile, stored baseline and live XP before persisting only the accepted Prayer XP change. A stale confirmation, missing data or any Attack/Defence XP change is rejected. Future Prayer XP increases still stop the builder; existing Prayer XP/levels are not removed. Auto progression resumes if enabled.
+If Attack or Prayer XP alone was accidentally gained, **Accept Attack XP** or **Accept Prayer XP** appears beneath the protected XP status in Overview → Account. The confirmation shows the exact old and new XP, the actual level change, and the affected skill. The client thread rechecks the original profile, stored baseline and live XP before persisting only that accepted skill's XP. A stale confirmation, missing data, Defence XP change or simultaneous protected-skill gains are rejected. Further protected XP increases still stop the builder; existing XP and levels are not removed. Auto progression resumes if enabled.
 
 ## XP lamp handling
 
