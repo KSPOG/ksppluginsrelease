@@ -13,12 +13,18 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.List;
+import java.lang.reflect.Proxy;
+import java.util.concurrent.atomic.AtomicInteger;
+import net.runelite.api.Item;
+import net.runelite.api.ItemComposition;
 
 /** Tests real loopback transport without accessing the game client. */
 public final class PvpTrackerRegression {
     private static int assertions;
     private static void check(boolean ok,String name){assertions++;if(!ok)throw new AssertionError(name);}
     public static void main(String[] args) throws Exception {
+        testItems();
         byte[] source=Files.readAllBytes(Path.of("kspvpaccountbuilder/tracker/KSP-PvP-Progress-Tracker.html"));
         check(Arrays.equals(source,PvpTrackerPage.bytes()),"embedded HTML exactly matches standalone tracker");
         HttpClient client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
@@ -49,6 +55,49 @@ public final class PvpTrackerRegression {
             bridge.publish(payload,System.currentTimeMillis());bridge.clear();check(get(client,snapshot,auth,null,null).body().contains("\"loggedIn\":false"),"account logout clears snapshot");
         }
         System.out.println("PvP live tracker regression passed: "+assertions+" assertions");
+    }
+    private static void testItems(){
+        PvpTrackerItems reader=new PvpTrackerItems();
+        AtomicInteger lookups=new AtomicInteger();
+        java.util.function.IntFunction<ItemComposition> definitions=id->{
+            lookups.incrementAndGet();
+            if(id==999)return null;
+            return (ItemComposition)Proxy.newProxyInstance(ItemComposition.class.getClassLoader(),new Class<?>[]{ItemComposition.class},(o,m,args)->{
+                switch(m.getName()){
+                    case "getMembersName":return id==2?"Steel darts":"Iron scimitar";
+                    case "getName":return "Members object";
+                    case "getNote":return id==2?799:-1;
+                    case "isGeTradeable":return id==2;
+                    default:throw new UnsupportedOperationException(m.getName());
+                }
+            });
+        };
+        check(reader.aggregate(null,definitions)==null,"unknown container not empty");
+        check(reader.aggregate(new Item[0],definitions).isEmpty(),"observed empty container");
+        List<PvpTrackerItems.Entry> entries=reader.aggregate(new Item[]{new Item(-1,1),new Item(100,0),null,new Item(1,1),new Item(2,120),new Item(2,80),new Item(999,3)},definitions);
+        check(entries.size()==3,"ignore empty slots and zero-quantity placeholders");
+        check(entries.get(1).id==2&&entries.get(1).quantity==200,"aggregate duplicate item IDs");
+        check(entries.get(1).name.equals("Steel darts")&&entries.get(1).noted&&entries.get(1).geTradeable,"metadata and noted state");
+        check(entries.get(0).name.equals("Iron scimitar")&&!entries.get(0).noted&&!entries.get(0).geTradeable,"unnoted and GE state");
+        check(entries.get(2).name.equals("Item #999")&&entries.get(2).quantity==3&&entries.get(2).geTradeable==null,"preserve unresolved ID and quantity without false metadata");
+        int before=lookups.get();
+        reader.aggregate(new Item[]{new Item(1,1),new Item(2,2),new Item(999,1)},definitions);
+        check(lookups.get()==before+1,"known metadata cached, missing definition retried");
+        List<PvpTrackerItems.Entry> large=reader.aggregate(new Item[]{new Item(2,Integer.MAX_VALUE),new Item(2,Integer.MAX_VALUE)},definitions);
+        check(large.get(0).quantity==2L*Integer.MAX_VALUE,"quantity aggregation does not overflow int");
+        PvpTrackerItems.Bank bank=new PvpTrackerItems.Bank();
+        check(bank.entries()==null&&bank.coins()==null&&bank.observedAt()==null,"unobserved bank not zero");
+        bank.observe(entries,1234,100L);
+        check(bank.entries().size()==3&&bank.coins()==1234&&bank.observedAt()==100L,"bank observation stored atomically");
+        bank.observe(null,0,200L);
+        check(bank.entries().size()==3&&bank.coins()==1234&&bank.observedAt()==100L,"unavailable bank does not erase last observation");
+        bank.observe(List.of(),0,300L);
+        check(bank.entries().isEmpty()&&bank.coins()==0&&bank.observedAt()==300L,"known empty bank replaces prior data");
+        bank.reset();
+        check(bank.entries()==null&&bank.coins()==null&&bank.observedAt()==null,"account reset removes bank cache");
+        reader.reset();before=lookups.get();
+        reader.aggregate(new Item[]{new Item(1,1)},definitions);
+        check(lookups.get()==before+1,"reset clears metadata");
     }
     private static HttpResponse<String> get(HttpClient client,URI uri,String auth,String origin,String site)throws Exception{
         HttpRequest.Builder b=HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(3));if(auth!=null)b.header("Authorization",auth);if(origin!=null)b.header("Origin",origin);if(site!=null)b.header("Sec-Fetch-Site",site);return client.send(b.build(),HttpResponse.BodyHandlers.ofString());
