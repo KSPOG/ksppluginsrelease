@@ -1,606 +1,280 @@
 package net.runelite.client.plugins.microbot.kspvpaccountbuilder;
 
 import com.google.inject.Provides;
+import java.awt.BasicStroke;
+import java.awt.Desktop;
+import java.net.URI;
+import javax.swing.JOptionPane;
+import javax.swing.JTextField;
 import java.awt.Color;
 import java.awt.Graphics2D;
-import java.awt.BasicStroke;
+import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.util.EnumMap;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.EnumSet;
 import java.util.Map;
-import java.util.Set;
 import javax.inject.Inject;
 import javax.swing.SwingUtilities;
-import net.runelite.api.*;
+import net.runelite.api.ChatMessageType;
+import net.runelite.api.Client;
+import net.runelite.api.GameState;
+import net.runelite.api.MenuEntry;
+import net.runelite.api.Skill;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
-import net.runelite.api.events.StatChanged;
-import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.events.MenuOpened;
-import net.runelite.api.widgets.Widget;
-import net.runelite.api.widgets.WidgetInfo;
+import net.runelite.api.events.MenuOptionClicked;
+import net.runelite.api.events.StatChanged;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
-import net.runelite.client.game.ItemManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
-import net.runelite.client.plugins.PluginManager;
-import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
-import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
-import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.NavigationButton;
 
+/** The original entry point and config group are retained for Source Loader upgrades. */
 @PluginDescriptor(
-    name = "[KSP] PvP Account Builder",
-    description = "Pure account progression, protected XP monitoring, quests, requirements, funding and shortest-path previews (manual movement).",
-    tags = {"ksp","pvp","pure","account","quest","shortest path"},
-    authors = {"KSP"},
-    version = KspPvpAccountBuilderPlugin.VERSION,
-    minClientVersion = "2.6.74",
-    enabledByDefault = false,
-    isExternal = true
+    name="[KSP] PvP XP Guard",
+    description="Prevents known unwanted Attack, Defence and Prayer XP actions; monitors exact protected XP per account.",
+    tags={"ksp","pvp","pure","xp","guard","attack styles"},
+    authors={"KSP"}, version=KspPvpAccountBuilderPlugin.VERSION,
+    minClientVersion="2.6.74", enabledByDefault=false, isExternal=true
 )
 public class KspPvpAccountBuilderPlugin extends Plugin
 {
-    public static final String VERSION="1.1.9";
-    private static final String BASELINE="protectedXpV1";
-    // Verified against Rs2Combat#setAutoRetaliate in Microbot 2.6.74: varp 172 = 1 when off.
-    private static final int AUTO_RETALIATE_VARP=172;
-
+    public static final String VERSION="1.2.1";
+    private final PvpTrackerSnapshot trackerSnapshot=new PvpTrackerSnapshot();
+    private volatile PvpTrackerBridge trackerBridge;
     @Inject private Client client;
     @Inject private ClientThread clientThread;
     @Inject private ConfigManager configManager;
     @Inject private PvpBuildConfig config;
     @Inject private ClientToolbar toolbar;
-    @Inject private PluginManager pluginManager;
-    @Inject private ItemManager itemManager;
-    private final PvpCrabTrainer trainer=new PvpCrabTrainer();
-    private final PvpAutoProgress auto=new PvpAutoProgress();
-    private final PvpLampHandler lamps=new PvpLampHandler();
-    private final PvpLiveBank liveBank=new PvpLiveBank();
-    private final PvpBankAssistant bankAssistant=new PvpBankAssistant();
-    private volatile String preventiveStatus="XP blocker: waiting for login",lastBlocked="";
-    private long nextBlockMessage;
-    private PvpCompanionHandoff companion;
-    private boolean autoWasEnabled;
-    private Map<Integer,Long> prices=Map.of();
-    private long nextPriceRefresh;
-    private Map<Integer,Integer> saleInventory=Map.of(),saleBank=Map.of();
-    private Set<Integer> saleEquipped=Set.of();
-    private Map<Integer,Long> salePrices=Map.of();
-    private PvpSalePlan cachedSales=PvpSalePlan.UNKNOWN;
 
-
-    private volatile PvpBuildPanel panel;
-    private volatile PvpTravel travel;
     private volatile boolean running;
+    private volatile long lifecycle;
+    private volatile PvpXpGuardPanel panel;
     private NavigationButton navigation;
     private String profile;
-    private Map<Skill,Integer> baseline=Map.of();
-    private volatile PvpProgress.Snapshot snapshot;
-    private volatile PvpProgress.XpAcknowledgement xpAcknowledgement;
-    private volatile String xpAcknowledgementStatus="";
-    private volatile String safety="Log in";
-    private boolean refreshPending;
+    private Map<Skill,Integer> baseline=Map.of(),lastObserved=Map.of();
+    private String lastBlocked="",notice="";
+    private long blockedClicks,nextBlockMessage;
+    private volatile View view=View.waiting();
 
-    @Provides PvpBuildConfig provideConfig(ConfigManager manager) { return manager.getConfig(PvpBuildConfig.class); }
+    @Provides PvpBuildConfig provideConfig(ConfigManager manager){return manager.getConfig(PvpBuildConfig.class);}
 
-    @Override protected void startUp()
-    {
-        running=true;
-        autoWasEnabled=config.autoAdvance();
-        auto.reset("Waiting for account state");lamps.reset();
-        travel=new PvpTravel(pluginManager,configManager);
-        companion=new PvpCompanionHandoff(pluginManager);
-        SwingUtilities.invokeLater(() -> {
-            if(!running) return;
-            panel=new PvpBuildPanel(this,config);
-            navigation=NavigationButton.builder().tooltip("KSP PvP Builder").priority(7).icon(icon()).panel(panel).build();
+    @Override protected void startUp(){
+        running=true;long generation=++lifecycle;
+        resetAccount();view=View.waiting();
+        SwingUtilities.invokeLater(()->{
+            if(!running||lifecycle!=generation)return;
+            PvpXpGuardPanel next=new PvpXpGuardPanel(this);
+            panel=next;
+            navigation=NavigationButton.builder().tooltip("KSP PvP XP Guard").priority(7).icon(icon()).panel(next).build();
             toolbar.addNavigation(navigation);
+            next.update(view);
+        });
+        clientThread.invokeLater(()->{if(running&&lifecycle==generation)refresh();});
+    }
+
+    @Override protected void shutDown(){
+        running=false;++lifecycle;stopTracker();resetAccount();view=View.waiting();
+        PvpXpGuardPanel old=panel;panel=null;
+        SwingUtilities.invokeLater(()->{
+            if(old!=null&&navigation!=null&&navigation.getPanel()==old){toolbar.removeNavigation(navigation);navigation=null;}
         });
     }
 
-    @Override protected void shutDown()
-    {
-        running=false;
-        liveBank.reset();bankAssistant.reset();lastBlocked="";
-        auto.reset("Stopped");lamps.reset();
-        if(companion!=null)companion.reset();
-        trainer.stop("Trainer stopped");
-        PvpTravel old=travel;
-        travel=null;
-        if(old!=null) old.close();
-        snapshot=null;profile=null;baseline=Map.of();safety="Stopped";
-        xpAcknowledgement=null;xpAcknowledgementStatus="";
-        SwingUtilities.invokeLater(() -> {
-            if(navigation!=null) toolbar.removeNavigation(navigation);
-            navigation=null;panel=null;
-        });
+    public void prepareHotUnload(){shutDown();}
+
+    private void resetAccount(){
+        profile=null;baseline=Map.of();lastObserved=Map.of();lastBlocked="";notice="";blockedClicks=0;nextBlockMessage=0;
+        trackerSnapshot.reset();
     }
 
-    public void prepareHotUnload() { shutDown(); }
-
-    @Subscribe public void onGameTick(GameTick event) { if(running) refresh(); }
-
-    @Subscribe public void onGameStateChanged(GameStateChanged event)
-    {
-        if(!running) return;
-        if(event.getGameState()!=GameState.LOGGED_IN) {
-            profile=null;baseline=Map.of();snapshot=null;safety="Not logged in";
-            liveBank.reset();bankAssistant.reset();lastBlocked="";preventiveStatus="XP blocker: waiting for login";
-            xpAcknowledgement=null;xpAcknowledgementStatus="";
-            auto.reset(safety);lamps.reset();
-            if(companion!=null)companion.reset();
-            trainer.stop(safety);
-            PvpTravel t=travel;if(t!=null)t.cancel(safety);
-            publish();
+    @Subscribe public void onGameTick(GameTick event){if(running)refresh();}
+    @Subscribe public void onGameStateChanged(GameStateChanged event){
+        if(!running)return;
+        if(event.getGameState()!=GameState.LOGGED_IN){
+            // Region loading is not a new account/session. Preserve the observed XP and counter.
+            if(event.getGameState()!=GameState.LOADING)resetAccount();
+            publish(View.waiting());
         }
     }
-
-    @Subscribe public void onStatChanged(StatChanged event)
-    {
-        if(!running || profile==null || !PvpProgress.PROTECTED.contains(event.getSkill())) return;
-        Integer old=baseline.get(event.getSkill());
-        if(old!=null && event.getXp()>old) {
-            trainer.stop(event.getSkill().getName()+" XP increased; protected baseline violated.");
-            PvpTravel t=travel;if(t!=null)t.cancel(event.getSkill().getName()+" XP increased; protected baseline violated.");
-        }
+    @Subscribe public void onStatChanged(StatChanged event){
+        if(running&&PvpXpBaseline.PROTECTED.contains(event.getSkill()))refresh();
     }
 
+    private boolean loggedIn(){return running&&client.getGameState()==GameState.LOGGED_IN;}
+
+    /** Independent of baseline, sidebar, configuration of the old builder, and other plugins. */
     @Subscribe(priority=1000)
-    public void onMenuOptionClicked(MenuOptionClicked event)
-    {
-        if(!running||!config.preventProtectedXp()||client.getGameState()!=GameState.LOGGED_IN)return;
-        String reason;
-        try { reason=PvpXpGuard.blockClick(client,event); }
-        catch(RuntimeException|LinkageError e) {
-            // A recognizable high-risk action must fail closed even if metadata becomes unavailable.
-            String action=PvpXpGuard.normalized(event.getMenuOption());
-            if(!Set.of("attack","bury","scatter","cast","offer","sacrifice","worship","cremate").contains(action))return;
-            event.consume();reason="Could not verify protected XP safety.";
-        }
+    public void onMenuOptionClicked(MenuOptionClicked event){
+        if(!loggedIn())return;
+        String reason=PvpXpGuard.blockClick(client,event,config.allowSafeAutoRetaliate());
         if(reason.isEmpty())return;
-        lastBlocked=reason;
+        blockedClicks++;lastBlocked=reason;
         long now=System.nanoTime();
-        if(now-nextBlockMessage>=0){
-            nextBlockMessage=now+3_000_000_000L;
-            try {client.addChatMessage(ChatMessageType.GAMEMESSAGE,"","[KSP XP Guard] "+reason,null);}catch(RuntimeException ignored){}
-        }
-        publish();
+        if(nextBlockMessage==0||now-nextBlockMessage>=0){nextBlockMessage=now+3_000_000_000L;chat("Blocked: "+reason);}
+        refresh();
     }
 
     @Subscribe(priority=-1000)
-    public void onMenuOpened(MenuOpened event)
-    {
-        if(!running||!config.preventProtectedXp()||client.getGameState()!=GameState.LOGGED_IN)return;
+    public void onMenuOpened(MenuOpened event){
+        if(!loggedIn()||!config.hideUnsafeOptions())return;
         try {
             MenuEntry[] current=client.getMenuEntries();
-            MenuEntry[] filtered=PvpXpGuard.filter(client,current);
+            MenuEntry[] filtered=PvpXpGuard.filter(client,current,config.allowSafeAutoRetaliate());
+            // Never make unsafe entries visible just because every supplied entry was rejected.
             if(filtered!=current){client.setMenuEntries(filtered);event.setMenuEntries(filtered);}
-        }catch(RuntimeException|LinkageError ignored){/* final click guard remains active */}
+        }catch(RuntimeException|LinkageError ignored){/* final click guard remains available */}
     }
 
-    private void refresh()
-    {
-        if(client.getGameState()!=GameState.LOGGED_IN || client.getLocalPlayer()==null) return;
+    private Map<Skill,Integer> protectedXp(){
+        if(client.getLocalPlayer()==null)return Map.of();
+        Map<Skill,Integer> xp=new EnumMap<>(Skill.class);
+        for(Skill skill:PvpXpBaseline.PROTECTED){
+            int level=client.getRealSkillLevel(skill),value=client.getSkillExperience(skill);
+            if(level<1||value<0)return Map.of();
+            xp.put(skill,value);
+        }
+        return PvpXpBaseline.valid(xp)?Map.copyOf(xp):Map.of();
+    }
+
+    private void refresh(){
+        if(!loggedIn()){publish(View.waiting());return;}
         try {
-            Map<Skill,Integer> xp=new EnumMap<>(Skill.class), levels=new EnumMap<>(Skill.class);
-            for(Skill skill:Skill.values()) {
-                if(skill==Skill.OVERALL)continue;
-                xp.put(skill,client.getSkillExperience(skill));
-                levels.put(skill,client.getRealSkillLevel(skill));
+            String key=configManager.getRSProfileKey();Map<Skill,Integer> xp=protectedXp();
+            if(key==null||key.isBlank()||!PvpXpBaseline.valid(xp)){
+                publish(new View(true,"Waiting for account XP",false,"",false,Map.of(),Map.of(),null,blockedClicks,lastBlocked,notice));return;
             }
-            String key=configManager.getRSProfileKey();
-            String guard="";
-            if(key==null || key.isBlank()) {
-                profile=null;baseline=Map.of();xpAcknowledgementStatus="";liveBank.reset();bankAssistant.reset();
-                guard="Waiting for RuneScape profile; protected XP baseline not yet established.";
-            } else if(!key.equals(profile)) {
-                PvpTravel t=travel;if(t!=null)t.cancel("Account/profile changed; select Show path again.");
-                trainer.stop("Account/profile changed");
-                auto.reset("Account/profile changed");lamps.reset();
-                if(companion!=null)companion.reset();
-                xpAcknowledgement=null;xpAcknowledgementStatus="";
-                liveBank.reset();bankAssistant.reset();lastBlocked="";
-                profile=key;
-                String stored=configManager.getRSProfileConfiguration(PvpBuildConfig.GROUP,BASELINE);
-                if(stored==null) {
-                    // Establish the baseline only once per authenticated profile, with real skill data loaded.
-                    boolean valid=true;
-                    for(Skill skill:PvpProgress.PROTECTED) valid &= levels.get(skill)>0 && xp.get(skill)>=0;
-                    if(!valid)profile=null;
-                    if(valid) {
-                        stored=PvpProgress.encodeBaseline(xp);
-                        configManager.setRSProfileConfiguration(PvpBuildConfig.GROUP,BASELINE,stored);
-                        // Verify persisted value before enabling travel.
-                        stored=configManager.getRSProfileConfiguration(PvpBuildConfig.GROUP,BASELINE);
-                    }
+            if(!key.equals(profile)){
+                resetAccount();profile=key;
+                String stored=configManager.getRSProfileConfiguration(PvpBuildConfig.GROUP,PvpXpBaseline.KEY);
+                if(stored==null){
+                    configManager.setRSProfileConfiguration(PvpBuildConfig.GROUP,PvpXpBaseline.KEY,PvpXpBaseline.encode(xp));
+                    stored=configManager.getRSProfileConfiguration(PvpBuildConfig.GROUP,PvpXpBaseline.KEY);
                 }
-                baseline=PvpProgress.parseBaseline(stored);
+                baseline=PvpXpBaseline.parse(stored);
+                lastObserved=baseline;
             }
-            if(guard.isEmpty()) guard=PvpProgress.freezeViolation(baseline,xp);
-            xpAcknowledgement=PvpProgress.xpAcknowledgement(profile,baseline,xp);
-            Set<Quest> known=EnumSet.noneOf(Quest.class), done=EnumSet.noneOf(Quest.class);
-            for(PvpTask task:PvpCatalog.TASKS) {
-                if(task.quest!=null) readQuest(task.quest,known,done);
-                for(Quest q:task.prerequisites)readQuest(q,known,done);
+            // Compare against the last tick as well as the persistent baseline; a real increase is
+            // reported even if the player already acknowledged an older incident.
+            if(PvpXpBaseline.matchesOrIncreased(lastObserved,xp)){
+                String change=PvpXpBaseline.changes(lastObserved,xp);
+                if(!change.isEmpty())chat("WARNING: "+change+". XP cannot be undone. Check your actions and style.");
             }
-            ItemContainer inventory=client.getItemContainer(InventoryID.INVENTORY);
-            Map<Integer,Integer> bankStock=new HashMap<>();
-            PvpCashBalance cash=readCash(inventory,bankStock);
-            Set<WorldType> world=client.getWorldType();
-            snapshot=new PvpProgress.Snapshot(levels,xp,done,known,world.contains(WorldType.MEMBERS),cash,
-                client.getLocalPlayer().getCombatLevel(),guard,client.getLocalPlayer().getWorldLocation(),readSupplies(inventory,bankStock),client.getVarpValue(net.runelite.api.VarPlayer.QUEST_POINTS));
-            safety=travelSafety(guard,world);
+            lastObserved=xp;
             String style=PvpXpGuard.currentStyle(client);
-            preventiveStatus=config.preventProtectedXp()?"XP blocker: active · "+(style.isEmpty()?"Unknown style":style.replace('_',' ')):"XP blocker: disabled";
-            PvpTravel t=travel;
-            if(config.autoAdvance()!=autoWasEnabled) {
-                autoWasEnabled=config.autoAdvance();
-                auto.reset(autoWasEnabled?"Auto progression resumed":"Auto progression paused");lamps.reset();
-                if(t!=null)t.cancel("Auto progression mode changed");
-                trainer.stop("Auto progression mode changed");
-            }
-            // A visual path does not own movement or combat. Only an explicitly started trainer
-            // needs exclusive access.
-            boolean exclusive=trainer.active();
-            String handoff=exclusive&&companion!=null?companion.block(config.autoAdvance()):"";
-            if(!handoff.isEmpty()) {
-                if(t!=null&&t.busy())t.cancel("Companion hand-off: "+handoff);
-                if(trainer.active())trainer.stop("Companion hand-off");
-                auto.resumeAfterInterruption(handoff);
-            }
-            if(t!=null)t.tick(snapshot,config,safety);
-            boolean rewardOpen=PvpLampHandler.rewardOpen(client);
-            if(!rewardOpen&&handoff.isEmpty())trainer.tick(client,snapshot,config,safety,false);
-            boolean otherFighter=companion!=null&&companion.busy();
-            boolean lampBusy=otherFighter&&rewardOpen;
-            if(lampBusy&&config.autoAdvance()&&config.autoXpLamps()&&companion!=null)companion.block(true);
-            if(!lampBusy)lampBusy=lamps.tick(client,snapshot,config,safety,Rs2Walker.getCurrentTarget()!=null,trainer.active()||otherFighter,interfaceOpen());
-            if(!lampBusy&&t!=null&&config.autoAdvance()){
-                bankAssistant.tick(client,snapshot,config,auto.task(),PvpProgress.recommend(snapshot,config),
-                    safety.isEmpty()&&Rs2Walker.getCurrentTarget()==null&&!trainer.active()&&!otherFighter&&handoff.isEmpty());
-                auto.tick(snapshot,config,safety,interfaceOpen(),autoActions(t));
-            }else bankAssistant.reset();
-        } catch(RuntimeException ex) {
-            snapshot=null;xpAcknowledgement=null;safety="Could not read account state: "+ex.getClass().getSimpleName();
-            auto.reset(safety);
-            trainer.stop(safety);
-            PvpTravel t=travel;if(t!=null)t.cancel(safety);
-        }
-        publish();
-    }
-
-    private boolean visible(WidgetInfo id)
-    {
-        Widget w=client.getWidget(id);
-        return w!=null&&!w.isHidden();
-    }
-
-    private boolean interfaceOpen()
-    {
-        return visible(WidgetInfo.BANK_CONTAINER)||visible(WidgetInfo.GRAND_EXCHANGE_WINDOW_CONTAINER)
-            ||visible(WidgetInfo.DIALOG_OPTION)||visible(WidgetInfo.DIALOG_NPC_TEXT)
-            ||visible(WidgetInfo.DIALOG_PLAYER_TEXT)||visible(WidgetInfo.DIALOG_SPRITE_TEXT)
-            ||visible(WidgetInfo.LEVEL_UP);
-    }
-
-    private PvpAutoProgress.Actions autoActions(PvpTravel t)
-    {
-        return new PvpAutoProgress.Actions() {
-            public boolean travelling(){return t.busy();}
-            public boolean training(){return trainer.active();}
-            public String routeBlock(){return t.blockReason();}
-            public boolean request(PvpTask task,PvpTask.Waypoint wp) {
-                return snapshot!=null&&safety.isEmpty()&&PvpProgress.evaluate(task,snapshot,config).status==PvpProgress.Status.READY
-                    &&t.request(task,wp,snapshot.location);
-            }
-            public void cancelTravel(String reason){t.cancel(reason);}
-            public void stopTraining(String reason){trainer.stop(reason);}
-            public boolean crabNearby() {
-                return snapshot!=null&&PvpSprintPolicy.inCrabArea(snapshot.location)&&PvpCrabTrainer.nearby(client,snapshot.location);
-            }
-        };
-    }
-
-    /** Use Microbot's existing per-profile bank mirror; never add a live bank container to it. */
-    private PvpCashBalance readCash(ItemContainer inventory,Map<Integer,Integer> stock)
-    {
-        long carried=0;
-        if(inventory!=null)for(Item item:inventory.getItems())
-            if(item!=null&&item.getId()==ItemID.COINS&&item.getQuantity()>0)carried+=item.getQuantity();
-        if(profile==null||!profile.equals(configManager.getRSProfileKey()))
-            return new PvpCashBalance(carried,0,false);
-        try {
-            boolean bankOpen=visible(WidgetInfo.BANK_CONTAINER);
-            boolean captured=bankOpen&&liveBank.capture(profile,client.getItemContainer(InventoryID.BANK));
-            PvpCashBalance current=liveBank.balance(profile,carried,stock,captured);
-            if(current!=null){
-                if(!profile.equals(configManager.getRSProfileKey())){stock.clear();return new PvpCashBalance(carried,0,false);}
-                return current;
-            }
-            // In 2.6.74 this checks the active RuneScape profile and world profile type,
-            // restores persisted data if necessary, and is a no-op on an already loaded mirror.
-            Rs2Bank.restoreBankMirrorCache();
-            if(!Rs2Bank.hasBankMirrorSnapshot())return new PvpCashBalance(carried,0,false);
-            long banked=0;
-            for(Rs2ItemModel item:Rs2Bank.bankItems()) {
-                if(item==null||item.getId()<=0||item.getQuantity()<=0)continue;
-                if(item.getId()==ItemID.COINS)banked+=item.getQuantity();
-                else stock.merge(item.getId(),item.getQuantity(),(a,b)->(int)Math.min(Integer.MAX_VALUE,(long)a+b));
-            }
-            if(!profile.equals(configManager.getRSProfileKey())){stock.clear();return new PvpCashBalance(carried,0,false);}
-            return new PvpCashBalance(carried,banked,true);
-        } catch(RuntimeException|LinkageError ex) {
-            // Bank cache unavailable: retain inventory funds, never invent a bank balance.
-            stock.clear();
-            return new PvpCashBalance(carried,0,false);
+            boolean retaliation=PvpXpGuard.retaliationOn(client);
+            String risk=PvpXpGuard.combatRisk(client,"",config.allowSafeAutoRetaliate());
+            if(retaliation&&!risk.isEmpty())risk="Auto-retaliate ON: stop combat and turn it off. "+risk;
+            publish(new View(true,style.isEmpty()?"Unknown":style.replace('_',' '),retaliation,risk,true,
+                baseline,xp,PvpXpBaseline.acknowledgement(profile,baseline,xp),blockedClicks,lastBlocked,notice));
+        }catch(RuntimeException|LinkageError failure){
+            publish(new View(true,"Unavailable",false,"Cannot verify combat or account state. Recheck before fighting.",false,
+                Map.of(),Map.of(),null,blockedClicks,lastBlocked,notice));
         }
     }
 
-    private PvpSprintSupplies readSupplies(ItemContainer inventory,Map<Integer,Integer> bankStock)
-    {
-        ItemContainer equipment=client.getItemContainer(InventoryID.EQUIPMENT);
-        if(inventory==null||equipment==null)return PvpSprintSupplies.UNKNOWN;
-        Map<Integer,Integer> items=new HashMap<>(),inventoryOnly=new HashMap<>();
-        Set<Integer> equipped=new HashSet<>();
-        for(ItemContainer container:new ItemContainer[]{inventory,equipment})
-            for(Item item:container.getItems())if(item!=null&&item.getId()>0&&item.getQuantity()>0) {
-                items.merge(item.getId(),item.getQuantity(),(a,b)->(int)Math.min(Integer.MAX_VALUE,(long)a+b));
-                if(container==inventory)inventoryOnly.merge(item.getId(),item.getQuantity(),(a,b)->(int)Math.min(Integer.MAX_VALUE,(long)a+b));
-                else equipped.add(item.getId());
-            }
-        long now=System.nanoTime();
-        Set<Integer> priced=new HashSet<>(PvpShoppingPlan.PRICE_IDS);
-        priced.addAll(inventoryOnly.keySet());priced.addAll(bankStock.keySet());priced.remove(ItemID.COINS);
-        if(prices.isEmpty()||now-nextPriceRefresh>=0||!prices.keySet().containsAll(priced)) {
-            Map<Integer,Long> fresh=now-nextPriceRefresh>=0?new HashMap<>():new HashMap<>(prices);
-            for(int id:priced)if(!fresh.containsKey(id)) {
-                try {
-                    // Unknown/untradeable quest items remain checklist entries only.
-                    net.runelite.api.ItemComposition definition=client.getItemDefinition(id);
-                    fresh.put(id,definition!=null&&definition.isGeTradeable()?(long)Math.max(0,itemManager.getItemPrice(id)):0L);
-                }
-                catch(RuntimeException ignored) {fresh.put(id,0L);}
-            }
-            prices=Map.copyOf(fresh);if(now-nextPriceRefresh>=0)nextPriceRefresh=now+30_000_000_000L;
-        }
-        if(!cachedSales.known||salePrices!=prices||!saleInventory.equals(inventoryOnly)||!saleBank.equals(bankStock)||!saleEquipped.equals(equipped)) {
-            cachedSales=PvpSalePlan.inspect(client,inventoryOnly,bankStock,equipped,prices);
-            saleInventory=Map.copyOf(inventoryOnly);saleBank=Map.copyOf(bankStock);saleEquipped=Set.copyOf(equipped);salePrices=prices;
-        }
-        return new PvpSprintSupplies(items,prices,true,bankStock,cachedSales);
+    private void chat(String message){
+        if(config.chatWarnings())try{client.addChatMessage(ChatMessageType.GAMEMESSAGE,"","[KSP XP Guard] "+message,null);}catch(RuntimeException ignored){}
     }
 
-    private void readQuest(Quest q,Set<Quest> known,Set<Quest> done)
-    {
-        if(known.contains(q))return;
-        try {
-            QuestState state=q.getState(client);
-            if(state!=null) { known.add(q);if(state==QuestState.FINISHED)done.add(q); }
-        } catch(RuntimeException ignored) { /* Unknown quest state remains locked. */ }
-    }
-
-    private String travelSafety(String guard,Set<WorldType> world)
-    {
-        if(!guard.isEmpty())return guard;
-        if(WorldType.isPvpWorld(world) || WorldType.isDeadmanWorld(world) || WorldType.isHighRiskWorld(world)
-            || world.contains(WorldType.BOUNTY) || world.contains(WorldType.PVP_ARENA) || world.contains(WorldType.LAST_MAN_STANDING))
-            return "Path preview disabled in PvP/high-risk worlds.";
-        if(client.getVarbitValue(Varbits.IN_WILDERNESS)>0)return "Path preview disabled while in Wilderness.";
-        if(client.getVarpValue(AUTO_RETALIATE_VARP)!=1)return "Disable auto-retaliate before showing a path.";
-        if(Rs2Walker.config==null || !Rs2Walker.config.avoidWilderness())return "Enable Avoid Wilderness in Shortest Path.";
-        return "";
-    }
-
-    // EDT calls are forwarded to the client thread; always validate a fresh snapshot first.
-    void requestTravel(PvpTask task,PvpTask.Waypoint waypoint)
-    {
-        clientThread.invokeLater(() -> {
-            if(!running)return;
-            refresh();
-            PvpTravel t=travel;
-            if(t==null)return;
-            if(snapshot==null || !safety.isEmpty()) { t.cancel(safety); }
-            else if(trainer.active()) {t.cancel("Stop optional trainer before showing a path");}
-            else {
-                PvpProgress.Result result=PvpProgress.evaluate(task,snapshot,config);
-                if(result.status!=PvpProgress.Status.READY) t.cancel(result.detail);
-                else if(t.request(task,waypoint,snapshot.location)&&auto.task()==task)auto.adoptWaypoint(task,waypoint);
-            }
-            publish();
-        });
-    }
-
-    void setQuestGuide(boolean enable,PvpTask target)
-    {
-        clientThread.invokeLater(() -> {
-            if(!running)return;
-            PvpTravel t=travel;if(t!=null)t.cancel("Quest guide changed");
-            trainer.stop("Quest guide changed");auto.reset("Quest guide changed");
-            configManager.setConfiguration(PvpBuildConfig.GROUP,"guideQuest",target!=null&&target.quest!=null?target.id:"");
-            configManager.setConfiguration(PvpBuildConfig.GROUP,"questGuide",enable);
-            if(enable){configManager.setConfiguration(PvpBuildConfig.GROUP,"autoAdvance",true);autoWasEnabled=true;}
-            if(client.getGameState()==GameState.LOGGED_IN)refresh();else publish();
-        });
-    }
-
-    void showQuestHelperStep(PvpTask task)
-    {
-        clientThread.invokeLater(() -> {
-            if(!running||task==null||task.quest==null)return;
-            boolean follow=config.autoAdvance()&&auto.task()==task;
-            refresh();
-            PvpTravel t=travel;if(t==null)return;
-            if(snapshot==null||!safety.isEmpty()||PvpProgress.evaluate(task,snapshot,config).status!=PvpProgress.Status.READY) {
-                t.cancel("Quest requirements or travel safety not satisfied");publish();return;
-            }
-            if(trainer.active()){t.cancel("Stop optional trainer before showing a path");publish();return;}
+    /** Only an explicit user acknowledgement of the exact displayed incident updates a baseline. */
+    void acknowledge(PvpXpBaseline.Acknowledgement expected){
+        if(expected==null)return;
+        long generation=lifecycle;
+        clientThread.invokeLater(()->{
+            if(!loggedIn()||lifecycle!=generation)return;
             try {
-                PvpTask.Waypoint wp=PvpQuestHelperBridge.resolve(pluginManager,client,task);
-                if(t.request(task,wp,snapshot.location)&&follow)auto.adoptWaypoint(task,wp);
-            } catch(RuntimeException|LinkageError ex){t.cancel(ex.getMessage()==null?"Quest Helper step unavailable":ex.getMessage());}
-            publish();
-        });
-    }
-
-    void setMembership(PvpBuildConfig.Membership membership)
-    {
-        clientThread.invokeLater(() -> {
-            if(!running)return;
-            PvpTravel t=travel;if(t!=null)t.cancel("Account mode changed; select Show path again.");
-            trainer.stop("Account mode changed");
-            auto.reset("Account mode changed");
-            configManager.setConfiguration(PvpBuildConfig.GROUP,"membership",membership);
-            if(client.getGameState()==GameState.LOGGED_IN)refresh();else publish();
-        });
-    }
-
-    void setSprint(boolean enabled)
-    {
-        clientThread.invokeLater(() -> {
-            if(!running)return;
-            trainer.stop("Sprint mode changed.");
-            auto.reset("Sprint mode changed.");
-            PvpTravel t=travel;if(t!=null)t.cancel("Sprint mode changed.");
-            configManager.setConfiguration(PvpBuildConfig.GROUP,"membershipSprint",enabled);
-            if(enabled)configManager.setConfiguration(PvpBuildConfig.GROUP,"membership",PvpBuildConfig.Membership.MEMBERS);
-            if(client.getGameState()==GameState.LOGGED_IN)refresh();else publish();
-        });
-    }
-
-    void startTrainer(PvpTask task)
-    {
-        clientThread.invokeLater(() -> {
-            if(!running)return;
-            pauseAuto("Manual trainer");
-            trainer.stop("Checking trainer prerequisites");
-            refresh();
-            PvpTravel t=travel;
-            if(snapshot==null||!safety.isEmpty()||t==null||t.busy()||companion!=null&&companion.busy()
-                ||task==null||!("gemrange".equals(task.id)||"gemstrength".equals(task.id))
-                ||PvpProgress.evaluate(task,snapshot,config).status!=PvpProgress.Status.READY) {
-                trainer.stop("Trainer unavailable: "+(safety.isEmpty()?"check selected crab task and travel":safety));
-            } else {
-                trainer.start(task.trainingSkill,snapshot,config);
-                trainer.tick(client,snapshot,config,safety,false);
-            }
-            publish();
-        });
-    }
-
-    void acknowledgeProtectedXp(PvpProgress.XpAcknowledgement confirmed)
-    {
-        clientThread.invokeLater(() -> {
-            if(!running)return;
-            if(confirmed==null||client.getGameState()!=GameState.LOGGED_IN||client.getLocalPlayer()==null
-                ||!confirmed.profile.equals(profile)||!confirmed.profile.equals(configManager.getRSProfileKey())) {
-                xpAcknowledgementStatus="XP acknowledgement rejected: account changed or logged out.";
-                publish();return;
-            }
-            try {
-                // Use the explicitly captured profile key so another account cannot be modified.
-                String stored=configManager.getConfiguration(PvpBuildConfig.GROUP,confirmed.profile,BASELINE);
-                Map<Skill,Integer> persisted=PvpProgress.parseBaseline(stored);
-                Map<Skill,Integer> live=new EnumMap<>(Skill.class);
-                for(Skill skill:PvpProgress.PROTECTED)live.put(skill,client.getSkillExperience(skill));
-                PvpProgress.XpAcknowledgement fresh=PvpProgress.xpAcknowledgement(confirmed.profile,persisted,live);
-                if(!confirmed.matches(fresh)||!confirmed.prior.equals(baseline)
-                    ||!confirmed.profile.equals(configManager.getRSProfileKey())) {
-                    xpAcknowledgementStatus="XP or profile changed. Review the current values and confirm again.";
-                    refresh();return;
+                String key=configManager.getRSProfileKey();Map<Skill,Integer> xp=protectedXp();
+                Map<Skill,Integer> persisted=PvpXpBaseline.parse(configManager.getRSProfileConfiguration(PvpBuildConfig.GROUP,PvpXpBaseline.KEY));
+                if(!expected.matches(key,persisted,xp)||!key.equals(profile)){
+                    notice="XP or account changed. Review the current incident and try again.";refresh();return;
                 }
-                String replacement=PvpProgress.encodeBaseline(confirmed.replacement);
-                configManager.setConfiguration(PvpBuildConfig.GROUP,confirmed.profile,BASELINE,replacement);
-                String saved=configManager.getConfiguration(PvpBuildConfig.GROUP,confirmed.profile,BASELINE);
-                if(!replacement.equals(saved)) {
-                    xpAcknowledgementStatus="Could not verify the saved protected XP baseline. Progress remains locked.";
-                    publish();return;
-                }
-                if(!confirmed.profile.equals(configManager.getRSProfileKey())) {
-                    xpAcknowledgementStatus="Saved for the confirmed account; active profile changed.";
-                    publish();return;
-                }
-                baseline=Map.copyOf(confirmed.replacement);
-                xpAcknowledgement=null;
-                String skill=confirmed.skill.getName();
-                xpAcknowledgementStatus="Accepted "+confirmed.after+" "+skill+" XP. Further gains remain blocked.";
-                auto.resumeAfterInterruption(skill+" XP acknowledged; re-evaluating progression");
-                trainer.stop(skill+" XP acknowledged");
-                PvpTravel t=travel;if(t!=null)t.cancel(skill+" XP acknowledged");
+                configManager.setRSProfileConfiguration(PvpBuildConfig.GROUP,PvpXpBaseline.KEY,PvpXpBaseline.encode(xp));
+                baseline=PvpXpBaseline.parse(configManager.getRSProfileConfiguration(PvpBuildConfig.GROUP,PvpXpBaseline.KEY));
+                notice=baseline.equals(xp)?"Incident acknowledged. Protection remains active.":"Unable to verify the saved baseline.";
                 refresh();
-            } catch(RuntimeException ex) {
-                xpAcknowledgementStatus="XP acknowledgement failed: "+ex.getClass().getSimpleName();
-                publish();
-            }
+            }catch(RuntimeException failure){notice="Unable to save acknowledgement.";refresh();}
         });
     }
 
-    void setAutoAdvance(boolean enabled)
-    {
-        clientThread.invokeLater(() -> {
-            if(!running)return;
-            if(!enabled)pauseAuto("Auto progression paused by user");
-            else {
-                configManager.setConfiguration(PvpBuildConfig.GROUP,"autoAdvance",true);
-                autoWasEnabled=true;auto.reset("Auto progression resumed");lamps.reset();
-                PvpTravel t=travel;if(t!=null)t.cancel("Automatic route restart");
-                trainer.stop("Automatic guide resumed");
-            }
-            if(client.getGameState()==GameState.LOGGED_IN)refresh();else publish();
-        });
+    private void publish(View next){
+        view=next;PvpXpGuardPanel target=panel;
+        if(target!=null)target.enqueue(next);
+        PvpTrackerBridge bridge=trackerBridge;
+        if(bridge!=null){
+            // Publish on the client thread; HTTP handlers only read immutable JSON snapshots.
+            if(!next.loggedIn||!next.verified){bridge.clear();return;}
+            try {
+                String json=trackerSnapshot.capture(client,configManager,profile,baseline,next);
+                if(json==null)bridge.clear();else bridge.publish(json,System.currentTimeMillis());
+            }catch(RuntimeException|LinkageError failure){bridge.clear();}
+        }
     }
 
-    private void pauseAuto(String reason)
-    {
-        if(config.autoAdvance())configManager.setConfiguration(PvpBuildConfig.GROUP,"autoAdvance",false);
-        autoWasEnabled=false;
-        auto.reset(reason);lamps.reset();
-        PvpTravel t=travel;if(t!=null)t.cancel(reason);
-        trainer.stop(reason);
-    }
-
-    void stopTrainer()
-    {
-        clientThread.invokeLater(() -> {
-            if(config.autoAdvance())pauseAuto("Auto progression paused by user");
-            trainer.stop("Trainer stopped by user; disengage if needed.");publish();
-        });
-    }
-
-    void stopTravel()
-    {
-        clientThread.invokeLater(() -> {
-            PvpTravel t=travel;if(t!=null)t.cancel("Path hidden by user");auto.hidePath();publish();
-        });
-    }
-
-    private synchronized void publish()
-    {
-        if(refreshPending)return;
-        refreshPending=true;
-        SwingUtilities.invokeLater(() -> {
-            synchronized(this) { refreshPending=false; }
-            PvpBuildPanel p=panel;PvpTravel t=travel;
-            if(running && p!=null && t!=null)p.update(snapshot,safety,t.status(),t.busy(),trainer.status(),trainer.active(),trainer.skill(),trainer.trainingGoal(),auto.task(),auto.waypoint(),auto.trainingGoal(),bankAssistant.status().isEmpty()?auto.status():bankAssistant.status(),xpAcknowledgement,xpAcknowledgementStatus,lamps.status(),preventiveStatus+(lastBlocked.isEmpty()?"":"<br>Last blocked: "+lastBlocked));
-        });
-    }
-
-    private static BufferedImage icon()
-    {
-        BufferedImage image=new BufferedImage(24,24,BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g=image.createGraphics();
+    /** Local server starts only in response to the explicit panel button. */
+    synchronized void openTracker(){
+        if(!running)return;
         try {
-            g.setColor(new Color(220,178,101));
-            g.setStroke(new BasicStroke(2.6f,BasicStroke.CAP_ROUND,BasicStroke.JOIN_ROUND));
-            g.drawLine(4,4,19,19);g.drawLine(20,4,5,19);
-            g.drawLine(2,7,7,2);g.drawLine(17,2,22,7);
-            g.drawLine(3,16,8,21);g.drawLine(16,21,21,16);
-        } finally { g.dispose(); }
-        return image;
+            if(trackerBridge==null)trackerBridge=new PvpTrackerBridge();
+            PvpTrackerBridge link=trackerBridge;URI uri=link.browserUri();
+            trackerStatus("Local tracker running on port "+PvpTrackerBridge.PORT+". Opening browser…",true);
+            clientThread.invokeLater(()->{if(running&&trackerBridge==link)refresh();});
+            Thread opener=new Thread(()->{
+                if(!running||trackerBridge!=link)return;
+                try {
+                    if(!Desktop.isDesktopSupported()||!Desktop.getDesktop().isSupported(Desktop.Action.BROWSE))throw new UnsupportedOperationException("Browser unavailable");
+                    Desktop.getDesktop().browse(uri);
+                    if(running&&trackerBridge==link)trackerStatus("Local tracker running. Reopen to reconnect.",true);
+                }catch(Exception|LinkageError unavailable){
+                    SwingUtilities.invokeLater(()->{
+                        if(!running||trackerBridge!=link)return;
+                        JTextField field=new JTextField(uri.toString(),26);field.setEditable(false);field.selectAll();
+                        JOptionPane.showMessageDialog(panel,new Object[]{"Copy this private local link into your browser:",field},"Open PvP Progress Tracker",JOptionPane.INFORMATION_MESSAGE);
+                        trackerStatus("Local tracker running. Open again for private link.",true);
+                    });
+                }
+            },"ksp-pvp-tracker-browser");opener.setDaemon(true);opener.start();
+        }catch(Exception|LinkageError failure){
+            // Keep the preventive guard active if the local port or HTTP runtime is unavailable.
+            trackerStatus("Could not start local tracker. Check port 8768 or use the manual HTML.",false);
+        }
+    }
+
+    synchronized void stopTracker(){
+        PvpTrackerBridge existing=trackerBridge;trackerBridge=null;
+        if(existing!=null)existing.close();
+        trackerSnapshot.reset();trackerStatus("Local tracker stopped. HTML progress is retained.",false);
+    }
+
+    private void trackerStatus(String text,boolean active){
+        PvpXpGuardPanel target=panel;
+        if(target!=null)SwingUtilities.invokeLater(()->{if(panel==target)target.trackerStatus(text,active);});
+    }
+
+    static final class View {
+        final boolean loggedIn,verified,retaliation;
+        final String style,risk,lastBlocked,notice;
+        final Map<Skill,Integer> baseline,xp;
+        final PvpXpBaseline.Acknowledgement acknowledgement;
+        final long blockedClicks;
+        View(boolean loggedIn,String style,boolean retaliation,String risk,boolean verified,Map<Skill,Integer> baseline,
+             Map<Skill,Integer> xp,PvpXpBaseline.Acknowledgement acknowledgement,long blockedClicks,String lastBlocked,String notice){
+            this.loggedIn=loggedIn;this.style=style;this.retaliation=retaliation;this.risk=risk;this.verified=verified;
+            this.baseline=Map.copyOf(baseline);this.xp=Map.copyOf(xp);this.acknowledgement=acknowledgement;
+            this.blockedClicks=blockedClicks;this.lastBlocked=lastBlocked;this.notice=notice;
+        }
+        static View waiting(){return new View(false,"Not logged in",false,"",false,Map.of(),Map.of(),null,0,"","");}
+    }
+
+    private static BufferedImage icon(){
+        BufferedImage image=new BufferedImage(24,24,BufferedImage.TYPE_INT_ARGB);Graphics2D g=image.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setColor(new Color(81,172,111));g.setStroke(new BasicStroke(2.2f,BasicStroke.CAP_ROUND,BasicStroke.JOIN_ROUND));
+        g.drawPolygon(new int[]{12,21,19,12,5,3},new int[]{2,5,15,22,15,5},6);
+        g.drawLine(7,12,10,15);g.drawLine(10,15,17,8);g.dispose();return image;
     }
 }
