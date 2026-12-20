@@ -235,6 +235,10 @@ final class PvpShoppingPlan
                 best=choose(best,candidate(null,DARTS[i],target,i,true));
             for(int i=0;i<BOWS.length;i++)if(level>=BOW_LEVELS[i]&&(i<4||members))
                 for(int j=0;j<=i+1;j++)best=choose(best,candidate(BOWS[i],ARROWS[j],target,j,false));
+            if(stock.total(TRAINING_SHORTBOW)>0&&stock.total(TRAINING_ARROWS)>0)
+                best=choose(best,candidate(item(TRAINING_SHORTBOW,"Training shortbow"),item(TRAINING_ARROWS,"Training arrows"),target,0,false));
+            if(members&&level>=28&&stock.total(DORGESHUUN_CROSSBOW)>0&&stock.total(BONE_BOLTS)>0)
+                best=choose(best,candidate(item(DORGESHUUN_CROSSBOW,"Dorgeshuun crossbow"),item(BONE_BOLTS,"Bone bolts"),target,3,false));
             if(best==null||best.shots==0){notes.add("Need usable ranged ammunition. No priced affordable loadout found.");return;}
             if(best.weapon!=null)gear(best.weapon,"Compatible Ranged weapon",true);
             int need=Math.max(0,best.shots-stock.quantity(best.ammo.id));
@@ -258,6 +262,8 @@ final class PvpShoppingPlan
             if(b==null)return a;if(a==null)return b;
             // Use existing compatible supplies when sufficient, otherwise maximize a bounded batch,
             // preferring inexpensive darts for sprint over spending for nominal weapon upgrades.
+            // Prefer a usable existing batch over purchasing a completely new loadout.
+            if((a.owned>=30)!=(b.owned>=30))return b.owned>=30?b:a;
             if(b.shots!=a.shots)return b.shots>a.shots?b:a;
             if((b.cost==0)!=(a.cost==0))return b.cost==0?b:a;
             if(b.owned!=a.owned)return b.owned>a.owned?b:a;

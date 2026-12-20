@@ -4,11 +4,17 @@ package net.runelite.client.plugins.microbot.kspvpaccountbuilder;
 final class PvpCashBalance
 {
     final long carried, banked;
-    final boolean bankKnown;
+    final boolean bankKnown,bankLive;
 
     PvpCashBalance(long carried,long banked,boolean bankKnown)
     {
+        this(carried,banked,bankKnown,false);
+    }
+
+    PvpCashBalance(long carried,long banked,boolean bankKnown,boolean bankLive)
+    {
         this.carried=Math.max(0,carried);
+        this.bankLive=bankKnown&&bankLive;
         this.bankKnown=bankKnown;
         this.banked=bankKnown?Math.max(0,banked):0;
     }

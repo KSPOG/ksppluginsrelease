@@ -66,6 +66,7 @@ final class PvpBuildPanel extends PluginPanel
     private boolean training,lastSprint;
     private final JLabel stats=new JLabel();
     private final JLabel lock=new JLabel();
+    private final JLabel preventiveStatus=new JLabel();
     private final JButton acceptXp=new JButton("Accept accidental XP");
     private final JLabel xpAcknowledgementStatus=new JLabel();
     private final JLabel lampStatus=new JLabel();
@@ -135,7 +136,7 @@ final class PvpBuildPanel extends PluginPanel
         put(actions,route,stopAllTravel,trainerStatus,stopAllTrainer,lampStatus);
         overview.add(actions);
         JPanel account=section("Account");
-        put(account,stats,lock,acceptXp,xpAcknowledgementStatus);
+        put(account,stats,lock,preventiveStatus,acceptXp,xpAcknowledgementStatus);
         overview.add(account);
         acceptXp.setVisible(false);xpAcknowledgementStatus.setVisible(false);
         acceptXp.addActionListener(e -> confirmXp());
@@ -266,7 +267,7 @@ final class PvpBuildPanel extends PluginPanel
             if(task!=null)LinkBrowser.browse("https://oldschool.runescape.wiki/w/"+task.reference);
         });
         rebuild();
-        update(null,safety,"Waiting for login",false,"Trainer idle",false,null,null,"Waiting for login",null,"","XP lamps: ready");
+        update(null,safety,"Waiting for login",false,"Trainer idle",false,null,null,"Waiting for login",null,"","XP lamps: ready","XP blocker: waiting for login");
     }
 
     private boolean visible(PvpTask task)
@@ -419,9 +420,10 @@ final class PvpBuildPanel extends PluginPanel
         }
     }
 
-    void update(PvpProgress.Snapshot newSnapshot,String newSafety,String travelStatus,boolean travelling,String newTrainerStatus,boolean trainerActive,PvpTask autoTask,PvpTask.Waypoint autoWaypoint,String progressionStatus,PvpProgress.XpAcknowledgement acknowledgement,String acknowledgementStatus,String xpLampStatus)
+    void update(PvpProgress.Snapshot newSnapshot,String newSafety,String travelStatus,boolean travelling,String newTrainerStatus,boolean trainerActive,PvpTask autoTask,PvpTask.Waypoint autoWaypoint,String progressionStatus,PvpProgress.XpAcknowledgement acknowledgement,String acknowledgementStatus,String xpLampStatus,String xpBlockerStatus)
     {
         snapshot=newSnapshot;safety=newSafety;busy=travelling;training=trainerActive;
+        label(preventiveStatus,html(xpBlockerStatus));
         pendingXp=acknowledgement;
         if(acknowledgement!=null)acceptXp.setText("Accept "+acknowledgement.skill.getName()+" XP");
         acceptXp.setVisible(acknowledgement!=null);
@@ -486,7 +488,7 @@ final class PvpBuildPanel extends PluginPanel
             label(funding,html("<b>"+(cash.bankKnown?"Total: ":"Known: ")+String.format("%,d",cash.total())+" GP</b>"
                 +(sprintMode?"":" / "+String.format("%,d",config.cashGoal()))
                 +"<br>Inventory: "+String.format("%,d",cash.carried)
-                +"<br>Bank: "+(cash.bankKnown?String.format("%,d",cash.banked)+" (last sync)":"Unknown — open bank")));
+                +"<br>Bank: "+(cash.bankKnown?String.format("%,d",cash.banked)+(snapshot.cash.bankLive?" (live)":" (last sync)"):"Unknown — open bank")));
             label(supplyAdvice,sprintMode?html(PvpSprintPolicy.advice(snapshot)):"");
         }
         label(route,html(travelStatus+(newSafety.isEmpty()?"":"<br>"+newSafety)));
