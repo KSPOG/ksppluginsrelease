@@ -23,6 +23,8 @@ import net.runelite.client.game.ItemManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
+import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
+import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.NavigationButton;
 
@@ -38,7 +40,7 @@ import net.runelite.client.ui.NavigationButton;
 )
 public class KspPvpAccountBuilderPlugin extends Plugin
 {
-    public static final String VERSION="1.1.0";
+    public static final String VERSION="1.1.1";
     private static final String BASELINE="protectedXpV1";
     // Verified against Rs2Combat#setAutoRetaliate in Microbot 2.6.74: varp 172 = 1 when off.
     private static final int AUTO_RETALIATE_VARP=172;
@@ -157,9 +159,9 @@ public class KspPvpAccountBuilderPlugin extends Plugin
                 for(Quest q:task.prerequisites)readQuest(q,known,done);
             }
             ItemContainer inventory=client.getItemContainer(InventoryID.INVENTORY);
-            int coins=inventory==null?0:inventory.count(995);
+            PvpCashBalance cash=readCash(inventory);
             Set<WorldType> world=client.getWorldType();
-            snapshot=new PvpProgress.Snapshot(levels,xp,done,known,world.contains(WorldType.MEMBERS),coins,
+            snapshot=new PvpProgress.Snapshot(levels,xp,done,known,world.contains(WorldType.MEMBERS),cash,
                 client.getLocalPlayer().getCombatLevel(),guard,client.getLocalPlayer().getWorldLocation(),readSupplies(inventory));
             safety=travelSafety(guard,world);
             PvpTravel t=travel;
@@ -171,6 +173,30 @@ public class KspPvpAccountBuilderPlugin extends Plugin
             PvpTravel t=travel;if(t!=null)t.cancel(safety);
         }
         publish();
+    }
+
+    /** Use Microbot's existing per-profile bank mirror; never add a live bank container to it. */
+    private PvpCashBalance readCash(ItemContainer inventory)
+    {
+        long carried=0;
+        if(inventory!=null)for(Item item:inventory.getItems())
+            if(item!=null&&item.getId()==ItemID.COINS&&item.getQuantity()>0)carried+=item.getQuantity();
+        if(profile==null||!profile.equals(configManager.getRSProfileKey()))
+            return new PvpCashBalance(carried,0,false);
+        try {
+            // In 2.6.74 this checks the active RuneScape profile and world profile type,
+            // restores persisted data if necessary, and is a no-op on an already loaded mirror.
+            Rs2Bank.restoreBankMirrorCache();
+            if(!Rs2Bank.hasBankMirrorSnapshot())return new PvpCashBalance(carried,0,false);
+            long banked=0;
+            for(Rs2ItemModel item:Rs2Bank.bankItems())
+                if(item!=null&&item.getId()==ItemID.COINS&&item.getQuantity()>0)banked+=item.getQuantity();
+            if(!profile.equals(configManager.getRSProfileKey()))return new PvpCashBalance(carried,0,false);
+            return new PvpCashBalance(carried,banked,true);
+        } catch(RuntimeException|LinkageError ex) {
+            // Bank cache unavailable: retain inventory funds, never invent a bank balance.
+            return new PvpCashBalance(carried,0,false);
+        }
     }
 
     private PvpSprintSupplies readSupplies(ItemContainer inventory)

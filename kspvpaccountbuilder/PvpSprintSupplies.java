@@ -4,7 +4,7 @@ import java.util.Map;
 import java.util.Set;
 import static net.runelite.api.ItemID.*;
 
-/** A carried-supply view, including equipped gear; no assumption about bank wealth. */
+/** A carried-supply view, including equipped gear; budget supplied separately from bank and inventory coins. */
 final class PvpSprintSupplies
 {
     static final PvpSprintSupplies UNKNOWN=new PvpSprintSupplies(Map.of(),Map.of(),false);
@@ -50,7 +50,7 @@ final class PvpSprintSupplies
     boolean hasSaleableLoot(){return owns(COWHIDE)||owns(FEATHER)||owns(BONES)||owns(RAW_CHICKEN)||owns(RAW_BEEF);}
     private static int saturatingAdd(int a,int b){return (int)Math.min(Integer.MAX_VALUE,(long)a+b);}
 
-    Offer ammunition(int ranged,int coins)
+    Offer ammunition(int ranged,long coins)
     {
         // Preserve part of a small bankroll for food/transport and keep large purchases bounded.
         long budget=coins-(Math.min(coins,Math.max(100,coins/5)));

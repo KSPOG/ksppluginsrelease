@@ -59,6 +59,7 @@ public final class PvpBuilderRegression
         check(task("impcatcher").waypoints.get(0).reached(new WorldPoint(3103,3163,2)),"arrival on correct plane");
         check(!task("impcatcher").waypoints.get(0).reached(new WorldPoint(3103,3163,0)),"wrong plane not arrival");
         testSprint();
+        testBankBudget();
         testTravel();
         System.out.println("PASS: "+assertions+" assertions");
     }
@@ -96,7 +97,34 @@ public final class PvpBuilderRegression
 
     private static PvpProgress.Snapshot withSupplies(PvpProgress.Snapshot s,PvpSprintSupplies supplies)
     {
-        return new PvpProgress.Snapshot(s.levels,s.xp,s.completed,s.known,s.memberWorld,s.coins,s.combat,s.guard,s.location,supplies);
+        return new PvpProgress.Snapshot(s.levels,s.xp,s.completed,s.known,s.memberWorld,s.cash,s.combat,s.guard,s.location,supplies);
+    }
+
+    private static void testBankBudget()
+    {
+        PvpCashBalance split=new PvpCashBalance(150,1850,true);
+        check(split.total()==2000&&split.carried==150&&split.banked==1850,"inventory plus bank coins");
+        check(new PvpCashBalance(1150,850,true).total()==split.total(),"withdrawal preserves total; no double counting");
+        check(new PvpCashBalance(0,2000,true).total()==split.total(),"deposit preserves total");
+        check(new PvpCashBalance(150,1850,false).total()==150,"unknown bank excluded from known funds");
+        check(new PvpCashBalance(0,0,true).bankKnown,"verified empty bank is known");
+        check(new PvpCashBalance(Integer.MAX_VALUE,Integer.MAX_VALUE,true).total()==4294967294L,"large combined balance does not overflow int");
+        check(new PvpCashBalance(Long.MAX_VALUE,100,true).total()==Long.MAX_VALUE,"saturating balance");
+        PvpSprintSupplies empty=new PvpSprintSupplies(Map.of(),Map.of(IRON_DART,5L),true);
+        PvpProgress.Snapshot fresh=withSupplies(state(true,1,1,1,1,1,0,Set.of(),""),empty);
+        PvpProgress.Snapshot bankFunded=withCash(fresh,new PvpCashBalance(0,3000,true));
+        check(PvpProgress.recommend(bankFunded,MEMBERS).id.equals("sprintstock"),"bank-funded account restocks instead of grinding");
+        check(empty.ammunition(1,bankFunded.cash.total())!=null,"banked GP contributes to affordable ammo");
+        check(PvpProgress.recommend(withCash(fresh,new PvpCashBalance(0,0,false)),MEMBERS).id.equals("sprintbank"),"unknown bank checked first");
+        check(PvpProgress.recommend(withCash(fresh,new PvpCashBalance(0,0,true)),MEMBERS).id.equals("sprintstarter"),"known empty bank can fund from scratch");
+        PvpProgress.Snapshot f2p=withCash(state(false,1,1,1,1,1,0,Set.of(),""),new PvpCashBalance(0,20000,true));
+        check(PvpProgress.evaluate(task("flip"),f2p,F2P).status==READY,"normal task capital check uses banked GP");
+        check(!PvpProgress.recommend(f2p,F2P).id.equals("loot"),"standard cash goal uses total GP");
+    }
+
+    private static PvpProgress.Snapshot withCash(PvpProgress.Snapshot s,PvpCashBalance cash)
+    {
+        return new PvpProgress.Snapshot(s.levels,s.xp,s.completed,s.known,s.memberWorld,cash,s.combat,s.guard,s.location,s.supplies);
     }
 
     private static void testTravel() throws Exception
@@ -150,7 +178,7 @@ public final class PvpBuilderRegression
         levels.put(MAGIC,magic);levels.put(STRENGTH,str);levels.put(RANGED,range);
         levels.put(MINING,mining);levels.put(AGILITY,agility);levels.put(HITPOINTS,10);
         levels.forEach((s,l)->xp.put(s,Experience.getXpForLevel(l)));
-        return new PvpProgress.Snapshot(levels,xp,done,EnumSet.allOf(Quest.class),mem,coins,
+        return new PvpProgress.Snapshot(levels,xp,done,EnumSet.allOf(Quest.class),mem,new PvpCashBalance(coins,0,true),
             Experience.getCombatLevel(1,str,1,10,magic,range,1),guard,new WorldPoint(3200,3200,0));
     }
     private static void check(boolean value,String name){assertions++;if(!value)throw new AssertionError(name);}

@@ -30,24 +30,25 @@ final class PvpProgress
         final Map<Skill,Integer> levels, xp;
         final Set<Quest> completed, known;
         final boolean memberWorld;
-        final int coins, combat;
+        final int combat;
+        final PvpCashBalance cash;
         final String guard;
         final WorldPoint location;
         final PvpSprintSupplies supplies;
 
         Snapshot(Map<Skill,Integer> levels, Map<Skill,Integer> xp, Set<Quest> completed, Set<Quest> known,
-            boolean memberWorld, int coins, int combat, String guard, WorldPoint location)
+            boolean memberWorld, PvpCashBalance cash, int combat, String guard, WorldPoint location)
         {
-            this(levels,xp,completed,known,memberWorld,coins,combat,guard,location,PvpSprintSupplies.UNKNOWN);
+            this(levels,xp,completed,known,memberWorld,cash,combat,guard,location,PvpSprintSupplies.UNKNOWN);
         }
 
         Snapshot(Map<Skill,Integer> levels, Map<Skill,Integer> xp, Set<Quest> completed, Set<Quest> known,
-            boolean memberWorld, int coins, int combat, String guard, WorldPoint location,PvpSprintSupplies supplies)
+            boolean memberWorld, PvpCashBalance cash, int combat, String guard, WorldPoint location,PvpSprintSupplies supplies)
         {
             this.supplies=supplies;
             this.levels=Map.copyOf(levels); this.xp=Map.copyOf(xp);
             this.completed=Set.copyOf(completed); this.known=Set.copyOf(known);
-            this.memberWorld=memberWorld; this.coins=coins; this.combat=combat;
+            this.memberWorld=memberWorld; this.cash=cash; this.combat=combat;
             this.guard=guard; this.location=location;
         }
         int level(Skill skill) { return levels.getOrDefault(skill,0); }
@@ -93,7 +94,7 @@ final class PvpProgress
                 projectedLevel(s,RANGED,task.fixedXp.getOrDefault(RANGED,0)),s.level(PRAYER));
             if (projected>combatCap(config)) return locked("Fixed XP would exceed combat ceiling (HP gains excluded).");
         }
-        if (task.minimumCash>0 && s.coins<task.minimumCash) return locked("Requires startup supplies/GP. Collect funds first (inventory coins only).");
+        if (task.minimumCash>0 && s.cash.total()<task.minimumCash) return locked("Requires startup supplies/GP. Check banked coins or collect funds first.");
         return new Result(Status.READY,"Ready (verify supplies and combat style)");
     }
 
@@ -148,7 +149,7 @@ final class PvpProgress
             if(task.id.startsWith("sprint"))continue;
             if(evaluate(task,s,c).status!=Status.READY) continue;
             int priority;
-            if(task.category==PvpTask.Category.MONEY) priority=s.coins<c.cashGoal()?0:5;
+            if(task.category==PvpTask.Category.MONEY) priority=s.cash.total()<c.cashGoal()?0:5;
             else if(task.category==PvpTask.Category.QUEST) priority=1;
             else if(task.category==PvpTask.Category.REQUIREMENT) priority=2;
             else priority=3;

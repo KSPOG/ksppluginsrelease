@@ -14,7 +14,7 @@ final class PvpSprintPolicy
     static boolean active(PvpBuildConfig c){return c.membership()==PvpBuildConfig.Membership.MEMBERS&&c.membershipSprint();}
     static boolean allowedTask(PvpTask t) {
         return t.id.equals("childrensun")||t.id.equals("gemrange")||t.id.equals("gemstrength")
-            ||t.id.equals("sprintstarter")||t.id.equals("sprintfund")||t.id.equals("sprintstock")
+            ||t.id.equals("sprintstarter")||t.id.equals("sprintfund")||t.id.equals("sprintstock")||t.id.equals("sprintbank")
             ||t.id.equals("ranged")||t.id.equals("strength")||t.id.equals("sandcrabs")||t.id.equals("sandstrength");
     }
 
@@ -48,12 +48,14 @@ final class PvpSprintPolicy
         int preferredBuffer=inCrabArea?1:100;
         boolean rangedReady=shots>=preferredBuffer;
         boolean food=supplies.hasFood();
-        PvpSprintSupplies.Offer purchase=supplies.ammunition(s.level(RANGED),s.coins);
-        boolean canFund= purchase!=null || s.coins>=1000 || supplies.hasSaleableLoot();
+        PvpSprintSupplies.Offer purchase=supplies.ammunition(s.level(RANGED),s.cash.total());
+        boolean canFund= purchase!=null || s.cash.total()>=1000 || supplies.hasSaleableLoot();
 
         if(!food || skill==RANGED&&!rangedReady)
         {
             if(canFund) return ready("sprintstock",s,c);
+            // Do not assume a closed, never-synchronized bank is empty.
+            if(!s.cash.bankKnown)return ready("sprintbank",s,c);
             // Fresh accounts can train free Strength and collect food/feathers before buying ammo.
             if(!unlocked&&s.level(STRENGTH)<10) return ready("sprintstarter",s,c);
             // If safely stocked with food in the rainforest, keep training Strength rather than wasting that trip.
@@ -82,10 +84,11 @@ final class PvpSprintPolicy
         if(s==null)return "Log in for live supply advice.";
         if(!s.supplies.known)return "Waiting for inventory and equipment.";
         int shots=s.supplies.rangedShots(s.level(RANGED));
-        PvpSprintSupplies.Offer offer=s.supplies.ammunition(s.level(RANGED),s.coins);
+        PvpSprintSupplies.Offer offer=s.supplies.ammunition(s.level(RANGED),s.cash.total());
         return "Usable ranged ammo: "+String.format("%,d",shots)+"; food: "+(s.supplies.hasFood()?"yes":"needed")
             +". "+(offer==null?"Check cheaper arrows/darts or collect drops if ammunition runs out.":"Affordable batch: "+offer.description()+". Confirm actual GE price.")
-            +" Keep cash for food and travel.";
+            +" Keep cash for food and travel."
+            +(!s.cash.bankKnown?" Open your bank to include its coins.":s.cash.banked>0?" Withdraw banked GP before purchases.":"");
     }
 
     private static PvpTask ready(String id,PvpProgress.Snapshot s,PvpBuildConfig c)
