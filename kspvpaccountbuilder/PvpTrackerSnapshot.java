@@ -83,7 +83,7 @@ final class PvpTrackerSnapshot {
             bankCache.observe(observed,coins(container),System.currentTimeMillis());
         }
         Map<String,Integer> bases=new LinkedHashMap<>();if(PvpXpBaseline.valid(baseline))for(Skill skill:PvpXpBaseline.PROTECTED)bases.put(skillKey(skill),baseline.get(skill));
-        Map<String,Object> result=new LinkedHashMap<>();result.put("version",1);result.put("loggedIn",true);result.put("profileId",anonymousId);result.put("observedAt",System.currentTimeMillis());result.put("skills",skills);result.put("baseline",bases);
+        Map<String,Object> result=new LinkedHashMap<>();result.put("version",1);result.put("loggedIn",true);result.put("profileId",anonymousId);result.put("observedAt",System.currentTimeMillis());result.put("skills",skills);result.put("xpRates",PvpTrackerXpRates.capture(skills));result.put("baseline",bases);
         result.put("inventoryCoins",coins(inventory));result.put("bankCoins",bankCache.coins());result.put("bankObservedAt",bankCache.observedAt());
         result.put("inventoryItems",inventoryItems);result.put("equipmentItems",equipmentItems);result.put("bankItems",bankCache.entries());result.put("bankOpen",bankOpen);questJournal.refresh(System.currentTimeMillis(),q->q.getState(client));
         Map<String,String> questStates=questJournal.states();

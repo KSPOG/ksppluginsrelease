@@ -14,6 +14,12 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import com.google.inject.Guice;
+import com.google.inject.Injector;
+import net.runelite.api.Skill;
+import net.runelite.client.plugins.xptracker.XpTrackerPlugin;
+import net.runelite.client.plugins.xptracker.XpTrackerService;
 import java.lang.reflect.Proxy;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.runelite.api.Item;
@@ -31,6 +37,7 @@ public final class PvpTrackerRegression {
     public static void main(String[] args) throws Exception {
         testItems();
         testQuestJournal();
+        testXpRates();
         byte[] source=Files.readAllBytes(Path.of("kspvpaccountbuilder/tracker/KSP-PvP-Progress-Tracker.html"));
         check(Arrays.equals(source,PvpTrackerPage.bytes()),"embedded HTML exactly matches standalone tracker");
         HttpClient client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
@@ -49,7 +56,7 @@ public final class PvpTrackerRegression {
             check(get(client,snapshot,auth,null,"same-site").statusCode()==403,"same-site different origin denied");
             check(get(client,snapshot,auth,"null",null).statusCode()==403,"file-origin API disallowed; use hosted page");
             check(get(client,snapshot,auth,null,"same-origin").body().contains("\"loggedIn\":false"),"waiting state before capture");
-            String payload="{\"version\":1,\"loggedIn\":true,\"skills\":{\"strength\":{\"level\":40,\"xp\":37224}}}";
+            String payload="{\"version\":1,\"loggedIn\":true,\"skills\":{\"strength\":{\"level\":40,\"xp\":37224}},\"xpRates\":{\"strength\":48000}}";
             bridge.publish(payload,System.currentTimeMillis());
             check(get(client,snapshot,auth,base,"same-origin").body().equals(payload),"authenticated exact immutable snapshot");
             check(get(client,snapshot,auth,null,"same-origin").headers().firstValue("Access-Control-Allow-Origin").isEmpty(),"no cross-origin permission");
@@ -61,6 +68,34 @@ public final class PvpTrackerRegression {
             bridge.publish(payload,System.currentTimeMillis());bridge.clear();check(get(client,snapshot,auth,null,null).body().contains("\"loggedIn\":false"),"account logout clears snapshot");
         }
         System.out.println("PvP live tracker regression passed: "+assertions+" assertions");
+    }
+    private static void testXpRates() throws Exception {
+        Map<String,Integer> skills=Map.of("strength",50,"ranged",46,"magic",8,"attack",1,"overall",100,"hitpoints",40);
+        XpTrackerService service=(XpTrackerService)Proxy.newProxyInstance(XpTrackerService.class.getClassLoader(),
+            new Class<?>[]{XpTrackerService.class},(proxy,method,args)->{
+                if(!"getXpHr".equals(method.getName()))throw new AssertionError("Unexpected tracker operation "+method.getName());
+                Skill skill=(Skill)args[0];
+                if(skill==Skill.STRENGTH)return 48000;
+                if(skill==Skill.RANGED)return 0;
+                if(skill==Skill.MAGIC)throw new IllegalStateException("rate unavailable");
+                if(skill==Skill.ATTACK)return -1;
+                if(skill==Skill.HITPOINTS)return 16000;
+                throw new AssertionError("Unobserved or synthetic skill requested: "+skill);
+            });
+        Map<String,Integer> rates=PvpTrackerXpRates.read(service,skills);
+        check(rates.equals(Map.of("strength",48000,"ranged",0,"hitpoints",16000)),"exact client rates; zero distinct from unknown, bad individual samples omitted");
+        check(PvpTrackerXpRates.read(null,skills).isEmpty(),"disabled service has no rates");
+        check(PvpTrackerXpRates.resolve(null)==null,"missing injector is harmless");
+        check(PvpTrackerXpRates.resolve(Guice.createInjector())==null,"no binding does not create tracker");
+        check(PvpTrackerXpRates.resolve(Guice.createInjector(b->b.bind(XpTrackerService.class).toProvider(()->service)))==service,"existing public service binding");
+        // Exercise the real 2.6.74 injected implementation binding, without starting the client.
+        XpTrackerPlugin tracker=new XpTrackerPlugin();
+        Class<?> implementation=Class.forName("net.runelite.client.plugins.xptracker.XpTrackerServiceImpl");
+        Injector child=Guice.createInjector().createChildInjector(b->b.bind(XpTrackerPlugin.class).toProvider(()->tracker));
+        check(PvpTrackerXpRates.resolve(child)==null,"no implementation binding before injection");
+        Object actual=child.getInstance(implementation);
+        check(actual instanceof XpTrackerService,"actual client implementation provides the interface");
+        check(PvpTrackerXpRates.resolve(child)!=null,"actual core tracker implementation binding resolved");
     }
     private static void testQuestJournal() throws Exception {
         PvpQuestObservations journal=new PvpQuestObservations();
