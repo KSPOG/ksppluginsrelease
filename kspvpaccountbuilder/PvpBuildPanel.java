@@ -21,6 +21,12 @@ final class PvpBuildPanel extends PluginPanel
     private final JLabel mode=new JLabel();
     private final JComboBox<PvpBuildConfig.Membership> modeSelect=new JComboBox<>(PvpBuildConfig.Membership.values());
     private boolean updatingMode;
+    private final JCheckBox sprint=new JCheckBox("Membership sprint");
+    private final JLabel supplyAdvice=new JLabel();
+    private final JButton startTrainer=new JButton("Start selected crab training");
+    private final JButton stopTrainer=new JButton("Stop trainer");
+    private final JLabel trainerStatus=new JLabel();
+    private boolean training,lastSprint;
     private final JLabel stats=new JLabel();
     private final JLabel lock=new JLabel();
     private final JLabel funding=new JLabel();
@@ -48,10 +54,12 @@ final class PvpBuildPanel extends PluginPanel
         setBorder(new EmptyBorder(10,8,10,8));
         JLabel title=new JLabel("PvP Account Builder");
         title.setFont(title.getFont().deriveFont(Font.BOLD,15f));
-        add(title);add(mode);add(modeSelect);add(Box.createVerticalStrut(8));
+        add(title);add(mode);add(modeSelect);add(sprint);add(Box.createVerticalStrut(8));
+        sprint.setSelected(PvpSprintPolicy.active(config));
+        sprint.addActionListener(e -> {if(!updatingMode)plugin.setSprint(sprint.isSelected());});
         modeSelect.setSelectedItem(config.membership());
         modeSelect.addActionListener(e -> {if(!updatingMode)plugin.setMembership((PvpBuildConfig.Membership)modeSelect.getSelectedItem());});
-        add(stats);add(lock);add(funding);add(Box.createVerticalStrut(8));
+        add(stats);add(lock);add(funding);add(supplyAdvice);add(Box.createVerticalStrut(8));
         add(suggestion);
         JButton next=new JButton("Select recommended task");
         next.addActionListener(e -> selectRecommended());
@@ -82,7 +90,9 @@ final class PvpBuildPanel extends PluginPanel
         add(detailScroll);
         add(new JLabel("Destination"));
         add(locations);
-        add(travelButton);add(stopButton);add(route);add(wikiButton);
+        add(travelButton);add(stopButton);add(route);add(startTrainer);add(stopTrainer);add(trainerStatus);add(wikiButton);
+        startTrainer.addActionListener(e -> plugin.startTrainer(list.getSelectedValue()));
+        stopTrainer.addActionListener(e -> plugin.stopTrainer());
         JButton excluded=new JButton("Protected XP / exclusions");
         excluded.addActionListener(e -> JOptionPane.showMessageDialog(this,String.join("\n\n",PvpCatalog.EXCLUDED),
             "Never train these skills",JOptionPane.WARNING_MESSAGE));
@@ -108,12 +118,14 @@ final class PvpBuildPanel extends PluginPanel
             if(task!=null)LinkBrowser.browse("https://oldschool.runescape.wiki/w/"+task.reference);
         });
         rebuild();
-        update(null,safety,"Waiting for login",false);
+        update(null,safety,"Waiting for login",false,"Trainer idle",false);
     }
 
     private boolean visible(PvpTask task)
     {
         if(task.members && config.membership()!=PvpBuildConfig.Membership.MEMBERS)return false;
+        if(PvpSprintPolicy.active(config)&&!PvpSprintPolicy.allowedTask(task))return false;
+        if(!PvpSprintPolicy.active(config)&&task.id.startsWith("sprint"))return false;
         int idx=filter.getSelectedIndex();
         return idx==0 || idx==1 && task.category==PvpTask.Category.QUEST || idx==2 && task.category==PvpTask.Category.COMBAT
             || idx==3 && task.category==PvpTask.Category.REQUIREMENT || idx==4 && task.category==PvpTask.Category.MONEY;
@@ -147,24 +159,29 @@ final class PvpBuildPanel extends PluginPanel
         refreshDetail();
     }
 
-    void update(PvpProgress.Snapshot newSnapshot,String newSafety,String travelStatus,boolean travelling)
+    void update(PvpProgress.Snapshot newSnapshot,String newSafety,String travelStatus,boolean travelling,String newTrainerStatus,boolean trainerActive)
     {
-        snapshot=newSnapshot;safety=newSafety;busy=travelling;
-        if(lastMode!=config.membership()){lastMode=config.membership();updatingMode=true;modeSelect.setSelectedItem(lastMode);updatingMode=false;rebuild();}
+        snapshot=newSnapshot;safety=newSafety;busy=travelling;training=trainerActive;
+        boolean sprintMode=PvpSprintPolicy.active(config);
+        trainerStatus.setText(html(newTrainerStatus));
+        stopTrainer.setEnabled(training);
+        if(lastMode!=config.membership()||lastSprint!=sprintMode){lastMode=config.membership();lastSprint=sprintMode;updatingMode=true;modeSelect.setSelectedItem(lastMode);sprint.setSelected(sprintMode);updatingMode=false;rebuild();}
         mode.setText("Mode: "+config.membership()+"  |  v"+KspPvpAccountBuilderPlugin.VERSION);
         if(snapshot==null) {
             stats.setText("Log in to read account");
-            lock.setText(html(newSafety));funding.setText(" ");suggestion.setText(" ");
+            lock.setText(html(newSafety));funding.setText(" ");suggestion.setText(" ");supplyAdvice.setText(" ");
         } else {
-            stats.setText(html("Combat: "+snapshot.combat+"/"+config.combatCap()+
-                "<br>STR "+level(Skill.STRENGTH)+"/"+config.strength()+" · RNG "+level(Skill.RANGED)+"/"+config.ranged()+
+            stats.setText(html("Combat: "+snapshot.combat+(sprintMode?" (no configured ceiling)":"/"+config.combatCap())+
+                "<br>STR "+level(Skill.STRENGTH)+"/"+PvpProgress.target(Skill.STRENGTH,config)+" · RNG "+level(Skill.RANGED)+"/"+PvpProgress.target(Skill.RANGED,config)+
                 "<br>MAG "+level(Skill.MAGIC)+"/"+config.magic()+" · HP "+level(Skill.HITPOINTS)+
                 "<br>ATK "+level(Skill.ATTACK)+" · DEF "+level(Skill.DEFENCE)+" · PRAY "+level(Skill.PRAYER)));
             lock.setText(html(snapshot.guard.isEmpty()?"Protected XP monitor: active":snapshot.guard));
             lock.setForeground(snapshot.guard.isEmpty()?new Color(130,210,140):Color.ORANGE);
-            funding.setText(html("Carried GP: "+String.format("%,d",snapshot.coins)+" / "+String.format("%,d",config.cashGoal())));
+            funding.setText(html("Carried GP: "+String.format("%,d",snapshot.coins)+(sprintMode?" (self-funded)":" / "+String.format("%,d",config.cashGoal()))));
+            supplyAdvice.setText(sprintMode?html(PvpSprintPolicy.advice(snapshot)):"");
+
             PvpTask next=PvpProgress.recommend(snapshot,config);
-            suggestion.setText(html(next==null?"No ready progression task":"Next: "+next.name));
+            suggestion.setText(html(next==null?"No ready progression task":"Next: "+next.name+(sprintMode?"<br>Batch target: "+PvpSprintPolicy.nextMilestone(snapshot):"")));
         }
         route.setText(html(travelStatus+(newSafety.isEmpty()?"":"<br>"+newSafety)));
         list.repaint();
@@ -177,7 +194,7 @@ final class PvpBuildPanel extends PluginPanel
     private void refreshDetail()
     {
         PvpTask task=list.getSelectedValue();
-        if(task==null){details.setText("");travelButton.setEnabled(false);wikiButton.setEnabled(false);return;}
+        if(task==null){details.setText("");travelButton.setEnabled(false);wikiButton.setEnabled(false);startTrainer.setEnabled(false);return;}
         PvpProgress.Result result=PvpProgress.evaluate(task,snapshot,config);
         StringBuilder text=new StringBuilder(task.name).append("\n").append(result.status).append(": ").append(result.detail).append("\n\n");
         if(!task.levels.isEmpty() || !task.prerequisites.isEmpty()) text.append("Requirements\n");
@@ -196,8 +213,10 @@ final class PvpBuildPanel extends PluginPanel
             details.setCaretPosition(Math.min(caret,current.length()));
             lastDetails=current;
         }
-        travelButton.setEnabled(!busy && safety.isEmpty() && result.status==PvpProgress.Status.READY && destination!=null);
+        travelButton.setEnabled(!busy && !training && safety.isEmpty() && result.status==PvpProgress.Status.READY && destination!=null);
         stopButton.setEnabled(busy);
+        startTrainer.setEnabled(!busy&&!training&&safety.isEmpty()&&PvpSprintPolicy.active(config)
+            &&result.status==PvpProgress.Status.READY&&(task.id.equals("gemrange")||task.id.equals("gemstrength")));
         wikiButton.setEnabled(true);
     }
 }

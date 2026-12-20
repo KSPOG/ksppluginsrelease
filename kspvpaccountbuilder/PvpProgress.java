@@ -33,10 +33,18 @@ final class PvpProgress
         final int coins, combat;
         final String guard;
         final WorldPoint location;
+        final PvpSprintSupplies supplies;
 
         Snapshot(Map<Skill,Integer> levels, Map<Skill,Integer> xp, Set<Quest> completed, Set<Quest> known,
             boolean memberWorld, int coins, int combat, String guard, WorldPoint location)
         {
+            this(levels,xp,completed,known,memberWorld,coins,combat,guard,location,PvpSprintSupplies.UNKNOWN);
+        }
+
+        Snapshot(Map<Skill,Integer> levels, Map<Skill,Integer> xp, Set<Quest> completed, Set<Quest> known,
+            boolean memberWorld, int coins, int combat, String guard, WorldPoint location,PvpSprintSupplies supplies)
+        {
+            this.supplies=supplies;
             this.levels=Map.copyOf(levels); this.xp=Map.copyOf(xp);
             this.completed=Set.copyOf(completed); this.known=Set.copyOf(known);
             this.memberWorld=memberWorld; this.coins=coins; this.combat=combat;
@@ -71,7 +79,7 @@ final class PvpProgress
         if (!s.guard.isEmpty()) return locked(s.guard);
         if (task.earnsCombatXp || task.fixedXp.containsKey(MAGIC) || task.fixedXp.containsKey(RANGED) || task.fixedXp.containsKey(STRENGTH))
         {
-            if (s.combat>=config.combatCap()) return locked("Combat ceiling reached.");
+            if (s.combat>=combatCap(config)) return locked("Combat ceiling reached.");
             for (Skill sk : List.of(MAGIC,RANGED,STRENGTH))
             {
                 int reward=task.fixedXp.getOrDefault(sk,0);
@@ -83,7 +91,7 @@ final class PvpProgress
             int projected = Experience.getCombatLevel(s.level(ATTACK), projectedLevel(s,STRENGTH,task.fixedXp.getOrDefault(STRENGTH,0)),
                 s.level(DEFENCE), s.level(HITPOINTS), projectedLevel(s,MAGIC,task.fixedXp.getOrDefault(MAGIC,0)),
                 projectedLevel(s,RANGED,task.fixedXp.getOrDefault(RANGED,0)),s.level(PRAYER));
-            if (projected>config.combatCap()) return locked("Fixed XP would exceed combat ceiling (HP gains excluded).");
+            if (projected>combatCap(config)) return locked("Fixed XP would exceed combat ceiling (HP gains excluded).");
         }
         if (task.minimumCash>0 && s.coins<task.minimumCash) return locked("Requires startup supplies/GP. Collect funds first (inventory coins only).");
         return new Result(Status.READY,"Ready (verify supplies and combat style)");
@@ -96,8 +104,11 @@ final class PvpProgress
 
     static int target(Skill skill,PvpBuildConfig c)
     {
+        if(PvpSprintPolicy.active(c)&&(skill==STRENGTH||skill==RANGED))return 99;
         switch(skill) { case STRENGTH:return c.strength(); case RANGED:return c.ranged(); case MAGIC:return c.magic(); default:return 99; }
     }
+
+    static int combatCap(PvpBuildConfig c){return PvpSprintPolicy.active(c)?126:c.combatCap();}
 
     static String freezeViolation(Map<Skill,Integer> baseline, Map<Skill,Integer> actual)
     {
@@ -130,9 +141,11 @@ final class PvpProgress
     static PvpTask recommend(Snapshot s,PvpBuildConfig c)
     {
         if(s==null || !s.guard.isEmpty()) return null;
+        if(PvpSprintPolicy.active(c))return PvpSprintPolicy.recommend(s,c);
         PvpTask best=null; int bestPriority=Integer.MAX_VALUE;
         for(PvpTask task:PvpCatalog.TASKS)
         {
+            if(task.id.startsWith("sprint"))continue;
             if(evaluate(task,s,c).status!=Status.READY) continue;
             int priority;
             if(task.category==PvpTask.Category.MONEY) priority=s.coins<c.cashGoal()?0:5;

@@ -17,10 +17,12 @@ final class PvpGear
         String melee=strength>=40?"Iron scimitar for training; rune warhammer (40 Strength, no Attack requirement) for a knockout.":
             "Iron scimitar (1 Attack); work toward 40 Strength for a rune warhammer.";
         if(members&&strength>=60)melee+=" Obsidian maul (60 Strength, no Attack requirement).";
+        String sprint=PvpSprintPolicy.active(config)?"\n\nMembership sprint\n"+PvpSprintPolicy.advice(snapshot)
+            +" Darts offer fast attacks; use only affordable ammunition you can equip. Keep Strength training with a 1-Attack weapon.": "";
         return "Strength\n"+melee+" Always select the Aggressive/Strength-only style.\n\n"
             +"Ranged\n"+bow+" with compatible arrows. "+armour+". Use Rapid or Accurate only."
             +(members&&ranged>=28?" Dorgeshuun crossbow (28 Ranged) is another option; check bolt supply.":"")
             +"\n\nMagic\nElemental staff, wizard robes/hat, amulet of magic, appropriate runes. Never use defensive autocast."
-            +"\n\nBefore changing weapons, disable auto-retaliate and recheck the combat style. Buy only within your budget.";
+            +"\n\nBefore changing weapons, disable auto-retaliate and recheck the combat style. Buy only within your budget."+sprint;
     }
 }
