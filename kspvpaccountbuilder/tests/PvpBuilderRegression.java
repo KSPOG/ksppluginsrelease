@@ -5,15 +5,10 @@ import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 import java.awt.Dimension;
 import java.awt.Point;
 import javax.swing.*;
 import javax.swing.text.DefaultCaret;
-import java.util.function.BooleanSupplier;
 import net.runelite.api.Experience;
 import net.runelite.api.Client;
 import net.runelite.api.MenuAction;
@@ -246,29 +241,19 @@ public final class PvpBuilderRegression
         check(auto.task().id.equals("gemrange")&&a.routes==4,"completed quest automatically routes to crab");
         a.travelling=false;
         a.nearby=true;
-        a.trainingBlock="Select Rapid";
         PvpProgress.Snapshot crab=at(questDone,task("gemrange").waypoints.get(0).point);
         auto.tick(crab,MEMBERS,"",false,a);
-        check(a.starts==0&&auto.status().contains("Rapid"),"wait for verified style");
-        a.trainingBlock="";
+        check(!a.training&&auto.status().contains("Ranged")&&auto.status().contains("manually"),"manual ranged milestone guidance");
         auto.tick(crab,MEMBERS,"",false,a);
-        check(a.starts==1&&a.training,"auto-start eligible crab trainer");
-        auto.tick(crab,MEMBERS,"",false,a);
-        check(a.starts==1,"no duplicate trainer start");
+        check(!a.training&&a.routes==4,"no automatic combat or repeat route");
         PvpProgress.Snapshot reachedRanged=at(withSupplies(state(true,1,10,10,1,1,0,done,""),stocked),crab.location);
         auto.tick(reachedRanged,MEMBERS,"",false,a);
-        // Both reached 10; next balanced batch favors Ranged to 20 without another journey.
-        check(auto.task().id.equals("gemrange")&&a.starts==2&&a.routes==4,"same skill next batch restarts without travel");
+        check(auto.task().id.equals("gemrange")&&!a.training&&a.routes==4&&auto.status().contains("20"),"same skill next manual milestone without travel");
         PvpProgress.Snapshot reached20=at(withSupplies(state(true,1,10,20,1,1,0,done,""),stocked),crab.location);
-        a.trainingBlock="Select Aggressive";
         auto.tick(reached20,MEMBERS,"",false,a);
-        check(auto.task().id.equals("gemstrength")&&a.routes==4&&a.starts==2,"next skill selected in place; wait for gear");
-        a.trainingBlock="";
+        check(auto.task().id.equals("gemstrength")&&a.routes==4&&!a.training&&auto.status().contains("Strength"),"next skill selected in place without starting combat");
         auto.tick(reached20,MEMBERS,"",false,a);
-        check(a.starts==3,"automatically starts next eligible strength batch");
-        a.training=false;
-        auto.tick(reached20,MEMBERS,"",false,a);
-        check(a.starts==3,"unexpected trainer stop does not loop");
+        check(!a.training&&a.routes==4,"manual strength training remains manual");
         PvpAutoProgress failed=new PvpAutoProgress(); FakeAutoActions f=new FakeAutoActions();f.accept=false;
         failed.tick(fresh,MEMBERS,"",false,f);
         failed.tick(fresh,MEMBERS,"",false,f);
@@ -278,16 +263,16 @@ public final class PvpBuilderRegression
         PvpAutoProgress paused=new PvpAutoProgress();FakeAutoActions p=new FakeAutoActions();
         PvpBuildConfig disabled=new PvpBuildConfig(){public Membership membership(){return Membership.MEMBERS;}public boolean autoAdvance(){return false;}};
         paused.tick(fresh,disabled,"",false,p);
-        check(p.routes==0&&p.starts==0,"paused auto progression takes no actions");
+        check(p.routes==0&&!p.training,"paused auto progression takes no actions");
         PvpProgress.Snapshot violation=withSupplies(state(true,1,1,1,1,1,0,Set.of(),"Prayer XP increased"),empty);
         paused.tick(violation,MEMBERS,"Prayer XP increased",false,p);
         check(p.routes==0,"protected XP guard prevents auto travel");
 
         PvpAutoProgress handoff=new PvpAutoProgress();
         FakeAutoActions h=new FakeAutoActions();
-        h.routeBlock="Waiting for KSP AIO Fighter to stop";
+        h.routeBlock="Enable Microbot Shortest Path";
         handoff.tick(readyStock,MEMBERS,"",false,h);
-        check(h.routes==0&&handoff.status().contains("AIO Fighter"),"fighter hand-off blocks route");
+        check(h.routes==0&&handoff.status().contains("Shortest Path"),"missing native overlay blocks route");
         h.routeBlock="Waiting for another walker";
         handoff.tick(readyStock,MEMBERS,"",false,h);
         check(h.routes==0,"foreign route blocks request");
@@ -295,7 +280,15 @@ public final class PvpBuilderRegression
         handoff.tick(readyStock,MEMBERS,"",false,h);
         check(h.routes==1,"route starts after hand-off");
         handoff.tick(supplies,MEMBERS,"",false,h);
-        check(handoff.task().id.equals("sprintstock")&&h.routes==1&&h.travelling,"in-flight restock survives changing supply recommendation");
+        check(handoff.task().id.equals("childrensun")&&h.routes==2&&h.travelling,"completed supply task immediately replaces preview");
+        handoff.hidePath();h.cancelTravel("Hidden");
+        handoff.tick(supplies,MEMBERS,"",false,h);
+        check(h.routes==2&&!h.travelling,"hidden guide path stays hidden without disabling progression");
+        handoff.tick(supplies,MEMBERS,"Unsafe",false,h);
+        handoff.tick(supplies,MEMBERS,"",false,h);
+        check(h.routes==2,"safety change cannot restore deliberately hidden path");
+        handoff.tick(questDone,MEMBERS,"",false,h);
+        check(handoff.task().id.equals("gemrange")&&h.routes==3,"hidden path does not prevent next task preview");
         check(PvpCompanionHandoff.fighterScript("net.runelite.client.plugins.microbot.kspaiofighter.KspAioFighterScript"),"identify only exact fighter");
         check(!PvpCompanionHandoff.fighterScript("net.runelite.client.plugins.microbot.other.KspAioFighterScript"),"do not confuse other scripts");
     }
@@ -307,8 +300,8 @@ public final class PvpBuilderRegression
 
     private static final class FakeAutoActions implements PvpAutoProgress.Actions {
         boolean travelling,training,nearby,accept=true;
-        int routes,starts;
-        String trainingBlock="",routeBlock="";
+        int routes;
+        String routeBlock="";
         public String routeBlock(){return routeBlock;}
         public boolean travelling(){return travelling;}
         public boolean training(){return training;}
@@ -316,8 +309,6 @@ public final class PvpBuilderRegression
         public void cancelTravel(String reason){travelling=false;}
         public void stopTraining(String reason){training=false;}
         public boolean crabNearby(){return nearby;}
-        public String trainingBlock(PvpTask t){return trainingBlock;}
-        public void startTraining(PvpTask t){starts++;training=true;}
     }
 
     private static void testXpAcknowledgement()
@@ -616,89 +607,73 @@ public final class PvpBuilderRegression
         return null;
     }
 
-    private static void testTravel() throws Exception
+    private static void testTravel()
     {
-        FakeWalker walker=new FakeWalker();
+        FakePreview preview=new FakePreview();
         PvpTask t=task("loot");
         PvpTask.Waypoint wp=t.waypoints.get(0);
         PvpProgress.Snapshot snapshot=state(false,1,1,1,1,1,0,Set.of(),"");
-        try(PvpTravel travel=new PvpTravel(walker)){
-            check(travel.request(t,wp,snapshot.location),"accepted route request");
-            check(walker.entered.await(2,TimeUnit.SECONDS),"walker starts");
-            check(!travel.request(t,wp,snapshot.location),"single route");
-            travel.tick(snapshot,F2P,"Protected XP violation");
-            check(walker.target==null,"owned target cleared");
-            check(walker.exited.await(2,TimeUnit.SECONDS),"cancelled worker exits");
-            check(travel.status().contains("violation"),"cancellation reason retained");
-        }
-        FakeWalker external=new FakeWalker();
-        external.target=new WorldPoint(3000,3200,0);
-        try(PvpTravel travel=new PvpTravel(external)){
-            check(!travel.request(t,wp,snapshot.location),"external target not overwritten");
-            travel.cancel("Stop");
-            check(external.target!=null,"external target not cleared");
-        }
-        FakeWalker intermediate=new FakeWalker();
-        try(PvpTravel travel=new PvpTravel(intermediate)){
-            check(travel.request(t,wp,snapshot.location),"intermediate route accepted");
-            check(intermediate.entered.await(2,TimeUnit.SECONDS),"intermediate walker starts");
-            intermediate.target=new WorldPoint(3201,3201,0);
-            travel.tick(snapshot,F2P,"");
-            check(travel.busy()&&intermediate.exited.getCount()==1,"intermediate target is not an interruption");
-            intermediate.target=null;
-            travel.tick(snapshot,F2P,"");
-            check(travel.busy()&&intermediate.exited.getCount()==1,"temporary null target is not an interruption");
+        try(PvpTravel travel=new PvpTravel(preview)){
+            check(travel.request(t,wp,snapshot.location),"accepted visual route");
+            check(travel.busy()&&preview.shows==1&&wp.point.equals(preview.target),"one marker, no movement API");
+            check(travel.request(t,wp,snapshot.location)&&preview.shows==1,"same preview not resubmitted");
+            for(int i=0;i<2000;i++)travel.tick(snapshot,F2P,"");
+            check(travel.busy()&&preview.shows==1&&preview.hides==0,"waiting for player does not expire or restart path");
             travel.tick(at(snapshot,wp.point),F2P,"");
-            check(intermediate.exited.await(2,TimeUnit.SECONDS),"arrival completes worker through callback");
-            check(!intermediate.interrupted&&intermediate.clears==0,"normal arrival does not interrupt or clear");
+            check(!travel.busy()&&preview.hides==1&&travel.status().contains("Arrived"),"observed arrival hides owned preview");
+            check(travel.request(t,wp,wp.point)&&!travel.busy()&&preview.shows==1,"already there does not draw");
+            check(travel.request(t,wp,snapshot.location),"new preview");
+            travel.tick(snapshot,F2P,"Protected XP violation");
+            check(!travel.busy()&&preview.hides==2&&travel.status().contains("violation"),"safety clears owned preview");
         }
-        FakeWalker arrival=new FakeWalker();
-        try(PvpTravel travel=new PvpTravel(arrival)){
-            check(travel.request(t,wp,wp.point),"arrival accepted");
-            check(!travel.busy() && travel.status().startsWith("Already"),"already there avoids walker");
-        }
+        check(preview.hides==2,"close does not clear unrelated paths");
     }
 
-    private static final class FakeWalker implements PvpTravel.Walker {
-        volatile WorldPoint target;
-        volatile boolean interrupted;
-        volatile int clears;
-        final CountDownLatch entered=new CountDownLatch(1),exited=new CountDownLatch(1);
-        public WorldPoint currentTarget(){return target;}
-        public boolean walk(PvpTask.Waypoint wp,BooleanSupplier cancelled){
-            target=wp.point;entered.countDown();
-            try {while(!cancelled.getAsBoolean())Thread.sleep(10);}
-            catch(InterruptedException ex){interrupted=true;Thread.currentThread().interrupt();}
-            finally {exited.countDown();}
-            return false;
-        }
-        public void clear(String reason){clears++;target=null;}
-    }
-
-    private static void testRouteRecovery() throws Exception
+    private static final class FakePreview implements PvpTravel.Preview
     {
-        AtomicLong clock=new AtomicLong();
-        AtomicInteger calls=new AtomicInteger();
+        Object marker;WorldPoint target;int shows,hides;
+        boolean walking,unmarked;String unavailable="";
+        public String availability(){return unavailable;}
+        public boolean externalWalking(){return walking;}
+        public Object marker(){return marker;}
+        public boolean unmarkedRoute(){return unmarked;}
+        public void show(WorldPoint point){shows++;marker=new Object();target=point;}
+        public void hide(){hides++;marker=null;target=null;}
+        public String routeStatus(WorldPoint point){return "Follow highlighted path manually";}
+    }
+
+    private static void testRouteRecovery()
+    {
         PvpTask t=task("loot");
         PvpTask.Waypoint wp=t.waypoints.get(0);
         PvpProgress.Snapshot snapshot=state(false,1,1,1,1,1,0,Set.of(),"");
-        PvpTravel.Walker failed=new PvpTravel.Walker(){
-            public WorldPoint currentTarget(){return null;}
-            public boolean walk(PvpTask.Waypoint w,BooleanSupplier done){calls.incrementAndGet();return false;}
-            public void clear(String reason){throw new AssertionError("Never clear returned route");}
-        };
-        try(PvpTravel travel=new PvpTravel(failed,clock::get)) {
-            check(travel.request(t,wp,snapshot.location),"recoverable route accepted");
-            for(int i=1;i<=4;i++) {
-                long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(2);
-                while(!travel.status().contains("recovering")&&System.nanoTime()<deadline){
-                    Thread.sleep(5);travel.tick(snapshot,F2P,"");
-                }
-                check(calls.get()==i&&travel.status().contains("recovering"),"wait for route attempt "+i+" to return");
-                clock.addAndGet(TimeUnit.SECONDS.toNanos(4));
-                travel.tick(snapshot,F2P,"");
-            }
-            check(calls.get()==4&&!travel.busy()&&travel.status().contains("4 attempts"),"bounded path recovery");
+        FakePreview preview=new FakePreview();
+        try(PvpTravel travel=new PvpTravel(preview)){
+            preview.unavailable="Enable Shortest Path";
+            check(!travel.request(t,wp,snapshot.location)&&preview.shows==0,"missing overlay does not start anything");
+            preview.unavailable="";preview.walking=true;
+            check(!travel.request(t,wp,snapshot.location)&&preview.shows==0,"foreign walker not overwritten");
+            preview.walking=false;preview.unmarked=true;
+            check(!travel.request(t,wp,snapshot.location),"foreign unmarked path not overwritten");
+            preview.unmarked=false;
+            Object foreign=new Object();preview.marker=foreign;
+            check(!travel.request(t,wp,snapshot.location),"foreign marker not overwritten");
+            travel.cancel("Hide");
+            check(preview.marker==foreign&&preview.hides==0,"foreign marker not cleared");
+            preview.marker=null;
+            check(travel.request(t,wp,snapshot.location),"path can be shown when available");
+            PvpTask.Waypoint another=new PvpTask.Waypoint("Another site",3100,3300,0,2);
+            check(travel.request(t,another,snapshot.location)&&preview.shows==2,"explicit destination replaces owned marker");
+            preview.marker=foreign;travel.tick(snapshot,F2P,"");
+            check(!travel.busy()&&preview.marker==foreign&&preview.hides==0,"foreign replacement releases ownership, never clears");
+            preview.marker=null;
+            check(travel.request(t,wp,snapshot.location),"explicit restore");
+            preview.marker=null;travel.tick(snapshot,F2P,"");
+            check(!travel.busy()&&preview.shows==3&&preview.hides==0,"native clear never triggers new route");
+            check(travel.request(t,wp,snapshot.location),"explicit restore after clear");
+            preview.walking=true;
+            travel.cancel("Hide");
+            check(preview.hides==0&&preview.marker!=null,"never clear a walking route");
         }
     }
 
