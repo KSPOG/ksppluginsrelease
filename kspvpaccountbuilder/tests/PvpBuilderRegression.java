@@ -75,7 +75,7 @@ public final class PvpBuilderRegression
         testBankBudget();
         testQuestGuideShopping();
         testAutoProgress();
-        testPrayerAcknowledgement();
+        testXpAcknowledgement();
         testXpLamps();
         testLampDialogFlow();
         testTravel();
@@ -307,29 +307,43 @@ public final class PvpBuilderRegression
         public void startTraining(PvpTask t){starts++;training=true;}
     }
 
-    private static void testPrayerAcknowledgement()
+    private static void testXpAcknowledgement()
     {
         Map<Skill,Integer> prior=Map.of(ATTACK,0,DEFENCE,0,PRAYER,0);
         Map<Skill,Integer> buried=Map.of(ATTACK,0,DEFENCE,0,PRAYER,4);
-        PvpProgress.PrayerAcknowledgement confirmed=PvpProgress.prayerAcknowledgement("account-a",prior,buried);
+        PvpProgress.XpAcknowledgement confirmed=PvpProgress.xpAcknowledgement("account-a",prior,buried);
         check(confirmed!=null&&confirmed.before==0&&confirmed.after==4,"present exact accidental Prayer XP");
         check(confirmed.replacement.equals(buried)&&confirmed.prior.equals(prior),"only prayer baseline changes");
         check(PvpProgress.freezeViolation(confirmed.replacement,buried).isEmpty(),"accepted prayer gain unlocks progression");
         check(PvpProgress.freezeViolation(confirmed.replacement,Map.of(ATTACK,0,DEFENCE,0,PRAYER,5)).contains("Prayer"),"further prayer XP locks again");
         check(PvpProgress.freezeViolation(confirmed.replacement,Map.of(ATTACK,1,DEFENCE,0,PRAYER,4)).contains("Attack"),"attack remains protected");
         check(PvpProgress.freezeViolation(confirmed.replacement,Map.of(ATTACK,0,DEFENCE,1,PRAYER,4)).contains("Defence"),"defence remains protected");
-        check(confirmed.matches(PvpProgress.prayerAcknowledgement("account-a",prior,buried)),"exact confirmation revalidates");
-        check(!confirmed.matches(PvpProgress.prayerAcknowledgement("account-b",prior,buried)),"reject account switch");
-        check(!confirmed.matches(PvpProgress.prayerAcknowledgement("account-a",prior,Map.of(ATTACK,0,DEFENCE,0,PRAYER,5))),"reject extra XP after prompt");
-        check(!confirmed.matches(PvpProgress.prayerAcknowledgement("account-a",Map.of(ATTACK,0,DEFENCE,0,PRAYER,1),buried)),"reject baseline change while prompt open");
-        check(PvpProgress.prayerAcknowledgement("account-a",prior,prior)==null,"no acknowledgement when unchanged");
-        check(PvpProgress.prayerAcknowledgement("account-a",prior,Map.of(ATTACK,1,DEFENCE,0,PRAYER,4))==null,"cannot accept attack gain with prayer gain");
-        check(PvpProgress.prayerAcknowledgement("account-a",prior,Map.of(ATTACK,0,DEFENCE,1,PRAYER,4))==null,"cannot accept defence gain with prayer gain");
-        check(PvpProgress.prayerAcknowledgement("account-a",Map.of(ATTACK,0,DEFENCE,0,PRAYER,5),buried)==null,"reject lower XP");
-        check(PvpProgress.prayerAcknowledgement("account-a",Map.of(),buried)==null,"reject missing baseline");
-        check(PvpProgress.prayerAcknowledgement(null,prior,buried)==null,"reject absent account identity");
-        check(PvpProgress.prayerAcknowledgement("account-a",prior,Map.of(ATTACK,0,DEFENCE,0,PRAYER,-1))==null,"reject invalid XP");
+        check(confirmed.matches(PvpProgress.xpAcknowledgement("account-a",prior,buried)),"exact confirmation revalidates");
+        check(!confirmed.matches(PvpProgress.xpAcknowledgement("account-b",prior,buried)),"reject account switch");
+        check(!confirmed.matches(PvpProgress.xpAcknowledgement("account-a",prior,Map.of(ATTACK,0,DEFENCE,0,PRAYER,5))),"reject extra XP after prompt");
+        check(!confirmed.matches(PvpProgress.xpAcknowledgement("account-a",Map.of(ATTACK,0,DEFENCE,0,PRAYER,1),buried)),"reject baseline change while prompt open");
+        check(PvpProgress.xpAcknowledgement("account-a",prior,prior)==null,"no acknowledgement when unchanged");
+        check(PvpProgress.xpAcknowledgement("account-a",prior,Map.of(ATTACK,1,DEFENCE,0,PRAYER,4))==null,"cannot accept attack gain with prayer gain");
+        check(PvpProgress.xpAcknowledgement("account-a",prior,Map.of(ATTACK,0,DEFENCE,1,PRAYER,4))==null,"cannot accept defence gain with prayer gain");
+        check(PvpProgress.xpAcknowledgement("account-a",Map.of(ATTACK,0,DEFENCE,0,PRAYER,5),buried)==null,"reject lower XP");
+        check(PvpProgress.xpAcknowledgement("account-a",Map.of(),buried)==null,"reject missing baseline");
+        check(PvpProgress.xpAcknowledgement(null,prior,buried)==null,"reject absent account identity");
+        check(PvpProgress.xpAcknowledgement("account-a",prior,Map.of(ATTACK,0,DEFENCE,0,PRAYER,-1))==null,"reject invalid XP");
         check(PvpProgress.encodeBaseline(confirmed.replacement).equals("0,0,4"),"persist only explicit prayer adjustment");
+        Map<Skill,Integer> hit=Map.of(ATTACK,8,DEFENCE,0,PRAYER,4);
+        PvpProgress.XpAcknowledgement attack=PvpProgress.xpAcknowledgement("account-a",buried,hit);
+        check(attack!=null&&attack.skill==ATTACK&&attack.before==0&&attack.after==8,"present exact accidental 8 Attack XP");
+        check(attack.replacement.equals(hit)&&attack.prior.equals(buried),"only Attack baseline changes");
+        check(PvpProgress.freezeViolation(attack.replacement,hit).isEmpty(),"accepted Attack gain unlocks progression");
+        check(Experience.getLevelForXp(8)==1,"8 total Attack XP remains level 1");
+        check(PvpProgress.freezeViolation(attack.replacement,Map.of(ATTACK,9,DEFENCE,0,PRAYER,4)).contains("Attack"),"next Attack XP increase locks again");
+        check(PvpProgress.freezeViolation(attack.replacement,Map.of(ATTACK,8,DEFENCE,1,PRAYER,4)).contains("Defence"),"Defence stays protected");
+        check(PvpProgress.freezeViolation(attack.replacement,Map.of(ATTACK,8,DEFENCE,0,PRAYER,5)).contains("Prayer"),"Prayer stays protected");
+        check(!attack.matches(PvpProgress.xpAcknowledgement("account-b",buried,hit)),"Attack acceptance rejects account switch");
+        check(!attack.matches(PvpProgress.xpAcknowledgement("account-a",buried,Map.of(ATTACK,9,DEFENCE,0,PRAYER,4))),"Attack acceptance rejects extra XP");
+        check(PvpProgress.xpAcknowledgement("account-a",prior,Map.of(ATTACK,0,DEFENCE,2,PRAYER,0))==null,"Defence alone cannot be acknowledged");
+        check(PvpProgress.xpAcknowledgement("account-a",prior,Map.of(ATTACK,8,DEFENCE,1,PRAYER,0))==null,"Attack plus Defence cannot be acknowledged");
+        check(PvpProgress.encodeBaseline(attack.replacement).equals("8,0,4"),"persist only explicit Attack adjustment");
     }
 
     private static void testXpLamps()

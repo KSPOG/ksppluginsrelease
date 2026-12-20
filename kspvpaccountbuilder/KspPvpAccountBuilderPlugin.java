@@ -44,7 +44,7 @@ import net.runelite.client.ui.NavigationButton;
 )
 public class KspPvpAccountBuilderPlugin extends Plugin
 {
-    public static final String VERSION="1.1.5";
+    public static final String VERSION="1.1.6";
     private static final String BASELINE="protectedXpV1";
     // Verified against Rs2Combat#setAutoRetaliate in Microbot 2.6.74: varp 172 = 1 when off.
     private static final int AUTO_RETALIATE_VARP=172;
@@ -76,8 +76,8 @@ public class KspPvpAccountBuilderPlugin extends Plugin
     private String profile;
     private Map<Skill,Integer> baseline=Map.of();
     private volatile PvpProgress.Snapshot snapshot;
-    private volatile PvpProgress.PrayerAcknowledgement prayerAcknowledgement;
-    private volatile String prayerAcknowledgementStatus="";
+    private volatile PvpProgress.XpAcknowledgement xpAcknowledgement;
+    private volatile String xpAcknowledgementStatus="";
     private volatile String safety="Log in";
     private boolean refreshPending;
 
@@ -108,7 +108,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
         travel=null;
         if(old!=null) old.close();
         snapshot=null;profile=null;baseline=Map.of();safety="Stopped";
-        prayerAcknowledgement=null;prayerAcknowledgementStatus="";
+        xpAcknowledgement=null;xpAcknowledgementStatus="";
         SwingUtilities.invokeLater(() -> {
             if(navigation!=null) toolbar.removeNavigation(navigation);
             navigation=null;panel=null;
@@ -124,7 +124,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
         if(!running) return;
         if(event.getGameState()!=GameState.LOGGED_IN) {
             profile=null;baseline=Map.of();snapshot=null;safety="Not logged in";
-            prayerAcknowledgement=null;prayerAcknowledgementStatus="";
+            xpAcknowledgement=null;xpAcknowledgementStatus="";
             auto.reset(safety);lamps.reset();
             if(companion!=null)companion.reset();
             trainer.stop(safety);
@@ -156,14 +156,14 @@ public class KspPvpAccountBuilderPlugin extends Plugin
             String key=configManager.getRSProfileKey();
             String guard="";
             if(key==null || key.isBlank()) {
-                profile=null;baseline=Map.of();prayerAcknowledgementStatus="";
+                profile=null;baseline=Map.of();xpAcknowledgementStatus="";
                 guard="Waiting for RuneScape profile; protected XP baseline not yet established.";
             } else if(!key.equals(profile)) {
                 PvpTravel t=travel;if(t!=null)t.cancel("Account/profile changed; select travel again.");
                 trainer.stop("Account/profile changed");
                 auto.reset("Account/profile changed");lamps.reset();
                 if(companion!=null)companion.reset();
-                prayerAcknowledgement=null;prayerAcknowledgementStatus="";
+                xpAcknowledgement=null;xpAcknowledgementStatus="";
                 profile=key;
                 String stored=configManager.getRSProfileConfiguration(PvpBuildConfig.GROUP,BASELINE);
                 if(stored==null) {
@@ -181,7 +181,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
                 baseline=PvpProgress.parseBaseline(stored);
             }
             if(guard.isEmpty()) guard=PvpProgress.freezeViolation(baseline,xp);
-            prayerAcknowledgement=PvpProgress.prayerAcknowledgement(profile,baseline,xp);
+            xpAcknowledgement=PvpProgress.xpAcknowledgement(profile,baseline,xp);
             Set<Quest> known=EnumSet.noneOf(Quest.class), done=EnumSet.noneOf(Quest.class);
             for(PvpTask task:PvpCatalog.TASKS) {
                 if(task.quest!=null) readQuest(task.quest,known,done);
@@ -224,7 +224,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
             if(!lampBusy&&t!=null&&config.autoAdvance())
                 auto.tick(snapshot,config,safety,interfaceOpen(),autoActions(t));
         } catch(RuntimeException ex) {
-            snapshot=null;prayerAcknowledgement=null;safety="Could not read account state: "+ex.getClass().getSimpleName();
+            snapshot=null;xpAcknowledgement=null;safety="Could not read account state: "+ex.getClass().getSimpleName();
             auto.reset(safety);
             trainer.stop(safety);
             PvpTravel t=travel;if(t!=null)t.cancel(safety);
@@ -468,13 +468,13 @@ public class KspPvpAccountBuilderPlugin extends Plugin
         });
     }
 
-    void acknowledgePrayerXp(PvpProgress.PrayerAcknowledgement confirmed)
+    void acknowledgeProtectedXp(PvpProgress.XpAcknowledgement confirmed)
     {
         clientThread.invokeLater(() -> {
             if(!running)return;
             if(confirmed==null||client.getGameState()!=GameState.LOGGED_IN||client.getLocalPlayer()==null
                 ||!confirmed.profile.equals(profile)||!confirmed.profile.equals(configManager.getRSProfileKey())) {
-                prayerAcknowledgementStatus="Prayer acknowledgement rejected: account changed or logged out.";
+                xpAcknowledgementStatus="XP acknowledgement rejected: account changed or logged out.";
                 publish();return;
             }
             try {
@@ -483,32 +483,33 @@ public class KspPvpAccountBuilderPlugin extends Plugin
                 Map<Skill,Integer> persisted=PvpProgress.parseBaseline(stored);
                 Map<Skill,Integer> live=new EnumMap<>(Skill.class);
                 for(Skill skill:PvpProgress.PROTECTED)live.put(skill,client.getSkillExperience(skill));
-                PvpProgress.PrayerAcknowledgement fresh=PvpProgress.prayerAcknowledgement(confirmed.profile,persisted,live);
+                PvpProgress.XpAcknowledgement fresh=PvpProgress.xpAcknowledgement(confirmed.profile,persisted,live);
                 if(!confirmed.matches(fresh)||!confirmed.prior.equals(baseline)
                     ||!confirmed.profile.equals(configManager.getRSProfileKey())) {
-                    prayerAcknowledgementStatus="XP or profile changed. Review the current values and confirm again.";
+                    xpAcknowledgementStatus="XP or profile changed. Review the current values and confirm again.";
                     refresh();return;
                 }
                 String replacement=PvpProgress.encodeBaseline(confirmed.replacement);
                 configManager.setConfiguration(PvpBuildConfig.GROUP,confirmed.profile,BASELINE,replacement);
                 String saved=configManager.getConfiguration(PvpBuildConfig.GROUP,confirmed.profile,BASELINE);
                 if(!replacement.equals(saved)) {
-                    prayerAcknowledgementStatus="Could not verify the saved Prayer baseline. Progress remains locked.";
+                    xpAcknowledgementStatus="Could not verify the saved protected XP baseline. Progress remains locked.";
                     publish();return;
                 }
                 if(!confirmed.profile.equals(configManager.getRSProfileKey())) {
-                    prayerAcknowledgementStatus="Saved for the confirmed account; active profile changed.";
+                    xpAcknowledgementStatus="Saved for the confirmed account; active profile changed.";
                     publish();return;
                 }
                 baseline=Map.copyOf(confirmed.replacement);
-                prayerAcknowledgement=null;
-                prayerAcknowledgementStatus="Accepted "+confirmed.after+" Prayer XP. Further gains remain blocked.";
-                auto.resumeAfterInterruption("Prayer XP acknowledged; re-evaluating progression");
-                trainer.stop("Prayer XP acknowledged");
-                PvpTravel t=travel;if(t!=null)t.cancel("Prayer XP acknowledged");
+                xpAcknowledgement=null;
+                String skill=confirmed.skill.getName();
+                xpAcknowledgementStatus="Accepted "+confirmed.after+" "+skill+" XP. Further gains remain blocked.";
+                auto.resumeAfterInterruption(skill+" XP acknowledged; re-evaluating progression");
+                trainer.stop(skill+" XP acknowledged");
+                PvpTravel t=travel;if(t!=null)t.cancel(skill+" XP acknowledged");
                 refresh();
             } catch(RuntimeException ex) {
-                prayerAcknowledgementStatus="Prayer acknowledgement failed: "+ex.getClass().getSimpleName();
+                xpAcknowledgementStatus="XP acknowledgement failed: "+ex.getClass().getSimpleName();
                 publish();
             }
         });
@@ -561,7 +562,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
         SwingUtilities.invokeLater(() -> {
             synchronized(this) { refreshPending=false; }
             PvpBuildPanel p=panel;PvpTravel t=travel;
-            if(running && p!=null && t!=null)p.update(snapshot,safety,t.status(),t.busy(),trainer.status(),trainer.active(),auto.task(),auto.waypoint(),auto.status(),prayerAcknowledgement,prayerAcknowledgementStatus,lamps.status());
+            if(running && p!=null && t!=null)p.update(snapshot,safety,t.status(),t.busy(),trainer.status(),trainer.active(),auto.task(),auto.waypoint(),auto.status(),xpAcknowledgement,xpAcknowledgementStatus,lamps.status());
         });
     }
 
