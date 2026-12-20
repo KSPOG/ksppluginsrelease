@@ -39,7 +39,7 @@ public class KspAioFighterPlugin extends Plugin
 {
     private final KspBreakService breaks = new KspBreakService();
 
-	static final String version = "1.9.29";
+	static final String version = "1.9.30";
 	private static final String WALK_HERE = "Walk here";
 	private static final String SET_SAFE_SPOT = "Set Safe Spot";
 	private static final String AREA_TILE_TARGET = "KSP AIO Fighter";
@@ -68,6 +68,7 @@ public class KspAioFighterPlugin extends Plugin
 	private volatile boolean automationRunning;
 	private volatile boolean preparingStart;
 	private volatile boolean inventoryLoadInProgress;
+	private volatile boolean stoppingAutomation;
 	private long startGeneration;
 	private KspAioFighterEquipmentPanel equipmentPanel;
 	private KspAioFighterTrainingPanel trainingPanel;
@@ -210,16 +211,44 @@ public class KspAioFighterPlugin extends Plugin
 
 	private synchronized void stopAutomation()
 	{
-		boolean wasRunning = automationRunning || preparingStart;
-		startGeneration++;
-		preparingStart = false;
-		automationRunning = false;
-		script.shutdown();
-		muleService.shutdown();
-		overlayManager.remove(paint);
-		levelTargetSettings.restoreAfterRun();
-		if (wasRunning) Microbot.status = "KSP AIO Fighter: stopped";
-		refreshPanelAutomationState();
+		stoppingAutomation = true;
+		try
+		{
+			boolean wasRunning = automationRunning || preparingStart;
+			startGeneration++;
+			preparingStart = false;
+			automationRunning = false;
+			script.shutdown();
+			muleService.shutdown();
+			overlayManager.remove(paint);
+			levelTargetSettings.restoreAfterRun();
+			if (wasRunning) Microbot.status = "KSP AIO Fighter: stopped";
+			refreshPanelAutomationState();
+		}
+		finally
+		{
+			stoppingAutomation = false;
+		}
+	}
+
+	/** Read-only cooperative hand-off signal for KSP PvP Account Builder. */
+	public boolean isPvpBuilderBusy()
+	{
+		return automationRunning || preparingStart || inventoryLoadInProgress || stoppingAutomation
+			|| (script != null && script.isRunning());
+	}
+
+	/**
+	 * Stop only an active fighter session, not this plugin or its settings.
+	 * Inventory preparation/loading must finish before another plugin can own movement.
+	 */
+	public void requestPvpBuilderHandoff()
+	{
+		SwingUtilities.invokeLater(() ->
+		{
+			if (automationRunning && !preparingStart && !inventoryLoadInProgress && !stoppingAutomation)
+				stopAutomation();
+		});
 	}
 
 	private void stopAutomationFromScript() { SwingUtilities.invokeLater(this::stopAutomation); }
@@ -539,3 +568,4 @@ public class KspAioFighterPlugin extends Plugin
         shutDown();
     }
 }
+

@@ -24,6 +24,7 @@ import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.plugins.PluginManager;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
@@ -42,7 +43,7 @@ import net.runelite.client.ui.NavigationButton;
 )
 public class KspPvpAccountBuilderPlugin extends Plugin
 {
-    public static final String VERSION="1.1.3";
+    public static final String VERSION="1.1.4";
     private static final String BASELINE="protectedXpV1";
     // Verified against Rs2Combat#setAutoRetaliate in Microbot 2.6.74: varp 172 = 1 when off.
     private static final int AUTO_RETALIATE_VARP=172;
@@ -52,10 +53,12 @@ public class KspPvpAccountBuilderPlugin extends Plugin
     @Inject private ConfigManager configManager;
     @Inject private PvpBuildConfig config;
     @Inject private ClientToolbar toolbar;
+    @Inject private PluginManager pluginManager;
     @Inject private ItemManager itemManager;
     private final PvpCrabTrainer trainer=new PvpCrabTrainer();
     private final PvpAutoProgress auto=new PvpAutoProgress();
     private final PvpLampHandler lamps=new PvpLampHandler();
+    private PvpCompanionHandoff companion;
     private boolean autoWasEnabled;
     private Map<Integer,Long> prices=Map.of();
     private long nextPriceRefresh;
@@ -81,6 +84,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
         autoWasEnabled=config.autoAdvance();
         auto.reset("Waiting for account state");lamps.reset();
         travel=new PvpTravel();
+        companion=new PvpCompanionHandoff(pluginManager);
         SwingUtilities.invokeLater(() -> {
             if(!running) return;
             panel=new PvpBuildPanel(this,config);
@@ -93,6 +97,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
     {
         running=false;
         auto.reset("Stopped");lamps.reset();
+        if(companion!=null)companion.reset();
         trainer.stop("Trainer stopped");
         PvpTravel old=travel;
         travel=null;
@@ -116,6 +121,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
             profile=null;baseline=Map.of();snapshot=null;safety="Not logged in";
             prayerAcknowledgement=null;prayerAcknowledgementStatus="";
             auto.reset(safety);lamps.reset();
+            if(companion!=null)companion.reset();
             trainer.stop(safety);
             PvpTravel t=travel;if(t!=null)t.cancel(safety);
             publish();
@@ -151,6 +157,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
                 PvpTravel t=travel;if(t!=null)t.cancel("Account/profile changed; select travel again.");
                 trainer.stop("Account/profile changed");
                 auto.reset("Account/profile changed");lamps.reset();
+                if(companion!=null)companion.reset();
                 prayerAcknowledgement=null;prayerAcknowledgementStatus="";
                 profile=key;
                 String stored=configManager.getRSProfileConfiguration(PvpBuildConfig.GROUP,BASELINE);
@@ -188,14 +195,26 @@ public class KspPvpAccountBuilderPlugin extends Plugin
                 if(t!=null)t.cancel("Auto progression mode changed");
                 trainer.stop("Auto progression mode changed");
             }
+            // The starter/funding companion may run while doing its own task, but never
+            // while this builder is walking or using its own crab trainer.
+            boolean exclusive=t!=null&&t.busy()||trainer.active();
+            String handoff=exclusive&&companion!=null?companion.block(config.autoAdvance()):"";
+            if(!handoff.isEmpty()) {
+                if(t!=null&&t.busy())t.cancel("Companion hand-off: "+handoff);
+                if(trainer.active())trainer.stop("Companion hand-off");
+                auto.resumeAfterInterruption(handoff);
+            }
             if(t!=null)t.tick(snapshot,config,safety);
             boolean rewardOpen=PvpLampHandler.rewardOpen(client);
             if(rewardOpen&&t!=null&&t.busy()) {
                 t.cancel("XP reward interface open");
                 auto.resumeAfterInterruption("Waiting for XP reward");
             }
-            if(!rewardOpen)trainer.tick(client,snapshot,config,safety,t!=null&&t.busy());
-            boolean lampBusy=lamps.tick(client,snapshot,config,safety,t!=null&&t.busy(),trainer.active(),interfaceOpen());
+            if(!rewardOpen&&handoff.isEmpty())trainer.tick(client,snapshot,config,safety,t!=null&&t.busy());
+            boolean otherFighter=companion!=null&&companion.busy();
+            boolean lampBusy=otherFighter&&rewardOpen;
+            if(lampBusy&&config.autoAdvance()&&config.autoXpLamps()&&companion!=null)companion.block(true);
+            if(!lampBusy)lampBusy=lamps.tick(client,snapshot,config,safety,t!=null&&t.busy(),trainer.active()||otherFighter,interfaceOpen());
             if(!lampBusy&&t!=null&&config.autoAdvance())
                 auto.tick(snapshot,config,safety,interfaceOpen(),autoActions(t));
         } catch(RuntimeException ex) {
@@ -226,6 +245,12 @@ public class KspPvpAccountBuilderPlugin extends Plugin
         return new PvpAutoProgress.Actions() {
             public boolean travelling(){return t.busy();}
             public boolean training(){return trainer.active();}
+            public String routeBlock() {
+                String handoff=companion==null?"":companion.block(true);
+                if(!handoff.isEmpty())return handoff;
+                if(Rs2Walker.getCurrentTarget()!=null)return "Waiting for another walker to release its target";
+                return "";
+            }
             public boolean request(PvpTask task,PvpTask.Waypoint wp) {
                 return snapshot!=null&&safety.isEmpty()&&PvpProgress.evaluate(task,snapshot,config).status==PvpProgress.Status.READY
                     &&t.request(task,wp,snapshot.location);
@@ -236,6 +261,8 @@ public class KspPvpAccountBuilderPlugin extends Plugin
                 return snapshot!=null&&PvpSprintPolicy.inCrabArea(snapshot.location)&&PvpCrabTrainer.nearby(client,snapshot.location);
             }
             public String trainingBlock(PvpTask task) {
+                String handoff=companion==null?"":companion.block(true);
+                if(!handoff.isEmpty())return handoff;
                 if(snapshot==null||!snapshot.supplies.known)return "Waiting for supplies";
                 if(!snapshot.supplies.hasFood())return "Bring food before training";
                 if(!PvpCrabTrainer.nearby(client,snapshot.location))return "Move within reach of a Gemstone Crab or its cave";
@@ -330,6 +357,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
             PvpTravel t=travel;
             if(t==null)return;
             if(snapshot==null || !safety.isEmpty()) { t.cancel(safety); }
+            else if(companion!=null&&companion.busy()) {t.cancel("Stop KSP AIO Fighter before manual travel");}
             else {
                 PvpProgress.Result result=PvpProgress.evaluate(task,snapshot,config);
                 if(result.status!=PvpProgress.Status.READY) t.cancel(result.detail);
@@ -372,7 +400,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
             trainer.stop("Checking trainer prerequisites");
             refresh();
             PvpTravel t=travel;
-            if(snapshot==null||!safety.isEmpty()||t==null||t.busy()
+            if(snapshot==null||!safety.isEmpty()||t==null||t.busy()||companion!=null&&companion.busy()
                 ||task==null||!("gemrange".equals(task.id)||"gemstrength".equals(task.id))
                 ||PvpProgress.evaluate(task,snapshot,config).status!=PvpProgress.Status.READY) {
                 trainer.stop("Trainer unavailable: "+(safety.isEmpty()?"check selected crab task and travel":safety));
