@@ -2,6 +2,10 @@ package net.runelite.client.plugins.microbot.kspvpaccountbuilder;
 
 import com.google.inject.Provides;
 import java.awt.BasicStroke;
+import java.awt.Desktop;
+import java.net.URI;
+import javax.swing.JOptionPane;
+import javax.swing.JTextField;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
@@ -38,7 +42,9 @@ import net.runelite.client.ui.NavigationButton;
 )
 public class KspPvpAccountBuilderPlugin extends Plugin
 {
-    public static final String VERSION="1.2.0";
+    public static final String VERSION="1.2.1";
+    private final PvpTrackerSnapshot trackerSnapshot=new PvpTrackerSnapshot();
+    private volatile PvpTrackerBridge trackerBridge;
     @Inject private Client client;
     @Inject private ClientThread clientThread;
     @Inject private ConfigManager configManager;
@@ -72,7 +78,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
     }
 
     @Override protected void shutDown(){
-        running=false;++lifecycle;resetAccount();view=View.waiting();
+        running=false;++lifecycle;stopTracker();resetAccount();view=View.waiting();
         PvpXpGuardPanel old=panel;panel=null;
         SwingUtilities.invokeLater(()->{
             if(old!=null&&navigation!=null&&navigation.getPanel()==old){toolbar.removeNavigation(navigation);navigation=null;}
@@ -83,6 +89,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
 
     private void resetAccount(){
         profile=null;baseline=Map.of();lastObserved=Map.of();lastBlocked="";notice="";blockedClicks=0;nextBlockMessage=0;
+        trackerSnapshot.reset();
     }
 
     @Subscribe public void onGameTick(GameTick event){if(running)refresh();}
@@ -197,6 +204,55 @@ public class KspPvpAccountBuilderPlugin extends Plugin
     private void publish(View next){
         view=next;PvpXpGuardPanel target=panel;
         if(target!=null)target.enqueue(next);
+        PvpTrackerBridge bridge=trackerBridge;
+        if(bridge!=null){
+            // Publish on the client thread; HTTP handlers only read immutable JSON snapshots.
+            if(!next.loggedIn||!next.verified){bridge.clear();return;}
+            try {
+                String json=trackerSnapshot.capture(client,configManager,profile,baseline,next);
+                if(json==null)bridge.clear();else bridge.publish(json,System.currentTimeMillis());
+            }catch(RuntimeException|LinkageError failure){bridge.clear();}
+        }
+    }
+
+    /** Local server starts only in response to the explicit panel button. */
+    synchronized void openTracker(){
+        if(!running)return;
+        try {
+            if(trackerBridge==null)trackerBridge=new PvpTrackerBridge();
+            PvpTrackerBridge link=trackerBridge;URI uri=link.browserUri();
+            trackerStatus("Local tracker running on port "+PvpTrackerBridge.PORT+". Opening browser…",true);
+            clientThread.invokeLater(()->{if(running&&trackerBridge==link)refresh();});
+            Thread opener=new Thread(()->{
+                if(!running||trackerBridge!=link)return;
+                try {
+                    if(!Desktop.isDesktopSupported()||!Desktop.getDesktop().isSupported(Desktop.Action.BROWSE))throw new UnsupportedOperationException("Browser unavailable");
+                    Desktop.getDesktop().browse(uri);
+                    if(running&&trackerBridge==link)trackerStatus("Local tracker running. Reopen to reconnect.",true);
+                }catch(Exception|LinkageError unavailable){
+                    SwingUtilities.invokeLater(()->{
+                        if(!running||trackerBridge!=link)return;
+                        JTextField field=new JTextField(uri.toString(),26);field.setEditable(false);field.selectAll();
+                        JOptionPane.showMessageDialog(panel,new Object[]{"Copy this private local link into your browser:",field},"Open PvP Progress Tracker",JOptionPane.INFORMATION_MESSAGE);
+                        trackerStatus("Local tracker running. Open again for private link.",true);
+                    });
+                }
+            },"ksp-pvp-tracker-browser");opener.setDaemon(true);opener.start();
+        }catch(Exception|LinkageError failure){
+            // Keep the preventive guard active if the local port or HTTP runtime is unavailable.
+            trackerStatus("Could not start local tracker. Check port 8768 or use the manual HTML.",false);
+        }
+    }
+
+    synchronized void stopTracker(){
+        PvpTrackerBridge existing=trackerBridge;trackerBridge=null;
+        if(existing!=null)existing.close();
+        trackerSnapshot.reset();trackerStatus("Local tracker stopped. HTML progress is retained.",false);
+    }
+
+    private void trackerStatus(String text,boolean active){
+        PvpXpGuardPanel target=panel;
+        if(target!=null)SwingUtilities.invokeLater(()->{if(panel==target)target.trackerStatus(text,active);});
     }
 
     static final class View {

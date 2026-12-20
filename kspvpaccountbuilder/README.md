@@ -1,4 +1,4 @@
-# KSP PvP XP Guard v1.2.0
+# KSP PvP XP Guard v1.2.1
 
 The former **KSP PvP Account Builder** is now a standalone preventive XP guard for F2P and members pure accounts. Its source folder, plugin class and config group are unchanged for Source Loader compatibility. The displayed plugin name is `[KSP] PvP XP Guard`.
 
@@ -10,6 +10,14 @@ The former **KSP PvP Account Builder** is now a standalone preventive XP guard f
 4. You may enable auto-retaliate for Gemstone Crab or ordinary combat only after a safe style and the absence of known passive Prayer XP equipment have been verified. Turn it off and stop combat before changing or removing weapons; check the new style before re-enabling it. A stricter config option disables auto-retaliate entirely. Turning it off is always permitted.
 5. XP lamps: choose Strength, Ranged or Magic. The guard blocks protected/noncombat choices and unverified confirmations in the standard XP reward interface. Known selectable lamps can be opened manually; unreviewed reward-like lamps/tomes are conservatively blocked rather than risk fixed XP. The guard does not automatically use lamps.
 6. If protected XP has already increased, inspect the exact changes in the sidebar and optionally click **Acknowledge XP changes**. The confirmation shows old/new XP, then rechecks the account, exact stored baseline and live XP before recording them. This cannot remove XP, and it never disables protection or permits a previously blocked action. The existing per-profile Attack/Defence/Prayer baseline is preserved from v1.1.9, including gains made before the upgrade.
+
+## Optional progress tracker (v1.2.1)
+
+The standalone `tracker/KSP-PvP-Progress-Tracker.html` works offline with editable stats, deadline, automatic milestones, checklists, notes and a shopping budget. Changes save in browser-local storage; export JSON backups before switching browsers, moving a file, or clearing site data. The default stats and GP are editable example values, not live data. The deadline is interpreted in the browser's local timezone and is not fetched from the membership account.
+
+For live tracking, click **Open progress tracker** in the XP Guard sidebar. The plugin starts an optional read-only HTTP service bound to `127.0.0.1:8768`, serves the same HTML, and opens it in your default browser with a random per-service session token in the URL fragment. It automatically polls actual Strength, Ranged, Magic, Hitpoints, Attack, Defence, Prayer (real levels and exact XP), Children of the Sun quest completion, inventory coins, last observed banked coins and guard status. Open the bank to refresh the bank observation. The HTML does not assume the bank balance was verified if the plugin has not seen the bank. The plugin records a random, profile-specific UUID to prevent different accounts from accidentally overwriting a saved run; switching accounts pauses sync until the user exports and resets or imports a matching backup. No username, actual profile key or credentials are exposed. A members-world flag is not an entitlement/expiry measurement.
+
+The page is same-origin only; no CORS, remote connections, write endpoints or game commands. Snapshot requests require an Authorization header; the pairing token is not stored in backups. The service is opt-in (not started on plugin enable), and **Stop local tracker** or unloading the plugin removes the service and its session token. If port 8768 is occupied or the Java runtime lacks `jdk.httpserver`, the guard remains usable and manual HTML is the fallback. The page served by the plugin and the downloaded `file:` page have separate browser storage origins. Export the backup from the manual page and import it into the plugin page to transfer progress. No automatic checkmark is issued for travel, shopping or unknown quest steps.
 
 ## Policy
 
@@ -42,7 +50,7 @@ The monitor records exact Attack/Defence/Prayer XP on each authenticated profile
 
 ## Removed from the previous builder
 
-All roadmap, quest catalog, shortest-path, training, auto-advance, bank assistance, GE/funding/shopping recommendations, and automatic lamp use have been removed, including their source files and configuration options. The new sidebar is solely for XP protection and incidents. No calls to walker, banking, GE, trainer or game-action APIs remain.
+All roadmap, quest catalog, shortest-path, training, auto-advance, bank assistance, GE/funding/shopping recommendations, and automatic lamp use have been removed, including their source files and configuration options. The new sidebar is solely for XP protection and incidents. No calls to walker, banking actions, GE, trainer or game-action APIs remain. The optional tracker observes the live bank container but does not open or modify it.
 
 ## Development validation
 
@@ -57,3 +65,15 @@ java -Djava.awt.headless=true -cp build/guard:microbot-2.6.74.jar \
 ```
 
 The regression harness covers protected/allowed combat styles, manual/defensive spell casting, retaliation, weapon swaps, passive Prayer equipment, renamed actions, bone/ash/ritual actions, known and unverified rewards, exact confirmation, ordinary actions, all-unsafe-menu handling, saved baseline migration, account-bound acknowledgement, and sidebar construction. It does not exercise a live game session or actual Source Loader hot reload.
+
+### Tracker validation and maintenance
+
+The embedded page is generated from the standalone file so the source loader does not need to copy assets. After changing the HTML, run `python3 kspvpaccountbuilder/tracker/embed_tracker.py` and the following checks after compiling as above:
+
+```bash
+java -Djava.awt.headless=true -cp build/guard:microbot-2.6.74.jar \
+  net.runelite.client.plugins.microbot.kspvpaccountbuilder.PvpTrackerRegression
+node kspvpaccountbuilder/tracker/tests/progress-state.test.cjs
+```
+
+The Java bridge regression checks exact embedded bytes, real loopback requests, authorization, origin and Host validation, stale/logout snapshot handling, no cross-origin grants and rejection of write requests. The browser-independent Node test runs the page script with a simulated DOM, checking state persistence, milestone and budget updates, backups, authenticated live polling and account-switch refusal. Full Chromium visual and live Microbot runtime validation remain outstanding.

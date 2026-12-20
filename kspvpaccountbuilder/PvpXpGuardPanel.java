@@ -23,6 +23,8 @@ final class PvpXpGuardPanel extends PluginPanel
     private final JTextArea risk=message(),incident=message(),lastBlock=message(),notice=message();
     private final Map<Skill,JLabel> values=new EnumMap<>(Skill.class);
     private final JButton acknowledge=new JButton("Acknowledge XP changes");
+    private final JButton openTracker=new JButton("Open progress tracker"),stopTracker=new JButton("Stop local tracker");
+    private final JTextArea trackerState=message();
     private final AtomicReference<KspPvpAccountBuilderPlugin.View> latest=new AtomicReference<>();
     private final AtomicBoolean scheduled=new AtomicBoolean();
     private KspPvpAccountBuilderPlugin.View shown=KspPvpAccountBuilderPlugin.View.waiting();
@@ -36,6 +38,10 @@ final class PvpXpGuardPanel extends PluginPanel
         JLabel version=new JLabel("v"+KspPvpAccountBuilderPlugin.VERSION+"  ·  F2P & Members");version.setForeground(Color.LIGHT_GRAY);addRow(content,version);
         spacer(content);status.setFont(status.getFont().deriveFont(Font.BOLD));addRow(content,status);
         addRow(content,risk);
+        section(content,"Progress tracker");
+        addRow(content,openTracker);addRow(content,stopTracker);addRow(content,trackerState);
+        openTracker.addActionListener(e->plugin.openTracker());stopTracker.addActionListener(e->plugin.stopTracker());
+        trackerStatus("Optional read-only local tracker. Start when needed.",false);
         section(content,"Combat safety");row(content,"Attack style",stance);row(content,"Auto-retaliate",retaliate);
         section(content,"Protected experience");
         for(Skill skill:PvpXpBaseline.PROTECTED){JLabel value=new JLabel("—");values.put(skill,value);row(content,skill.getName(),value);}
@@ -51,6 +57,10 @@ final class PvpXpGuardPanel extends PluginPanel
         section(content,"XP policy");JTextArea rules=message();rules.setText("Allowed: Strength, Ranged, Magic and incidental combat Hitpoints.\n\nAttack, Defence and Prayer are protected. Selectable XP rewards: Strength, Ranged or Magic only.\n\nOrdinary non-combat training is not blocked.");addRow(content,rules);
         spacer(content);JTextArea caveat=message();caveat.setForeground(AMBER);caveat.setText("Client-side guard only. Quest completion, ongoing hits and actions that bypass menu events can still grant XP. Always review quest rewards.");addRow(content,caveat);
         update(shown);
+    }
+
+    void trackerStatus(String status,boolean active){
+        text(trackerState,status);stopTracker.setEnabled(active);
     }
 
     private static JTextArea message(){
