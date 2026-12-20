@@ -12,6 +12,9 @@ public interface PvpBuildConfig extends Config
 
     enum Membership { F2P, MEMBERS }
 
+    @ConfigItem(keyName="autoXpLamps", name="Use XP lamps", description="With auto advance enabled, open supported XP lamps and confirm only verified Strength, Ranged or Magic rewards. Sprint prioritizes Strength and Ranged.", position=8)
+    default boolean autoXpLamps() { return true; }
+
     @ConfigItem(keyName="autoAdvance", name="Auto advance", description="Automatically select the next task and travel when the current task completes. Starts the built-in crab trainer when the required style and supplies are ready.", position=7)
     default boolean autoAdvance() { return true; }
 

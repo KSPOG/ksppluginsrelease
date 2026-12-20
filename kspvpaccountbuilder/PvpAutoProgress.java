@@ -35,6 +35,13 @@ final class PvpAutoProgress
         status=reason;
     }
 
+    void resumeAfterInterruption(String reason)
+    {
+        if(!arrived)requested=false;
+        trainerAttempted=false;
+        status=reason;
+    }
+
     static boolean crab(PvpTask t)
     {
         return t!=null&&("gemrange".equals(t.id)||"gemstrength".equals(t.id));

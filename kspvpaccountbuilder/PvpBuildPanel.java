@@ -34,6 +34,10 @@ final class PvpBuildPanel extends PluginPanel
     private boolean training,lastSprint;
     private final JLabel stats=new JLabel();
     private final JLabel lock=new JLabel();
+    private final JButton acceptPrayer=new JButton("Accept current Prayer XP");
+    private final JLabel prayerStatus=new JLabel();
+    private final JLabel lampStatus=new JLabel();
+    private PvpProgress.PrayerAcknowledgement pendingPrayer;
     private final JLabel funding=new JLabel();
     private final JLabel suggestion=new JLabel();
     private final DefaultListModel<PvpTask> model=new DefaultListModel<>();
@@ -66,7 +70,9 @@ final class PvpBuildPanel extends PluginPanel
         sprint.addActionListener(e -> {if(!updatingMode)plugin.setSprint(sprint.isSelected());});
         modeSelect.setSelectedItem(config.membership());
         modeSelect.addActionListener(e -> {if(!updatingMode)plugin.setMembership((PvpBuildConfig.Membership)modeSelect.getSelectedItem());});
-        add(stats);add(lock);add(funding);add(supplyAdvice);add(Box.createVerticalStrut(8));
+        add(stats);add(lock);add(acceptPrayer);add(prayerStatus);add(lampStatus);add(funding);
+        acceptPrayer.setVisible(false);prayerStatus.setVisible(false);
+        acceptPrayer.addActionListener(e -> confirmPrayer());add(supplyAdvice);add(Box.createVerticalStrut(8));
         add(suggestion);
         selectNext.addActionListener(e -> selectRecommended());
         add(selectNext);add(Box.createVerticalStrut(6));
@@ -124,7 +130,7 @@ final class PvpBuildPanel extends PluginPanel
             if(task!=null)LinkBrowser.browse("https://oldschool.runescape.wiki/w/"+task.reference);
         });
         rebuild();
-        update(null,safety,"Waiting for login",false,"Trainer idle",false,null,null,"Waiting for login");
+        update(null,safety,"Waiting for login",false,"Trainer idle",false,null,null,"Waiting for login",null,"","XP lamps: ready");
     }
 
     private boolean visible(PvpTask task)
@@ -165,9 +171,32 @@ final class PvpBuildPanel extends PluginPanel
         refreshDetail();
     }
 
-    void update(PvpProgress.Snapshot newSnapshot,String newSafety,String travelStatus,boolean travelling,String newTrainerStatus,boolean trainerActive,PvpTask autoTask,PvpTask.Waypoint autoWaypoint,String progressionStatus)
+    private void confirmPrayer()
+    {
+        PvpProgress.PrayerAcknowledgement confirmed=pendingPrayer;
+        if(confirmed==null)return;
+        String message="Prayer XP increased from "+String.format("%,d",confirmed.before)+" to "
+            +String.format("%,d",confirmed.after)+" (+"+String.format("%,d",confirmed.after-confirmed.before)+").\n\n"
+            +"Accept this exact Prayer XP for the current account?\n"
+            +"This cannot remove XP or lower your Prayer level.\n"
+            +"Attack and Defence baselines stay unchanged.\n"
+            +"Any further Prayer XP increase will stop progression again.";
+        if(JOptionPane.showConfirmDialog(this,message,"Acknowledge accidental Prayer XP",
+            JOptionPane.YES_NO_OPTION,JOptionPane.WARNING_MESSAGE)==JOptionPane.YES_OPTION) {
+            acceptPrayer.setEnabled(false);
+            plugin.acknowledgePrayerXp(confirmed);
+        }
+    }
+
+    void update(PvpProgress.Snapshot newSnapshot,String newSafety,String travelStatus,boolean travelling,String newTrainerStatus,boolean trainerActive,PvpTask autoTask,PvpTask.Waypoint autoWaypoint,String progressionStatus,PvpProgress.PrayerAcknowledgement acknowledgement,String acknowledgementStatus,String xpLampStatus)
     {
         snapshot=newSnapshot;safety=newSafety;busy=travelling;training=trainerActive;
+        pendingPrayer=acknowledgement;
+        acceptPrayer.setVisible(acknowledgement!=null);
+        acceptPrayer.setEnabled(acknowledgement!=null);
+        prayerStatus.setVisible(!acknowledgementStatus.isEmpty());
+        prayerStatus.setText(html(acknowledgementStatus));
+        lampStatus.setText(html(config.autoXpLamps()&&config.autoAdvance()?xpLampStatus:"XP lamps: paused"));
         boolean sprintMode=PvpSprintPolicy.active(config);
         boolean automatic=config.autoAdvance();
         updatingMode=true; autoAdvance.setSelected(automatic); updatingMode=false;
