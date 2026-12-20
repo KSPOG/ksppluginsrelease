@@ -12,6 +12,9 @@ public interface PvpBuildConfig extends Config
 
     enum Membership { F2P, MEMBERS }
 
+    @ConfigItem(keyName="preventProtectedXp", name="Prevent protected XP", description="Block verified hazardous menu actions while the builder is active. The XP monitor remains active even when disabled.", position=11)
+    default boolean preventProtectedXp(){return true;}
+
     @ConfigItem(keyName="questGuide", name="Quest guide", description="Prioritize eligible quests and the selected quest's requirements. Disable to resume the fast membership combat sprint.", position=9)
     default boolean questGuide(){return false;}
 

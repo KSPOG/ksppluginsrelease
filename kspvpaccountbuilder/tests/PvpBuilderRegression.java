@@ -16,6 +16,17 @@ import javax.swing.text.DefaultCaret;
 import java.util.function.BooleanSupplier;
 import net.runelite.api.Experience;
 import net.runelite.api.Client;
+import net.runelite.api.MenuAction;
+import net.runelite.api.MenuEntry;
+import net.runelite.api.Item;
+import net.runelite.api.ItemContainer;
+import net.runelite.api.ItemComposition;
+import net.runelite.api.InventoryID;
+import net.runelite.api.EnumComposition;
+import net.runelite.api.StructComposition;
+import net.runelite.api.Varbits;
+import net.runelite.api.VarPlayer;
+import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.widgets.Widget;
 import net.runelite.api.gameval.InterfaceID;
 import java.lang.reflect.Proxy;
@@ -77,6 +88,8 @@ public final class PvpBuilderRegression
         testAutoProgress();
         testXpAcknowledgement();
         testXpLamps();
+        testPreventiveGuard();
+        testLiveBankAndWithdrawals();
         testLampDialogFlow();
         testTravel();
         testScrollPreservation();
@@ -376,6 +389,172 @@ public final class PvpBuilderRegression
         check(PvpLampHandler.skillWidget(RANGED)==net.runelite.api.gameval.InterfaceID.Xpreward.RANGED,"current named ranged widget");
     }
 
+    private static <T> T stub(Class<T> type,java.lang.reflect.InvocationHandler h){
+        return type.cast(Proxy.newProxyInstance(type.getClassLoader(),new Class<?>[]{type},h));
+    }
+
+    private static ItemContainer container(Item... items){
+        return stub(ItemContainer.class,(obj,m,args)->{
+            switch(m.getName()){
+                case "getItems":return items;
+                case "count":if(args!=null&&args.length==1){int id=(int)args[0];return java.util.Arrays.stream(items).filter(i->i.getId()==id).mapToInt(Item::getQuantity).sum();}return items.length;
+                case "contains":return java.util.Arrays.stream(items).anyMatch(i->i.getId()==(int)args[0]);
+                default:return defaultValue(m.getReturnType());
+            }
+        });
+    }
+
+    private static MenuEntry entry(MenuAction type,String option,String target,int widget,int item,int itemOp){
+        return stub(MenuEntry.class,(obj,m,args)->{
+            switch(m.getName()){
+                case "getType":return type;
+                case "getOption":return option;
+                case "getTarget":return target;
+                case "getParam1":return widget;
+                case "getItemId":return item;
+                case "isItemOp":return itemOp>0;
+                case "getItemOp":return itemOp;
+                default:return defaultValue(m.getReturnType());
+            }
+        });
+    }
+
+    private static void testPreventiveGuard(){
+        final int[] current={0,0,1,1}; // style index, defensive cast, auto-retaliate-off, weapon type
+        final boolean[] passive={false};
+        final String[] styles={"Accurate","Aggressive","Ranging","Longrange","Casting","Defensive"};
+        final Widget[] selected={null};
+        Client c=stub(Client.class,(obj,m,args)->{
+            switch(m.getName()){
+                case "getVarpValue": return (int)args[0]==VarPlayer.ATTACK_STYLE?current[0]:current[2];
+                case "getVarbitValue":return (int)args[0]==Varbits.EQUIPPED_WEAPON_TYPE?current[3]:current[1];
+                case "getEnum":return stub(EnumComposition.class,(e,method,a)->{
+                    if(method.getName().equals("getIntValue"))return current[3]==22||current[3]==30||current[3]==99?-1:123;
+                    if(method.getName().equals("getIntVals"))return new int[]{1,2,3,4,5,6};
+                    return defaultValue(method.getReturnType());
+                });
+                case "getStructComposition":int index=(int)args[0]-1;return stub(StructComposition.class,(e,method,a)->
+                    method.getName().equals("getStringValue")?styles[index]:defaultValue(method.getReturnType()));
+                case "getItemContainer":return args[0]==InventoryID.INVENTORY&&passive[0]?container(new Item(BONECRUSHER,1)):container();
+                case "getSelectedWidget":return selected[0];
+                case "getItemDefinition":int id=(int)args[0];return stub(ItemComposition.class,(e,method,a)->{
+                    if(method.getName().equals("getInventoryActions"))return id==BONES?new String[]{"Bury",null,null,null,"Drop"}:new String[]{"Rub",null,null,null,"Drop"};
+                    if(method.getName().equals("getName"))return id==BONES?"Bones":"Lamp";
+                    return defaultValue(method.getReturnType());
+                });
+                default:return defaultValue(m.getReturnType());
+            }
+        });
+        MenuEntry attack=entry(MenuAction.NPC_SECOND_OPTION,"Attack","Goblin",0,-1,0);
+        MenuEntry talk=entry(MenuAction.NPC_FIRST_OPTION,"Talk-to","Cook",0,-1,0);
+        MenuEntry bury=entry(MenuAction.CC_OP,"Bury","Bones",0,BONES,1);
+        MenuEntry walk=entry(MenuAction.WALK,"Walk here","",0,-1,0);
+        MenuOptionClicked click=new MenuOptionClicked(attack);
+        check(!PvpXpGuard.blockClick(c,click).isEmpty()&&click.isConsumed(),"unsafe Attack click consumed");
+        check(PvpXpGuard.filter(c,new MenuEntry[]{walk,attack,talk,bury}).length==2,"unsafe attack and bury removed, walk and talk retained");
+        check(PvpXpGuard.reason(c,talk).isEmpty(),"conversation untouched");
+        current[0]=1;
+        click=new MenuOptionClicked(attack);check(PvpXpGuard.blockClick(c,click).isEmpty()&&!click.isConsumed(),"Aggressive Strength attack allowed");
+        current[0]=2;check(PvpXpGuard.reason(c,attack).isEmpty(),"Ranging allowed");
+        current[0]=3;check(!PvpXpGuard.reason(c,attack).isEmpty(),"Longrange blocked");
+        current[0]=4;check(PvpXpGuard.reason(c,attack).isEmpty(),"normal staff autocast allowed");
+        current[1]=1;check(!PvpXpGuard.reason(c,attack).isEmpty()&&PvpXpGuard.currentStyle(c).equals("DEFENSIVE_CASTING"),"defensive autocast blocked using actual varbit");
+        current[1]=0;current[3]=22;check(PvpXpGuard.currentStyle(c).equals("CASTING"),"legacy staff fallback casting");
+        current[1]=1;check(!PvpXpGuard.reason(c,attack).isEmpty(),"legacy staff defensive casting blocked");
+        current[3]=99;check(!PvpXpGuard.reason(c,attack).isEmpty(),"unknown weapon style fails closed");
+        current[3]=1;current[0]=1;current[1]=0;
+        check(!PvpXpGuard.reason(c,entry(MenuAction.CC_OP,"Select","Chop",InterfaceID.CombatInterface._0,-1,0)).isEmpty(),"unsafe style change blocked");
+        check(PvpXpGuard.reason(c,entry(MenuAction.CC_OP,"Select","Slash",InterfaceID.CombatInterface._1,-1,0)).isEmpty(),"safe style selection allowed");
+        check(!PvpXpGuard.reason(c,entry(MenuAction.CC_OP,"Auto Cast","",InterfaceID.CombatInterface.AUTOCAST_DEFENSIVE,-1,0)).isEmpty(),"defensive autocast button blocked");
+        check(!PvpXpGuard.reason(c,entry(MenuAction.CC_OP,"Auto Retaliate","",InterfaceID.CombatInterface.RETALIATE,-1,0)).isEmpty(),"turning auto-retaliate on blocked");
+        current[2]=0;check(PvpXpGuard.reason(c,entry(MenuAction.CC_OP,"Auto Retaliate","",InterfaceID.CombatInterface.RETALIATE,-1,0)).isEmpty(),"turning auto-retaliate off allowed");current[2]=1;
+        check(!PvpXpGuard.reason(c,bury).isEmpty(),"bone burial blocked");
+        check(!PvpXpGuard.reason(c,entry(MenuAction.CC_OP,"Custom primary action","Bones",0,BONES,1)).isEmpty(),"renamed item action still blocked");
+        check(PvpXpGuard.reason(c,entry(MenuAction.GROUND_ITEM_THIRD_OPTION,"Take","Bones",0,BONES,0)).isEmpty(),"taking bones allowed");
+        check(PvpXpGuard.reason(c,entry(MenuAction.CC_OP,"Withdraw-1","Bones",InterfaceID.Bankmain.ITEMS,BONES,1)).isEmpty(),"withdrawing bones for quests allowed");
+        check(!PvpXpGuard.reason(c,entry(MenuAction.CC_OP,"Scatter","Fiendish ashes",0,-1,0)).isEmpty(),"scattering ashes blocked");
+        check(!PvpXpGuard.reason(c,entry(MenuAction.ITEM_USE_ON_GAME_OBJECT,"Use","Bones -> Gilded altar",0,BONES,0)).isEmpty(),"bone offering blocked");
+        check(!PvpXpGuard.reason(c,entry(MenuAction.GAME_OBJECT_FIRST_OPTION,"Sacrifice","Libation bowl",0,-1,0)).isEmpty(),"libation bowl sacrifice blocked");
+        check(PvpXpGuard.reason(c,entry(MenuAction.GAME_OBJECT_FIRST_OPTION,"Pray","Altar",0,-1,0)).isEmpty(),"prayer restoration permitted");
+        check(!PvpXpGuard.reason(c,entry(MenuAction.CC_OP,"Cast","Sinister Offering",InterfaceID.MagicSpellbook.SINISTER_OFFERING,-1,0)).isEmpty(),"sinister offering blocked");
+        check(!PvpXpGuard.reason(c,entry(MenuAction.CC_OP,"Cast","Basic Reanimation",InterfaceID.MagicSpellbook.REANIMATION_BASIC,-1,0)).isEmpty(),"reanimation spell blocked");
+        check(!PvpXpGuard.reason(c,entry(MenuAction.NPC_SECOND_OPTION,"Attack","Reanimated goblin",0,-1,0)).isEmpty(),"reanimated target blocked");
+        check(!PvpXpGuard.reason(c,entry(MenuAction.CC_OP,"Rub","Dusty lamp",0,DUSTY_LAMP,1)).isEmpty(),"fixed prayer lamp blocked");
+        check(!PvpXpGuard.reason(c,entry(MenuAction.CC_OP,"Prayer","",InterfaceID.Xpreward.PRAYER,-1,0)).isEmpty(),"Prayer reward selection blocked");
+        check(!PvpXpGuard.reason(c,entry(MenuAction.CC_OP,"Attack","",InterfaceID.Xpreward.ATTACK,-1,0)).isEmpty(),"Attack reward selection blocked");
+        check(!PvpXpGuard.reason(c,entry(MenuAction.CC_OP,"Hitpoints","",InterfaceID.Xpreward.HITPOINTS,-1,0)).isEmpty(),"direct HP reward blocked");
+        check(PvpXpGuard.reason(c,entry(MenuAction.CC_OP,"Strength","",InterfaceID.Xpreward.STRENGTH,-1,0)).isEmpty(),"Strength lamp allowed");
+        check(!PvpXpGuard.reason(c,entry(MenuAction.CC_OP,"Confirm: Prayer","",InterfaceID.Xpreward.CONFIRM,-1,0)).isEmpty(),"protected confirm blocked");
+        check(!PvpXpGuard.reason(c,entry(MenuAction.CC_OP,"Confirm","",InterfaceID.Xpreward.CONFIRM,-1,0)).isEmpty(),"unverified confirmation blocked");
+        check(PvpXpGuard.reason(c,entry(MenuAction.CC_OP,"Confirm: Ranged","",InterfaceID.Xpreward.CONFIRM,-1,0)).isEmpty(),"Ranged confirmation permitted");
+        current[0]=0;selected[0]=fakeWidget(InterfaceID.MagicSpellbook.SPELLLAYER,null);
+        check(PvpXpGuard.reason(c,entry(MenuAction.WIDGET_TARGET_ON_NPC,"Cast","Wind Strike -> Goblin",0,-1,0)).isEmpty(),"manual normal spell allowed with melee stance");
+        selected[0]=null;check(!PvpXpGuard.reason(c,entry(MenuAction.WIDGET_TARGET_ON_NPC,"Cast","Wind Strike -> Goblin",0,-1,0)).isEmpty(),"unknown cast selection blocked");
+        current[0]=1;passive[0]=true;check(!PvpXpGuard.reason(c,attack).isEmpty(),"passive Prayer item blocks even safe combat");
+    }
+
+    private static void testLiveBankAndWithdrawals(){
+        PvpLiveBank live=new PvpLiveBank();Map<Integer,Integer> stock=new HashMap<>();
+        check(live.capture("account-a",container(new Item(COINS,272000),new Item(IRON_ARROW,100),new Item(COOKED_CHICKEN,12))),"capture open bank from actual item container");
+        PvpCashBalance cash=live.balance("account-a",0,stock,true);
+        check(cash.bankLive&&cash.banked==272000&&cash.total()==272000,"272K visible bank balance is authoritative");
+        check(stock.get(IRON_ARROW)==100&&stock.get(COOKED_CHICKEN)==12&&!stock.containsKey(COINS),"bank stock uses same live source without double-counting coins");
+        check(!live.balance("account-a",500,stock,false).bankLive&&live.balance("account-a",500,stock,false).total()==272500,"last live balance safely retained after bank closes");
+        check(live.balance("account-b",0,stock,false)==null,"never reuse another profile's bank");
+        check(live.capture("account-a",container(new Item(COINS,271000))),"bank changes observed");
+        check(live.balance("account-a",1000,stock,true).total()==272000,"withdrawal does not inflate balance");
+        live.reset();check(live.balance("account-a",0,stock,false)==null,"log out discards last live bank");
+        List<String> options=List.of("withdraw-1","withdraw-5","withdraw-10","withdraw-x","withdraw-all");
+        check(PvpBankAssistant.withdrawAction(100,100,0,options).equals("withdraw-all"),"exact stack can withdraw all");
+        check(PvpBankAssistant.withdrawAction(1,100,0,options).equals("withdraw-1"),"single item uses exact action");
+        check(PvpBankAssistant.withdrawAction(12,65,0,options).equals("withdraw-x"),"custom withdrawal requests amount rather than exceeding desired stock");
+        check(PvpBankAssistant.withdrawAction(20000,272000,0,options).equals("withdraw-x"),"never withdraw all 272K for a smaller purchase");
+        check(PvpBankAssistant.withdrawAction(12,65,12,List.of("withdraw-12")).equals("withdraw-12"),"existing exact X action used directly");
+        check(PvpBankAssistant.withdrawAction(3,10,0,List.of("deposit-all")).isEmpty(),"no unverified bank action");
+        PvpBuildConfig cook=new PvpBuildConfig(){
+            @Override public boolean questGuide(){return true;}
+            @Override public String guideQuest(){return "cook";}
+        };
+        final ItemContainer[] inv={container()},bank={container(new Item(1927,1),new Item(COINS,272000))};
+        final List<String> actions=new ArrayList<>();
+        Widget row=stub(Widget.class,(obj,m,args)->{
+            switch(m.getName()){
+                case "getId":return InterfaceID.Bankmain.ITEMS;
+                case "getIndex":return 0;
+                case "getItemId":return 1927;
+                case "getActions":return new String[]{"Withdraw-1","Withdraw-All"};
+                case "getName":return "Bucket of milk";
+                case "isHidden":return false;
+                default:return defaultValue(m.getReturnType());
+            }
+        });
+        Widget grid=stub(Widget.class,(obj,m,args)->m.getName().equals("getDynamicChildren")?new Widget[]{row}:defaultValue(m.getReturnType()));
+        Client bankClient=stub(Client.class,(obj,m,args)->{
+            switch(m.getName()){
+                case "getItemContainer":return args[0]==InventoryID.INVENTORY?inv[0]:bank[0];
+                case "getWidget":return args.length==1&&args[0].equals(InterfaceID.Bankmain.ITEMS)?grid:null;
+                case "getItemDefinition":return stub(ItemComposition.class,(o,method,a)->defaultValue(method.getReturnType()));
+                case "menuAction":actions.add((String)args[5]);return null;
+                default:return defaultValue(m.getReturnType());
+            }
+        });
+        PvpProgress.Snapshot need=withCash(withSupplies(state(false,1,1,1,1,1,0,Set.of(),""),new PvpSprintSupplies(Map.of(),Map.of(),true,Map.of(1927,1))),new PvpCashBalance(0,272000,true,true));
+        PvpBankAssistant assistant=new PvpBankAssistant();
+        check(assistant.tick(bankClient,need,cook,task("sprintbank"),task("sprintbank"),true)&&actions.equals(List.of("Withdraw-All")),"bank requests one verified withdrawal");
+        for(int i=0;i<10;i++)assistant.tick(bankClient,need,cook,task("sprintbank"),task("sprintbank"),true);
+        check(actions.size()==1&&assistant.status().contains("not confirmed"),"unconfirmed withdrawal times out without click loop");
+        assistant.reset();actions.clear();
+        assistant.tick(bankClient,need,cook,task("sprintbank"),task("sprintbank"),true);
+        inv[0]=container(new Item(1927,1));bank[0]=container(new Item(COINS,272000));
+        PvpProgress.Snapshot obtained=withCash(withSupplies(state(false,1,1,1,1,1,0,Set.of(),""),new PvpSprintSupplies(Map.of(1927,1),Map.of(),true)),new PvpCashBalance(0,272000,true,true));
+        assistant.tick(bankClient,obtained,cook,task("sprintbank"),task("cook"),true);
+        check(assistant.status().contains("confirmed")&&actions.size()==1,"only observed inventory increase confirms withdrawal");
+        assistant.tick(bankClient,obtained,cook,task("sprintbank"),task("cook"),true);
+        check(assistant.status().contains("close the bank")&&actions.size()==1,"next task ready, close bank instead of repeated withdrawal");
+        assistant.tick(bankClient,obtained,cook,task("cook"),task("cook"),false);
+        check(assistant.status().isEmpty(),"bank assistant yields to quest or paused progression");
+    }
+
     private static void testLampDialogFlow()
     {
         PvpProgress.Snapshot fresh=state(true,1,1,1,1,1,0,Set.of(),"");
@@ -546,13 +725,13 @@ public final class PvpBuilderRegression
             check(tabs!=null&&tabs.getTabCount()==3,"overview and task browser available");
             PvpProgress.Snapshot fresh=withSupplies(state(true,1,1,1,1,1,0,Set.of(),""),new PvpSprintSupplies(Map.of(),Map.of(),true));
             PvpTask starter=task("sprintstarter");
-            panel.update(fresh,"","Routing",true,"Idle",false,starter,starter.waypoints.get(0),"Travelling",null,"","XP lamps ready");
+            panel.update(fresh,"","Routing",true,"Idle",false,starter,starter.waypoints.get(0),"Travelling",null,"","XP lamps ready","XP blocker: active");
             check(tabs.getSelectedIndex()==0,"automatic selection stays on overview");
             tabs.setSelectedIndex(1);
             tasks.setSelectedIndex(0);
             Object selected=tasks.getSelectedValue();
             PvpTask next=task("sprintstock");
-            panel.update(fresh,"","Routing",true,"Idle",false,next,next.waypoints.get(0),"Travelling",null,"","XP lamps ready");
+            panel.update(fresh,"","Routing",true,"Idle",false,next,next.waypoints.get(0),"Travelling",null,"","XP lamps ready","XP blocker: active");
             check(tabs.getSelectedIndex()==1&&tasks.getSelectedValue()==selected,"background task transition preserves open tab and browsed selection");
         });
     }

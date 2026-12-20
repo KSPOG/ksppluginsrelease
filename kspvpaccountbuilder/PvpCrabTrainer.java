@@ -41,18 +41,7 @@ final class PvpCrabTrainer
             ||skill==RANGED&&"RANGING".equalsIgnoreCase(style);
     }
 
-    // Same weapon-type -> style enum -> style struct mapping as RuneLite Attack Styles.
-    static String style(Client client)
-    {
-        int type=client.getVarbitValue(Varbits.EQUIPPED_WEAPON_TYPE);
-        int index=client.getVarpValue(VarPlayer.ATTACK_STYLE);
-        if(type<0||index<0||index>3)return "";
-        int enumeration=client.getEnum(3908).getIntValue(type);
-        if(enumeration<=0)return "";
-        int[] values=client.getEnum(enumeration).getIntVals();
-        if(values==null||index>=values.length||values[index]<=0)return "";
-        return client.getStructComposition(values[index]).getStringValue(1407);
-    }
+    static String style(Client client){return PvpXpGuard.currentStyle(client);}
 
     static int actionIndex(String[] actions,String desired,int limit)
     {
@@ -75,6 +64,8 @@ final class PvpCrabTrainer
             else if(++stagnantTicks>=150){stop("No XP progress for 90 seconds; check ammunition, gear and location.");return;}
             if(s.level(selected)>=goal){stop(selected.getName()+" milestone "+goal+" reached. Switch gear/style for the next task.");return;}
             if(!safeStyle(selected,style(client))){stop("Trainer stopped: select "+(selected==RANGED?"Ranged (not Longrange)":"Aggressive Strength-only")+" style, then restart.");return;}
+            String passive=PvpXpGuard.passivePrayerRisk(client);
+            if(!passive.isEmpty()){stop(passive);return;}
             if(selected==RANGED&&(!s.supplies.known||s.supplies.rangedShots(s.level(RANGED))<=0)){
                 stop("Trainer stopped: no recognized usable ranged ammunition.");return;
             }

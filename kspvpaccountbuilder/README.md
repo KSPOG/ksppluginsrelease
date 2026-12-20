@@ -1,4 +1,4 @@
-# KSP PvP Account Builder v1.1.6
+# KSP PvP Account Builder v1.1.7
 
 A progression and navigation assistant for a low-combat Old School RuneScape account. It is separate from the existing KSP Account Builder and does not change it.
 
@@ -51,6 +51,20 @@ Only Strength, Ranged and Magic may be intentionally trained among combat skills
 
 If Attack or Prayer XP alone was accidentally gained, **Accept Attack XP** or **Accept Prayer XP** appears beneath the protected XP status in Overview → Account. The confirmation shows the exact old and new XP, the actual level change, and the affected skill. The client thread rechecks the original profile, stored baseline and live XP before persisting only that accepted skill's XP. A stale confirmation, missing data, Defence XP change or simultaneous protected-skill gains are rejected. Further protected XP increases still stop the builder; existing XP and levels are not removed. Auto progression resumes if enabled.
 
+## Preventive XP blocker
+
+**Prevent protected XP** is enabled by default, including when Auto advance is paused. The client menu guard removes recognized unsafe operations from opened menus and consumes unsafe click events before their normal game action. Strength-only Aggressive, Ranging (Accurate/Rapid), and normal Magic Casting are allowed; Accurate melee, Controlled, Defensive, Longrange, defensive autocast and unverified styles are not. The weapon-style lookup follows the actual Microbot 2.6.74 Attack Styles mapping, including staff autocast variants. Auto-retaliate enabling and weapon wielding during an existing interaction are blocked conservatively.
+
+The guard also blocks burying bones, scattering ashes, known prayer offering/ritual actions, reanimation/Prayer XP spells, known protected or direct-HP reward items and disallowed standard XP reward choices. It refuses to confirm unidentified standard XP rewards. Combat is refused with potentially passive Prayer XP equipment such as bonecrusher, ash sanctifier, ectoplasmator or an equipped bonecrusher necklace. Ordinary bone pickup, deposits/withdrawals, safe combat, banking, cooking and other noncombat requirements remain available. Last block reasons appear in Overview and rate-limited chat.
+
+This is a best-effort client menu guard, not a server-side XP firewall. It cannot revoke already submitted actions, stop every ongoing combat hit, intercept direct packets/reflection actions that bypass the menu event, recognize every quest/dialogue reward, or guarantee protection from future content. Keep auto-retaliate disabled, use verified styles, stop unsafe companion plugins and retain the existing XP monitor. Defence and simultaneous XP changes retain the strict lock.
+
+## Live bank and guided withdrawals
+
+When the bank is open, the actual RuneLite bank item container takes precedence over the Microbot bank mirror. Its coins and stocks are read together and the last observed contents are retained only for the current authenticated profile; a mirror is used only before a live bank snapshot is available. The visible budget marks live versus last-synced balances. This avoids reading zero coins from an outdated mirror while the open bank shows a positive balance.
+
+During the automatically selected bank-check task, with the bank open and no other walker/trainer active, the assistant uses visible bank-item operations to request recommended withdrawals one at a time, verifies the observed inventory increase, and stops on unconfirmed actions or unavailable rows. For custom Withdraw-X amounts it prompts the user to enter the exact quantity; it never types into arbitrary dialogs. It does not deposit items, equip gear, make GE trades, or sell items. When the task is satisfied it attempts to close the verified bank close control or asks the user to close the bank. If a widget or quantity cannot be verified it asks for manual completion rather than retrying endlessly.
+
 ## XP lamp handling
 
 **Use XP lamps** is enabled by default when **Auto advance tasks** is on. The handler recognizes the genie lamp, Book of Knowledge, X Marks the Spot, Client of Kourend, A Kingdom Divided and the four ordinary Achievement Diary antique lamps. It opens supported selectable rewards from the visible inventory when neither travel nor combat is active, then uses the current RuneLite generated XP-reward interface IDs (including the post-Sailing layout). Sprint chooses its next Strength/Ranged milestone; normal mode can also choose Magic while checking the configured targets and combat ceiling. The handler requires a live skill-specific confirmation before committing XP and never auto-opens fixed-skill or unknown item IDs. An already-open standard XP reward interface of unknown origin can be handled in uncapped members sprint when the allowed option and matching confirmation are verified. No Attack, Defence, Prayer or Hitpoints lamp rewards are selected.
@@ -75,7 +89,7 @@ attempts) after a three-second delay, only when no other walker target exists. A
 Arrival normally completes by signalling the walk predicate rather than interrupting
 the thread; named cancellations clear only a matching live target. Valid in-flight
 tasks are retained despite transient recommendation changes. The builder does not
-intentionally start Wilderness travel or silently use another plugin's route. Only the explicitly armed sprint crab trainer performs combat; the plugin does not automatically quest, acquire gear, bank, purchase
+intentionally start Wilderness travel or silently use another plugin's route. Only the explicitly armed sprint crab trainer performs combat; the plugin does not automatically quest, acquire gear, open a bank, purchase
 supplies, or launch other plugins; the listed locations are staging and selected
 quest waypoints, not fully scripted quest routes. Incoming attacks and game
 transports can still introduce risks; live pathing needs in-client testing.

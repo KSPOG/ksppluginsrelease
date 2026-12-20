@@ -17,6 +17,8 @@ import net.runelite.api.*;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.StatChanged;
+import net.runelite.api.events.MenuOptionClicked;
+import net.runelite.api.events.MenuOpened;
 import net.runelite.api.widgets.Widget;
 import net.runelite.api.widgets.WidgetInfo;
 import net.runelite.client.callback.ClientThread;
@@ -44,7 +46,7 @@ import net.runelite.client.ui.NavigationButton;
 )
 public class KspPvpAccountBuilderPlugin extends Plugin
 {
-    public static final String VERSION="1.1.6";
+    public static final String VERSION="1.1.7";
     private static final String BASELINE="protectedXpV1";
     // Verified against Rs2Combat#setAutoRetaliate in Microbot 2.6.74: varp 172 = 1 when off.
     private static final int AUTO_RETALIATE_VARP=172;
@@ -59,6 +61,10 @@ public class KspPvpAccountBuilderPlugin extends Plugin
     private final PvpCrabTrainer trainer=new PvpCrabTrainer();
     private final PvpAutoProgress auto=new PvpAutoProgress();
     private final PvpLampHandler lamps=new PvpLampHandler();
+    private final PvpLiveBank liveBank=new PvpLiveBank();
+    private final PvpBankAssistant bankAssistant=new PvpBankAssistant();
+    private volatile String preventiveStatus="XP blocker: waiting for login",lastBlocked="";
+    private long nextBlockMessage;
     private PvpCompanionHandoff companion;
     private boolean autoWasEnabled;
     private Map<Integer,Long> prices=Map.of();
@@ -101,6 +107,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
     @Override protected void shutDown()
     {
         running=false;
+        liveBank.reset();bankAssistant.reset();lastBlocked="";
         auto.reset("Stopped");lamps.reset();
         if(companion!=null)companion.reset();
         trainer.stop("Trainer stopped");
@@ -124,6 +131,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
         if(!running) return;
         if(event.getGameState()!=GameState.LOGGED_IN) {
             profile=null;baseline=Map.of();snapshot=null;safety="Not logged in";
+            liveBank.reset();bankAssistant.reset();lastBlocked="";preventiveStatus="XP blocker: waiting for login";
             xpAcknowledgement=null;xpAcknowledgementStatus="";
             auto.reset(safety);lamps.reset();
             if(companion!=null)companion.reset();
@@ -143,6 +151,39 @@ public class KspPvpAccountBuilderPlugin extends Plugin
         }
     }
 
+    @Subscribe(priority=1000)
+    public void onMenuOptionClicked(MenuOptionClicked event)
+    {
+        if(!running||!config.preventProtectedXp()||client.getGameState()!=GameState.LOGGED_IN)return;
+        String reason;
+        try { reason=PvpXpGuard.blockClick(client,event); }
+        catch(RuntimeException|LinkageError e) {
+            // A recognizable high-risk action must fail closed even if metadata becomes unavailable.
+            String action=PvpXpGuard.normalized(event.getMenuOption());
+            if(!Set.of("attack","bury","scatter","cast","offer","sacrifice","worship","cremate").contains(action))return;
+            event.consume();reason="Could not verify protected XP safety.";
+        }
+        if(reason.isEmpty())return;
+        lastBlocked=reason;
+        long now=System.nanoTime();
+        if(now-nextBlockMessage>=0){
+            nextBlockMessage=now+3_000_000_000L;
+            try {client.addChatMessage(ChatMessageType.GAMEMESSAGE,"","[KSP XP Guard] "+reason,null);}catch(RuntimeException ignored){}
+        }
+        publish();
+    }
+
+    @Subscribe(priority=-1000)
+    public void onMenuOpened(MenuOpened event)
+    {
+        if(!running||!config.preventProtectedXp()||client.getGameState()!=GameState.LOGGED_IN)return;
+        try {
+            MenuEntry[] current=client.getMenuEntries();
+            MenuEntry[] filtered=PvpXpGuard.filter(client,current);
+            if(filtered!=current){client.setMenuEntries(filtered);event.setMenuEntries(filtered);}
+        }catch(RuntimeException|LinkageError ignored){/* final click guard remains active */}
+    }
+
     private void refresh()
     {
         if(client.getGameState()!=GameState.LOGGED_IN || client.getLocalPlayer()==null) return;
@@ -156,7 +197,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
             String key=configManager.getRSProfileKey();
             String guard="";
             if(key==null || key.isBlank()) {
-                profile=null;baseline=Map.of();xpAcknowledgementStatus="";
+                profile=null;baseline=Map.of();xpAcknowledgementStatus="";liveBank.reset();bankAssistant.reset();
                 guard="Waiting for RuneScape profile; protected XP baseline not yet established.";
             } else if(!key.equals(profile)) {
                 PvpTravel t=travel;if(t!=null)t.cancel("Account/profile changed; select travel again.");
@@ -164,6 +205,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
                 auto.reset("Account/profile changed");lamps.reset();
                 if(companion!=null)companion.reset();
                 xpAcknowledgement=null;xpAcknowledgementStatus="";
+                liveBank.reset();bankAssistant.reset();lastBlocked="";
                 profile=key;
                 String stored=configManager.getRSProfileConfiguration(PvpBuildConfig.GROUP,BASELINE);
                 if(stored==null) {
@@ -194,6 +236,8 @@ public class KspPvpAccountBuilderPlugin extends Plugin
             snapshot=new PvpProgress.Snapshot(levels,xp,done,known,world.contains(WorldType.MEMBERS),cash,
                 client.getLocalPlayer().getCombatLevel(),guard,client.getLocalPlayer().getWorldLocation(),readSupplies(inventory,bankStock),client.getVarpValue(net.runelite.api.VarPlayer.QUEST_POINTS));
             safety=travelSafety(guard,world);
+            String style=PvpXpGuard.currentStyle(client);
+            preventiveStatus=config.preventProtectedXp()?"XP blocker: active · "+(style.isEmpty()?"Unknown style":style.replace('_',' ')):"XP blocker: disabled";
             PvpTravel t=travel;
             if(config.autoAdvance()!=autoWasEnabled) {
                 autoWasEnabled=config.autoAdvance();
@@ -221,8 +265,11 @@ public class KspPvpAccountBuilderPlugin extends Plugin
             boolean lampBusy=otherFighter&&rewardOpen;
             if(lampBusy&&config.autoAdvance()&&config.autoXpLamps()&&companion!=null)companion.block(true);
             if(!lampBusy)lampBusy=lamps.tick(client,snapshot,config,safety,t!=null&&t.busy(),trainer.active()||otherFighter,interfaceOpen());
-            if(!lampBusy&&t!=null&&config.autoAdvance())
+            if(!lampBusy&&t!=null&&config.autoAdvance()){
+                bankAssistant.tick(client,snapshot,config,auto.task(),PvpProgress.recommend(snapshot,config),
+                    safety.isEmpty()&&!t.busy()&&!trainer.active()&&!otherFighter&&handoff.isEmpty());
                 auto.tick(snapshot,config,safety,interfaceOpen(),autoActions(t));
+            }else bankAssistant.reset();
         } catch(RuntimeException ex) {
             snapshot=null;xpAcknowledgement=null;safety="Could not read account state: "+ex.getClass().getSimpleName();
             auto.reset(safety);
@@ -271,6 +318,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
                 if(!handoff.isEmpty())return handoff;
                 if(snapshot==null||!snapshot.supplies.known)return "Waiting for supplies";
                 if(!snapshot.supplies.hasFood())return "Bring food before training";
+                String passive=PvpXpGuard.passivePrayerRisk(client);if(!passive.isEmpty())return passive;
                 if(!PvpCrabTrainer.nearby(client,snapshot.location))return "Move within reach of a Gemstone Crab or its cave";
                 if(task.trainingSkill==Skill.RANGED&&snapshot.supplies.rangedShots(snapshot.level(Skill.RANGED))==0)
                     return "Equip usable Ranged ammunition";
@@ -295,6 +343,13 @@ public class KspPvpAccountBuilderPlugin extends Plugin
         if(profile==null||!profile.equals(configManager.getRSProfileKey()))
             return new PvpCashBalance(carried,0,false);
         try {
+            boolean bankOpen=visible(WidgetInfo.BANK_CONTAINER);
+            boolean captured=bankOpen&&liveBank.capture(profile,client.getItemContainer(InventoryID.BANK));
+            PvpCashBalance current=liveBank.balance(profile,carried,stock,captured);
+            if(current!=null){
+                if(!profile.equals(configManager.getRSProfileKey())){stock.clear();return new PvpCashBalance(carried,0,false);}
+                return current;
+            }
             // In 2.6.74 this checks the active RuneScape profile and world profile type,
             // restores persisted data if necessary, and is a no-op on an already loaded mirror.
             Rs2Bank.restoreBankMirrorCache();
@@ -562,7 +617,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
         SwingUtilities.invokeLater(() -> {
             synchronized(this) { refreshPending=false; }
             PvpBuildPanel p=panel;PvpTravel t=travel;
-            if(running && p!=null && t!=null)p.update(snapshot,safety,t.status(),t.busy(),trainer.status(),trainer.active(),auto.task(),auto.waypoint(),auto.status(),xpAcknowledgement,xpAcknowledgementStatus,lamps.status());
+            if(running && p!=null && t!=null)p.update(snapshot,safety,t.status(),t.busy(),trainer.status(),trainer.active(),auto.task(),auto.waypoint(),bankAssistant.status().isEmpty()?auto.status():bankAssistant.status(),xpAcknowledgement,xpAcknowledgementStatus,lamps.status(),preventiveStatus+(lastBlocked.isEmpty()?"":"<br>Last blocked: "+lastBlocked));
         });
     }
 
