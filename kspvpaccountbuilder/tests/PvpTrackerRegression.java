@@ -18,6 +18,11 @@ import java.lang.reflect.Proxy;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.runelite.api.Item;
 import net.runelite.api.ItemComposition;
+import net.runelite.api.Quest;
+import net.runelite.api.QuestState;
+import com.google.gson.JsonParser;
+import java.util.HashSet;
+import java.util.Set;
 
 /** Tests real loopback transport without accessing the game client. */
 public final class PvpTrackerRegression {
@@ -25,6 +30,7 @@ public final class PvpTrackerRegression {
     private static void check(boolean ok,String name){assertions++;if(!ok)throw new AssertionError(name);}
     public static void main(String[] args) throws Exception {
         testItems();
+        testQuestJournal();
         byte[] source=Files.readAllBytes(Path.of("kspvpaccountbuilder/tracker/KSP-PvP-Progress-Tracker.html"));
         check(Arrays.equals(source,PvpTrackerPage.bytes()),"embedded HTML exactly matches standalone tracker");
         HttpClient client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
@@ -56,6 +62,44 @@ public final class PvpTrackerRegression {
         }
         System.out.println("PvP live tracker regression passed: "+assertions+" assertions");
     }
+    private static void testQuestJournal() throws Exception {
+        PvpQuestObservations journal=new PvpQuestObservations();
+        AtomicInteger calls=new AtomicInteger();
+        java.util.function.Function<Quest,QuestState> read=q->{calls.incrementAndGet();return q==Quest.CHILDREN_OF_THE_SUN?QuestState.FINISHED:QuestState.NOT_STARTED;};
+        check(journal.states().isEmpty()&&journal.observedAt()==null,"unobserved quest journal empty");
+        journal.refresh(1000,read);
+        check(calls.get()<=17&&journal.states().size()<=17,"bounded first quest script batch");
+        check("FINISHED".equals(journal.states().get("CHILDREN_OF_THE_SUN")),"Varlamore priority quest observed");
+        int before=calls.get();journal.refresh(1100,read);
+        check(calls.get()==before,"quest observation throttled across repeated refresh calls");
+        for(int i=1;i<=Quest.values().length/16+1;i++)journal.refresh(1000+i*600L,read);
+        check(journal.states().size()==Quest.values().length,"eventually covers every client quest");
+        journal.refresh(100_000,q->{if(q==Quest.CHILDREN_OF_THE_SUN)throw new IllegalStateException();return QuestState.IN_PROGRESS;});
+        check(!journal.states().containsKey("CHILDREN_OF_THE_SUN"),"unavailable quest does not masquerade as incomplete");
+        journal.reset();check(journal.states().isEmpty(),"profile reset clears quest journal");
+        var catalog=new JsonParser().parse(Files.readString(Path.of("kspvpaccountbuilder/tracker/quest_catalog.json"))).getAsJsonArray();
+        Set<String> ids=new HashSet<>(),allowed=new HashSet<>();
+        for(var element:catalog){
+            var q=element.getAsJsonObject();String id=q.get("id").getAsString();
+            check(ids.add(id),"unique catalog entry "+id);
+            if("compatible".equals(q.get("status").getAsString())){
+                allowed.add(id);
+                for(String forbidden:List.of("attack","defence","prayer","hitpoints","choice"))
+                    check(!q.getAsJsonObject("xp").has(forbidden),"no protected fixed reward in "+id);
+                for(String forbidden:List.of("attack","defence","prayer"))
+                    check(!q.getAsJsonObject("req").has(forbidden),"no protected requirement in "+id);
+            }
+        }
+        check(ids.size()==Quest.values().length&&Arrays.stream(Quest.values()).allMatch(q->ids.contains(q.name())),"complete client Quest enum coverage");
+        for(var element:catalog){var q=element.getAsJsonObject();if(!allowed.contains(q.get("id").getAsString()))continue;
+            for(var p:q.getAsJsonArray("pre"))check(allowed.contains(p.getAsString()),"compatible quest has only compatible prerequisites");
+        }
+        for(String bad:List.of("WATERFALL_QUEST","DRAGON_SLAYER_I","THE_GRAND_TREE","SCORPION_CATCHER","COLD_WAR","PRIEST_IN_PERIL","THE_RESTLESS_GHOST","WITCHS_HOUSE","RECIPE_FOR_DISASTER__LUMBRIDGE_GUIDE"))
+            check(!allowed.contains(bad),"explicit unsafe quest excluded "+bad);
+        for(String good:List.of("CHILDREN_OF_THE_SUN","HORROR_FROM_THE_DEEP","TEMPLE_OF_IKOV","DEATH_TO_THE_DORGESHUUN","SHADOW_OF_THE_STORM","RECIPE_FOR_DISASTER__SKRACH_UGLOGWEE","WATCHTOWER"))
+            check(allowed.contains(good),"verified safe reward quest "+good);
+    }
+
     private static void testItems(){
         PvpTrackerItems reader=new PvpTrackerItems();
         AtomicInteger lookups=new AtomicInteger();
