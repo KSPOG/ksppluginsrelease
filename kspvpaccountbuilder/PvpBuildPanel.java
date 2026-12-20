@@ -177,7 +177,11 @@ final class PvpBuildPanel extends PluginPanel
                 "<br>ATK "+level(Skill.ATTACK)+" · DEF "+level(Skill.DEFENCE)+" · PRAY "+level(Skill.PRAYER)));
             lock.setText(html(snapshot.guard.isEmpty()?"Protected XP monitor: active":snapshot.guard));
             lock.setForeground(snapshot.guard.isEmpty()?new Color(130,210,140):Color.ORANGE);
-            funding.setText(html("Carried GP: "+String.format("%,d",snapshot.coins)+(sprintMode?" (self-funded)":" / "+String.format("%,d",config.cashGoal()))));
+            PvpCashBalance cash=snapshot.cash;
+            funding.setText(html("Inventory GP: "+String.format("%,d",cash.carried)
+                +"<br>Bank GP: "+(cash.bankKnown?String.format("%,d",cash.banked)+" (last synced)":"Unknown – open bank")
+                +"<br>"+(cash.bankKnown?"Total GP: ":"Known GP: ")+String.format("%,d",cash.total())
+                +(sprintMode?" (self-funded)":" / "+String.format("%,d",config.cashGoal()))));
             supplyAdvice.setText(sprintMode?html(PvpSprintPolicy.advice(snapshot)):"");
 
             PvpTask next=PvpProgress.recommend(snapshot,config);

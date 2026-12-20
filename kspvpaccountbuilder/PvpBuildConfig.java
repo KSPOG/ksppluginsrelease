@@ -35,6 +35,6 @@ public interface PvpBuildConfig extends Config
     default int combatCap() { return 40; }
 
     @Range(min=0, max=2147483647)
-    @ConfigItem(keyName="cashGoal", name="Carried GP goal", description="Suggest funding tasks until carried coins meet this goal; bank holdings are not assumed.", position=5)
+    @ConfigItem(keyName="cashGoal", name="Total GP goal", description="Suggest funding tasks until inventory coins plus last synchronized bank coins meet this goal.", position=5)
     default int cashGoal() { return 10000; }
 }

@@ -1,4 +1,4 @@
-# KSP PvP Account Builder v1.1.0
+# KSP PvP Account Builder v1.1.1
 
 A progression and navigation assistant for a low-combat Old School RuneScape account. It is separate from the existing KSP Account Builder and does not change it.
 
@@ -6,7 +6,7 @@ A progression and navigation assistant for a low-combat Old School RuneScape acc
 
 1. Enable **KSP PvP Account Builder** and open its sidebar.
 2. Select **F2P** or **MEMBERS**. Members-only tasks also require a members world.
-3. In plugin configuration, set Strength / Ranged / Magic targets, combat ceiling and carried-GP goal. Initial targets are 40/40/40, combat ceiling 40 and carried cash goal 10,000 GP; these are configurable defaults, not an optimal build claim.
+3. In plugin configuration, set Strength / Ranged / Magic targets, combat ceiling and total-GP goal. Initial targets are 40/40/40, combat ceiling 40 and combined cash goal 10,000 GP; these are configurable defaults, not an optimal build claim.
 4. Configure Microbot Shortest Path with **Avoid Wilderness** enabled and disable auto-retaliate in the combat panel. Stop any other active walker and combat automation.
 5. Press **Select recommended task**, inspect its requirements, reward and instructions, then choose a destination and press **Travel to location**. The plugin will navigate using Microbot's built-in shortest-path walker; it does not mark a task complete when a route merely starts or finishes.
 6. Perform the task yourself, or manually configure the suggested companion plugin. For quests, use Quest Helper or the linked guide. Completion and levels are read from the client rather than assumed. Do not start a second plugin while this plugin is routing.
@@ -15,9 +15,9 @@ A progression and navigation assistant for a low-combat Old School RuneScape acc
 
 For limited membership time, select **MEMBERS** and enable **Membership sprint**. It starts with the account's actual stats and inventory, not an assumed cash balance. It ignores the ordinary Strength/Ranged targets and combat-level ceiling, works toward 99 in both skills in balanced batches (10, 20, 40, 50, 60, 70, 80, 90, 99), and does not recommend Magic or optional quests/skilling during the sprint. It cannot predict how far the account will get before membership expires.
 
-- If fresh and short on supplies, use Strength-only chicken training for food and saleable drops; collect cowhides/feathers if needed. If carried cash or sellable loot can fund supplies, the route recommends a GE restock instead. With enough supplies, it does not chase a cash goal.
+- If fresh and short on supplies, use Strength-only chicken training for food and saleable drops; collect cowhides/feathers if needed. If inventory plus bank coins or sellable loot can fund supplies, the route recommends a GE restock instead. With enough supplies, it does not chase a cash goal.
 - Complete **Children of the Sun** (no skill or item requirements; no fixed XP), then travel to the Gemstone Crab staging point in Tlati Rainforest. Quest state is read from the client. If the quest state is unavailable, the route can recommend ordinary crabs or low-level training.
-- Current carried inventory/equipment is checked for food and recognized compatible ammunition. Current RuneLite item-price estimates are used for bounded dart purchase suggestions, with a 20% reserve (minimum 100 GP if available). These are estimates, not guaranteed fills. Bank wealth is not inspected. If banked supplies exist, withdraw them before judging the recommendation.
+- Current carried inventory/equipment is checked for food and recognized compatible ammunition. Current RuneLite item-price estimates are used for bounded dart purchase suggestions, with a 20% reserve (minimum 100 GP if available). These are estimates, not guaranteed fills. The budget includes inventory coins plus coins in Microbot's last synchronized, account-specific bank mirror. The sidebar displays inventory, bank and combined totals. If the mirror has never synchronized, bank GP is shown as unknown and the sprint can recommend checking the bank before gathering funds. Open your bank to refresh its balance, especially after playing on another client. Withdraw needed GP before purchasing. Banked non-coin supplies are not included in the carried-supplies check.
 - Equip the right gear and manually select Rapid/Accurate Ranged or Aggressive Strength-only. Stop other combat plugins, travel to the crab, then press **Start selected crab training** on the desired crab task. The trainer checks the live weapon-style mapping, selects only the verified Gemstone Crab NPC ID, follows nearby verified Crawl-through cave objects, and attempts to eat supported inventory foods at low HP when the Eat action is available. It stops at the selected skill's next batch milestone, protected XP changes, disallowed styles, unsafe state, unrecognized ammo, low HP without usable food, or stalled XP. A stop prevents further plugin actions; it does not cancel already-issued attacks or guarantee disengagement. Eat/retreat manually if necessary.
 - At each milestone, switch equipment and style manually, select the newly recommended task, and restart training. Manual quest completion, early funding, sales, purchases, equipping, gear upgrades and membership renewal remain the user's responsibility.
 
@@ -27,7 +27,7 @@ This mode does not estimate an exact expiry time or assume a specific XP/hour ra
 
 - 21 curated quests/miniquests with actual quest completion checks, known fixed XP, prerequisites and destinations. Includes Witch's Potion, Imp Catcher, X Marks the Spot, The Knight's Sword, Dwarf Cannon, Lost City, the Dorgeshuun chain, and Horror from the Deep.
 - 17 training and noncombat requirement tasks: combat training in F2P/members, Mining, Crafting, Woodcutting, Thieving and Agility milestones. Requirements use real, unboosted levels (conservatively).
-- Five regular money-maker options plus sprint funding/restocking: GE ground loot, beer filling, flipping, alchemy and mining. These are suggestions, not profitability predictions. GE access, actual supplies, executable market prices, tax and account trade restrictions must be checked manually. The displayed GP target is explicitly carried coins, not bank wealth.
+- Five regular money-maker options plus sprint funding/restocking: GE ground loot, beer filling, flipping, alchemy and mining. These are suggestions, not profitability predictions. GE access, actual supplies, executable market prices, tax and account trade restrictions must be checked manually. The GP target uses the combined coin balance (inventory and last synchronized bank); item value and GE cash are not included.
 - Gear suggestions use real levels, including the 40 Strength rune warhammer, appropriate shortbows, no-Defence ranging armour, and the 60 Strength obsidian maul for members. The plugin does not change equipment.
 - F2P and members filtering, live quest requirements, funding priority, target completion, excluded-quest list and destination selection.
 
@@ -56,7 +56,7 @@ transports can still introduce risks; live pathing needs in-client testing.
 
 Compiled against the authentic uploaded `microbot-2.6.74.jar` with Java 11 source and bytecode target (class version 55). The execution host exposes the Java 21 compiler module but not the Java 11 release symbol files, so the validation used `-source 11 -target 11`, not `--release 11`. Production source uses Java 11-era library APIs.
 
-Regression harness: `tests/PvpBuilderRegression.java` covers the catalog safety allowlist, membership, quest/skill requirements, target checks, capital, persistent baseline encoding/detection, natural Hitpoints allowance, plane-aware arrival, single journey, cancellation and foreign walker ownership using a fake walker. Sprint tests cover self-funding, supply estimates, target overrides, milestone recommendations, protected XP restrictions and the trainer style/action allowlists. It does not exercise the real game client or pathfinder.
+Regression harness: `tests/PvpBuilderRegression.java` covers the catalog safety allowlist, membership, quest/skill requirements, target checks, capital, persistent baseline encoding/detection, natural Hitpoints allowance, plane-aware arrival, single journey, cancellation and foreign walker ownership using a fake walker. Sprint tests cover self-funding, supply estimates, target overrides, milestone recommendations, protected XP restrictions and the trainer style/action allowlists. Bank-budget tests cover combined balances, deposit/withdraw invariance, unknown and empty bank states, large balances, and bank-funded recommendations. It does not exercise the real game client or pathfinder.
 
 With a full JDK and the matching Microbot jar, compile and run:
 
