@@ -22,6 +22,11 @@ final class PvpBuildPanel extends PluginPanel
     private final JComboBox<PvpBuildConfig.Membership> modeSelect=new JComboBox<>(PvpBuildConfig.Membership.values());
     private boolean updatingMode;
     private final JCheckBox sprint=new JCheckBox("Membership sprint");
+    private final JCheckBox autoAdvance=new JCheckBox("Auto advance tasks");
+    private final JLabel autoStatus=new JLabel();
+    private final JButton selectNext=new JButton("Select recommended task");
+    private PvpTask lastAutoTask;
+    private PvpTask.Waypoint lastAutoWaypoint;
     private final JLabel supplyAdvice=new JLabel();
     private final JButton startTrainer=new JButton("Start selected crab training");
     private final JButton stopTrainer=new JButton("Stop trainer");
@@ -54,16 +59,17 @@ final class PvpBuildPanel extends PluginPanel
         setBorder(new EmptyBorder(10,8,10,8));
         JLabel title=new JLabel("PvP Account Builder");
         title.setFont(title.getFont().deriveFont(Font.BOLD,15f));
-        add(title);add(mode);add(modeSelect);add(sprint);add(Box.createVerticalStrut(8));
+        add(title);add(mode);add(modeSelect);add(sprint);add(autoAdvance);add(autoStatus);add(Box.createVerticalStrut(8));
+        autoAdvance.setSelected(config.autoAdvance());
+        autoAdvance.addActionListener(e -> {if(!updatingMode)plugin.setAutoAdvance(autoAdvance.isSelected());});
         sprint.setSelected(PvpSprintPolicy.active(config));
         sprint.addActionListener(e -> {if(!updatingMode)plugin.setSprint(sprint.isSelected());});
         modeSelect.setSelectedItem(config.membership());
         modeSelect.addActionListener(e -> {if(!updatingMode)plugin.setMembership((PvpBuildConfig.Membership)modeSelect.getSelectedItem());});
         add(stats);add(lock);add(funding);add(supplyAdvice);add(Box.createVerticalStrut(8));
         add(suggestion);
-        JButton next=new JButton("Select recommended task");
-        next.addActionListener(e -> selectRecommended());
-        add(next);add(Box.createVerticalStrut(6));
+        selectNext.addActionListener(e -> selectRecommended());
+        add(selectNext);add(Box.createVerticalStrut(6));
         add(filter);
 
         list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
@@ -118,7 +124,7 @@ final class PvpBuildPanel extends PluginPanel
             if(task!=null)LinkBrowser.browse("https://oldschool.runescape.wiki/w/"+task.reference);
         });
         rebuild();
-        update(null,safety,"Waiting for login",false,"Trainer idle",false);
+        update(null,safety,"Waiting for login",false,"Trainer idle",false,null,null,"Waiting for login");
     }
 
     private boolean visible(PvpTask task)
@@ -159,13 +165,23 @@ final class PvpBuildPanel extends PluginPanel
         refreshDetail();
     }
 
-    void update(PvpProgress.Snapshot newSnapshot,String newSafety,String travelStatus,boolean travelling,String newTrainerStatus,boolean trainerActive)
+    void update(PvpProgress.Snapshot newSnapshot,String newSafety,String travelStatus,boolean travelling,String newTrainerStatus,boolean trainerActive,PvpTask autoTask,PvpTask.Waypoint autoWaypoint,String progressionStatus)
     {
         snapshot=newSnapshot;safety=newSafety;busy=travelling;training=trainerActive;
         boolean sprintMode=PvpSprintPolicy.active(config);
+        boolean automatic=config.autoAdvance();
+        updatingMode=true; autoAdvance.setSelected(automatic); updatingMode=false;
+        selectNext.setEnabled(!automatic);
+        autoStatus.setText(html(automatic?progressionStatus:"Auto progression paused"));
         trainerStatus.setText(html(newTrainerStatus));
         stopTrainer.setEnabled(training);
         if(lastMode!=config.membership()||lastSprint!=sprintMode){lastMode=config.membership();lastSprint=sprintMode;updatingMode=true;modeSelect.setSelectedItem(lastMode);sprint.setSelected(sprintMode);updatingMode=false;rebuild();}
+        if(automatic&&autoTask!=null&&(autoTask!=lastAutoTask||autoWaypoint!=lastAutoWaypoint)) {
+            if(!visible(autoTask))filter.setSelectedIndex(0);
+            list.setSelectedValue(autoTask,true);
+            if(autoWaypoint!=null)locations.setSelectedItem(autoWaypoint);
+        }
+        lastAutoTask=automatic?autoTask:null;lastAutoWaypoint=automatic?autoWaypoint:null;
         mode.setText("Mode: "+config.membership()+"  |  v"+KspPvpAccountBuilderPlugin.VERSION);
         if(snapshot==null) {
             stats.setText("Log in to read account");
@@ -185,7 +201,7 @@ final class PvpBuildPanel extends PluginPanel
             supplyAdvice.setText(sprintMode?html(PvpSprintPolicy.advice(snapshot)):"");
 
             PvpTask next=PvpProgress.recommend(snapshot,config);
-            suggestion.setText(html(next==null?"No ready progression task":"Next: "+next.name+(sprintMode?"<br>Batch target: "+PvpSprintPolicy.nextMilestone(snapshot):"")));
+            suggestion.setText(html(next==null?"No ready progression task":(automatic&&autoTask!=null?"Active: "+autoTask.name:"Next: "+next.name)+(sprintMode?"<br>Batch target: "+PvpSprintPolicy.nextMilestone(snapshot):"")));
         }
         route.setText(html(travelStatus+(newSafety.isEmpty()?"":"<br>"+newSafety)));
         list.repaint();
@@ -217,9 +233,9 @@ final class PvpBuildPanel extends PluginPanel
             details.setCaretPosition(Math.min(caret,current.length()));
             lastDetails=current;
         }
-        travelButton.setEnabled(!busy && !training && safety.isEmpty() && result.status==PvpProgress.Status.READY && destination!=null);
+        travelButton.setEnabled(!config.autoAdvance() && !busy && !training && safety.isEmpty() && result.status==PvpProgress.Status.READY && destination!=null);
         stopButton.setEnabled(busy);
-        startTrainer.setEnabled(!busy&&!training&&safety.isEmpty()&&PvpSprintPolicy.active(config)
+        startTrainer.setEnabled(!config.autoAdvance()&&!busy&&!training&&safety.isEmpty()&&PvpSprintPolicy.active(config)
             &&result.status==PvpProgress.Status.READY&&(task.id.equals("gemrange")||task.id.equals("gemstrength")));
         wikiButton.setEnabled(true);
     }

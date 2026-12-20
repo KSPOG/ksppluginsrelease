@@ -60,6 +60,7 @@ public final class PvpBuilderRegression
         check(!task("impcatcher").waypoints.get(0).reached(new WorldPoint(3103,3163,0)),"wrong plane not arrival");
         testSprint();
         testBankBudget();
+        testAutoProgress();
         testTravel();
         System.out.println("PASS: "+assertions+" assertions");
     }
@@ -125,6 +126,104 @@ public final class PvpBuilderRegression
     private static PvpProgress.Snapshot withCash(PvpProgress.Snapshot s,PvpCashBalance cash)
     {
         return new PvpProgress.Snapshot(s.levels,s.xp,s.completed,s.known,s.memberWorld,cash,s.combat,s.guard,s.location,s.supplies);
+    }
+
+    private static void testAutoProgress()
+    {
+        PvpSprintSupplies empty=new PvpSprintSupplies(Map.of(),Map.of(IRON_DART,5L),true);
+        PvpSprintSupplies starterLoot=new PvpSprintSupplies(Map.of(FEATHER,20),Map.of(IRON_DART,5L),true);
+        PvpSprintSupplies stocked=new PvpSprintSupplies(Map.of(IRON_DART,800,COOKED_CHICKEN,4),Map.of(IRON_DART,5L),true);
+        PvpProgress.Snapshot fresh=withSupplies(state(true,1,1,1,1,1,0,Set.of(),""),empty);
+        PvpAutoProgress auto=new PvpAutoProgress();
+        FakeAutoActions a=new FakeAutoActions();
+        auto.tick(fresh,MEMBERS,"Disable auto-retaliate",false,a);
+        check(auto.task().id.equals("sprintstarter")&&a.routes==0,"select first task even while travel blocked");
+        auto.tick(fresh,MEMBERS,"",false,a);
+        check(a.routes==1&&a.travelling,"start initial route automatically");
+        auto.tick(fresh,MEMBERS,"",false,a);
+        check(a.routes==1,"do not duplicate active route");
+        PvpProgress.Snapshot atChicken=at(fresh,task("sprintstarter").waypoints.get(0).point);
+        a.travelling=false;
+        auto.tick(atChicken,MEMBERS,"",false,a);
+        check(auto.task().id.equals("sprintstarter")&&a.routes==1,"arrival not completion");
+        auto.tick(at(withSupplies(fresh,starterLoot),atChicken.location),MEMBERS,"",false,a);
+        check(auto.task().id.equals("sprintstarter"),"starter remains until level ten despite loot");
+        PvpProgress.Snapshot readyStock=at(withSupplies(state(true,1,10,1,1,1,0,Set.of(),""),starterLoot),atChicken.location);
+        auto.tick(readyStock,MEMBERS,"",false,a);
+        check(auto.task().id.equals("sprintstock")&&a.routes==2,"starter completion automatically selects restock");
+        a.travelling=false;
+        PvpProgress.Snapshot atGe=at(readyStock,task("sprintstock").waypoints.get(0).point);
+        auto.tick(atGe,MEMBERS,"",false,a);
+        PvpProgress.Snapshot supplies=withSupplies(atGe,stocked);
+        auto.tick(supplies,MEMBERS,"",true,a);
+        check(auto.task().id.equals("sprintstock")&&a.routes==2,"do not interrupt open GE interface");
+        auto.tick(supplies,MEMBERS,"",false,a);
+        check(auto.task().id.equals("childrensun")&&a.routes==3,"restock completion advances to access quest");
+        a.travelling=false;
+        auto.tick(at(supplies,task("childrensun").waypoints.get(0).point),MEMBERS,"",false,a);
+        auto.tick(at(supplies,new WorldPoint(3230,3430,0)),MEMBERS,"",false,a);
+        check(a.routes==3&&auto.task().id.equals("childrensun"),"arrived quest never routes back to start");
+        Set<Quest> done=Set.of(Quest.CHILDREN_OF_THE_SUN);
+        PvpProgress.Snapshot questDone=withSupplies(state(true,1,10,1,1,1,0,done,""),stocked);
+        auto.tick(questDone,MEMBERS,"",false,a);
+        check(auto.task().id.equals("gemrange")&&a.routes==4,"completed quest automatically routes to crab");
+        a.travelling=false;
+        a.nearby=true;
+        a.trainingBlock="Select Rapid";
+        PvpProgress.Snapshot crab=at(questDone,task("gemrange").waypoints.get(0).point);
+        auto.tick(crab,MEMBERS,"",false,a);
+        check(a.starts==0&&auto.status().contains("Rapid"),"wait for verified style");
+        a.trainingBlock="";
+        auto.tick(crab,MEMBERS,"",false,a);
+        check(a.starts==1&&a.training,"auto-start eligible crab trainer");
+        auto.tick(crab,MEMBERS,"",false,a);
+        check(a.starts==1,"no duplicate trainer start");
+        PvpProgress.Snapshot reachedRanged=at(withSupplies(state(true,1,10,10,1,1,0,done,""),stocked),crab.location);
+        auto.tick(reachedRanged,MEMBERS,"",false,a);
+        // Both reached 10; next balanced batch favors Ranged to 20 without another journey.
+        check(auto.task().id.equals("gemrange")&&a.starts==2&&a.routes==4,"same skill next batch restarts without travel");
+        PvpProgress.Snapshot reached20=at(withSupplies(state(true,1,10,20,1,1,0,done,""),stocked),crab.location);
+        a.trainingBlock="Select Aggressive";
+        auto.tick(reached20,MEMBERS,"",false,a);
+        check(auto.task().id.equals("gemstrength")&&a.routes==4&&a.starts==2,"next skill selected in place; wait for gear");
+        a.trainingBlock="";
+        auto.tick(reached20,MEMBERS,"",false,a);
+        check(a.starts==3,"automatically starts next eligible strength batch");
+        a.training=false;
+        auto.tick(reached20,MEMBERS,"",false,a);
+        check(a.starts==3,"unexpected trainer stop does not loop");
+        PvpAutoProgress failed=new PvpAutoProgress(); FakeAutoActions f=new FakeAutoActions();f.accept=false;
+        failed.tick(fresh,MEMBERS,"",false,f);
+        failed.tick(fresh,MEMBERS,"",false,f);
+        check(f.routes==1,"failed route requires explicit retry");
+        failed.reset("Retry");failed.tick(fresh,MEMBERS,"",false,f);
+        check(f.routes==2,"explicit retry allowed");
+        PvpAutoProgress paused=new PvpAutoProgress();FakeAutoActions p=new FakeAutoActions();
+        PvpBuildConfig disabled=new PvpBuildConfig(){public Membership membership(){return Membership.MEMBERS;}public boolean autoAdvance(){return false;}};
+        paused.tick(fresh,disabled,"",false,p);
+        check(p.routes==0&&p.starts==0,"paused auto progression takes no actions");
+        PvpProgress.Snapshot violation=withSupplies(state(true,1,1,1,1,1,0,Set.of(),"Prayer XP increased"),empty);
+        paused.tick(violation,MEMBERS,"Prayer XP increased",false,p);
+        check(p.routes==0,"protected XP guard prevents auto travel");
+    }
+
+    private static PvpProgress.Snapshot at(PvpProgress.Snapshot s,WorldPoint point)
+    {
+        return new PvpProgress.Snapshot(s.levels,s.xp,s.completed,s.known,s.memberWorld,s.cash,s.combat,s.guard,point,s.supplies);
+    }
+
+    private static final class FakeAutoActions implements PvpAutoProgress.Actions {
+        boolean travelling,training,nearby,accept=true;
+        int routes,starts;
+        String trainingBlock="";
+        public boolean travelling(){return travelling;}
+        public boolean training(){return training;}
+        public boolean request(PvpTask t,PvpTask.Waypoint wp){routes++;travelling=accept;return accept;}
+        public void cancelTravel(String reason){travelling=false;}
+        public void stopTraining(String reason){training=false;}
+        public boolean crabNearby(){return nearby;}
+        public String trainingBlock(PvpTask t){return trainingBlock;}
+        public void startTraining(PvpTask t){starts++;training=true;}
     }
 
     private static void testTravel() throws Exception
