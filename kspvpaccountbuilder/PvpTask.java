@@ -23,12 +23,27 @@ final class PvpTask
     final List<Waypoint> waypoints;
     final boolean earnsCombatXp;
     final int minimumCash;
+    final int minimumQuestPoints;
+    final String manualChecks,questItems;
+    final boolean autoEligible;
 
     PvpTask(String id, String name, Category category, boolean members, Quest quest,
             List<Quest> prerequisites, Map<Skill, Integer> levels, Map<Skill, Integer> fixedXp,
             Skill trainingSkill, int goalLevel, boolean earnsCombatXp, int minimumCash,
             String instructions, String reward, String companion, String reference, Waypoint... waypoints)
     {
+        this(id,name,category,members,quest,prerequisites,levels,fixedXp,trainingSkill,goalLevel,earnsCombatXp,
+            minimumCash,instructions,reward,companion,reference,0,"","",true,waypoints);
+    }
+
+    PvpTask(String id, String name, Category category, boolean members, Quest quest,
+            List<Quest> prerequisites, Map<Skill, Integer> levels, Map<Skill, Integer> fixedXp,
+            Skill trainingSkill, int goalLevel, boolean earnsCombatXp, int minimumCash,
+            String instructions, String reward, String companion, String reference,
+            int minimumQuestPoints,String manualChecks,String questItems,boolean autoEligible,Waypoint... waypoints)
+    {
+        this.minimumQuestPoints=minimumQuestPoints;this.manualChecks=manualChecks;this.questItems=questItems;
+        this.autoEligible=autoEligible&&waypoints.length>0;
         this.id = id;
         this.name = name;
         this.category = category;
@@ -46,7 +61,7 @@ final class PvpTask
         this.companion = companion;
         this.reference = reference;
         this.waypoints = List.of(waypoints);
-        if (waypoints.length == 0) throw new IllegalArgumentException("Waypoint required: " + id);
+        if (waypoints.length == 0 && category!=Category.QUEST) throw new IllegalArgumentException("Waypoint required: " + id);
     }
 
     private static Map<Skill, Integer> immutableSkills(Map<Skill, Integer> values)

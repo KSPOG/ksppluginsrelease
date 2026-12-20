@@ -13,7 +13,17 @@ final class PvpCatalog
 {
     private PvpCatalog() {}
 
-    static final List<PvpTask> TASKS = List.of(
+    static final List<PvpTask> TASKS = assemble();
+    private static List<PvpTask> assemble()
+    {
+        java.util.List<PvpTask> tasks=new java.util.ArrayList<>(baseTasks());
+        tasks.addAll(PvpQuestExpansion.tasks());
+        return List.copyOf(tasks);
+    }
+
+    private static List<PvpTask> baseTasks()
+    {
+        return List.of(
         quest("impcatcher", "Imp Catcher", false, IMP_CATCHER, List.of(), Map.of(), Map.of(MAGIC,875), false,
             "Buy or obtain the four coloured beads. Give them to Wizard Mizgog. If killing imps, use only a permitted style; never bury bones.",
             "875 Magic XP; amulet of accuracy; 1 QP", "Imp_Catcher",
@@ -153,12 +163,12 @@ final class PvpCatalog
             "Collect already-dropped cowhides or feathers; cook chicken for food if needed, then sell eligible drops at the GE. Do not bury bones. If neither gear nor GP is available, use these simple drops instead of long skilling or quest detours.",
             "No intentional protected XP","Manual collection; KSP GE Looter optional","Cowhide",
             wp("Lumbridge cow field",3256,3285,0,5),wp("Lumbridge chicken farm",3230,3296,0,4),wp("Grand Exchange",3165,3487,0,4)),
-        money("sprintbank","Check banked GP",false,Map.of(),false,0,
-            "Open your bank to synchronize its coin balance. If you have saved coins, withdraw what you need for training supplies instead of grinding for more GP.",
+        money("sprintbank","Check banked GP / supplies",false,Map.of(),false,0,
+            "Open the bank to synchronize coins and supplies. Withdraw food, compatible ammunition and equipment listed in Shop before spending GP or collecting more drops.",
             "Synchronize bank coins; no XP","Manual bank access","Bank",
             wp("Lumbridge Castle bank",3208,3220,2,2),wp("Grand Exchange bank",3165,3487,0,4)),
-        money("sprintstock","Sell drops / buy sprint supplies",false,Map.of(),false,0,
-            "Withdraw needed banked coins, sell surplus drops, check the live supply advice in the panel, buy enough affordable ammunition and food, then return to combat. Keep a small GP reserve. Check actual GE offers before buying; never fund a new skill or quest just to spend membership time.",
+        money("sprintstock","Sell drops / buy required supplies",false,Map.of(),false,0,
+            "Withdraw required banked coins, review and sell surplus stock if needed, then use Shop to obtain only missing supplies for the current goal. The guide rechecks your inventory and GP before continuing. Keep the travel reserve and check actual GE offers. In combat-only sprint, prioritize food and ammunition.",
             "Restock, not a money grinding target","Manual purchases only","Grand_Exchange",wp("Grand Exchange",3165,3487,0,4)),
         money("loot","Collect freely available GE drops",false,Map.of(),false,0,
             "Collect only items already on the ground; sell tradeable loot at the GE. Do not attack, bury bones, or enable combat. Respect new-account trade restrictions. Profit depends on available drops.",
@@ -175,7 +185,8 @@ final class PvpCatalog
         money("mining","Mine and sell copper/tin ore",false,Map.of(),false,0,
             "Mine copper/tin with a bronze pickaxe and bank ore. Use a tool from inventory if its Attack requirement is above your frozen level. Sell when trade is available.",
             "Mining XP","KSP Mining (no combat)","Copper_ore",wp("Varrock east mine",3284,3363,0,4))
-    );
+        );
+    }
 
     private static PvpTask.Waypoint wp(String label,int x,int y,int plane,int radius)
     { return new PvpTask.Waypoint(label,x,y,plane,radius); }

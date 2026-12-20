@@ -30,7 +30,7 @@ final class PvpProgress
         final Map<Skill,Integer> levels, xp;
         final Set<Quest> completed, known;
         final boolean memberWorld;
-        final int combat;
+        final int combat,questPoints;
         final PvpCashBalance cash;
         final String guard;
         final WorldPoint location;
@@ -45,7 +45,14 @@ final class PvpProgress
         Snapshot(Map<Skill,Integer> levels, Map<Skill,Integer> xp, Set<Quest> completed, Set<Quest> known,
             boolean memberWorld, PvpCashBalance cash, int combat, String guard, WorldPoint location,PvpSprintSupplies supplies)
         {
-            this.supplies=supplies;
+            this(levels,xp,completed,known,memberWorld,cash,combat,guard,location,supplies,-1);
+        }
+
+        Snapshot(Map<Skill,Integer> levels, Map<Skill,Integer> xp, Set<Quest> completed, Set<Quest> known,
+            boolean memberWorld, PvpCashBalance cash, int combat, String guard, WorldPoint location,
+            PvpSprintSupplies supplies,int questPoints)
+        {
+            this.supplies=supplies;this.questPoints=questPoints;
             this.levels=Map.copyOf(levels); this.xp=Map.copyOf(xp);
             this.completed=Set.copyOf(completed); this.known=Set.copyOf(known);
             this.memberWorld=memberWorld; this.cash=cash; this.combat=combat;
@@ -62,6 +69,9 @@ final class PvpProgress
             return locked("Requires members mode and a members world.");
         if (task.quest != null && !s.known.contains(task.quest)) return locked("Quest state is unavailable.");
         List<String> missing = new ArrayList<>();
+        if(task.minimumQuestPoints>0&&(s.questPoints<task.minimumQuestPoints))
+            missing.add("Quest points: "+(s.questPoints<0?"unknown":s.questPoints)+"/"+task.minimumQuestPoints);
+        if(!task.manualChecks.isEmpty())missing.add("Manual check: "+task.manualChecks);
         for (Quest q : task.prerequisites)
             if (!s.completed.contains(q)) missing.add("Quest: " + q.getName());
         for (Map.Entry<Skill,Integer> e : task.levels.entrySet())
@@ -95,7 +105,7 @@ final class PvpProgress
             if (projected>combatCap(config)) return locked("Fixed XP would exceed combat ceiling (HP gains excluded).");
         }
         if (task.minimumCash>0 && s.cash.total()<task.minimumCash) return locked("Requires startup supplies/GP. Check banked coins or collect funds first.");
-        return new Result(Status.READY,"Ready (verify supplies and combat style)");
+        return new Result(Status.READY,task.waypoints.isEmpty()?"Requirements met; open Quest Helper (start tile not verified)":"Ready (verify supplies and combat style)");
     }
 
     static int projectedLevel(Snapshot s, Skill skill, int xp)
@@ -177,11 +187,16 @@ final class PvpProgress
     static PvpTask recommend(Snapshot s,PvpBuildConfig c)
     {
         if(s==null || !s.guard.isEmpty()) return null;
+        if(c.questGuide()){
+            if(!s.supplies.known)return null;
+            PvpTask guide=PvpQuestGuide.next(s,c);
+            if(guide!=null)return guide;
+        }
         if(PvpSprintPolicy.active(c))return PvpSprintPolicy.recommend(s,c);
         PvpTask best=null; int bestPriority=Integer.MAX_VALUE;
         for(PvpTask task:PvpCatalog.TASKS)
         {
-            if(task.id.startsWith("sprint"))continue;
+            if(task.id.startsWith("sprint")||!task.autoEligible)continue;
             if(evaluate(task,s,c).status!=Status.READY) continue;
             int priority;
             if(task.category==PvpTask.Category.MONEY) priority=s.cash.total()<c.cashGoal()?0:5;

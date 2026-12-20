@@ -53,6 +53,10 @@ final class PvpSprintPolicy
 
         if(!food || skill==RANGED&&!rangedReady)
         {
+            PvpSprintSupplies combined=supplies.withBank();
+            if(s.cash.bankKnown&&(!food&&combined.hasFood()||skill==RANGED&&!rangedReady
+                &&combined.rangedShots(s.level(RANGED))>shots))
+                return ready("sprintbank",s,c);
             if(canFund) return ready("sprintstock",s,c);
             // Do not assume a closed, never-synchronized bank is empty.
             if(!s.cash.bankKnown)return ready("sprintbank",s,c);
@@ -84,11 +88,9 @@ final class PvpSprintPolicy
         if(s==null)return "Log in for live supply advice.";
         if(!s.supplies.known)return "Waiting for inventory and equipment.";
         int shots=s.supplies.rangedShots(s.level(RANGED));
-        PvpSprintSupplies.Offer offer=s.supplies.ammunition(s.level(RANGED),s.cash.total());
-        return "Usable ranged ammo: "+String.format("%,d",shots)+"; food: "+(s.supplies.hasFood()?"yes":"needed")
-            +". "+(offer==null?"Check cheaper arrows/darts or collect drops if ammunition runs out.":"Affordable batch: "+offer.description()+". Confirm actual GE price.")
-            +" Keep cash for food and travel."
-            +(!s.cash.bankKnown?" Open your bank to include its coins.":s.cash.banked>0?" Withdraw banked GP before purchases.":"");
+        return "Carried ammo: "+String.format("%,d",shots)+" · Food: "+s.supplies.foodCount()
+            +(s.cash.bankKnown?"; Bank + carried ammo: "+String.format("%,d",s.supplies.withBank().rangedShots(s.level(RANGED))):" · Bank not synced")
+            +". See Shop for exact quantities.";
     }
 
     private static PvpTask ready(String id,PvpProgress.Snapshot s,PvpBuildConfig c)

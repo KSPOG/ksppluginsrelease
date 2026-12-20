@@ -10,7 +10,9 @@ final class PvpSprintSupplies
     static final PvpSprintSupplies UNKNOWN=new PvpSprintSupplies(Map.of(),Map.of(),false);
     private final Map<Integer,Integer> items;
     private final Map<Integer,Long> prices;
+    private final Map<Integer,Integer> bank;
     final boolean known;
+    final PvpSalePlan sales;
 
     static final int[] DARTS={IRON_DART,STEEL_DART,MITHRIL_DART,ADAMANT_DART,RUNE_DART,AMETHYST_DART,DRAGON_DART};
     static final int[] DART_LEVELS={1,5,20,30,40,50,60};
@@ -19,9 +21,26 @@ final class PvpSprintSupplies
 
     PvpSprintSupplies(Map<Integer,Integer> items,Map<Integer,Long> prices,boolean known)
     {
-        this.items=Map.copyOf(items);this.prices=Map.copyOf(prices);this.known=known;
+        this(items,prices,known,Map.of());
+    }
+
+    PvpSprintSupplies(Map<Integer,Integer> items,Map<Integer,Long> prices,boolean known,Map<Integer,Integer> bank)
+    {
+        this(items,prices,known,bank,PvpSalePlan.UNKNOWN);
+    }
+    PvpSprintSupplies(Map<Integer,Integer> items,Map<Integer,Long> prices,boolean known,Map<Integer,Integer> bank,PvpSalePlan sales)
+    {
+        this.items=Map.copyOf(items);this.prices=Map.copyOf(prices);this.known=known;this.bank=Map.copyOf(bank);this.sales=sales;
     }
     int quantity(int id) {return items.getOrDefault(id,0);}
+    int banked(int id){return bank.getOrDefault(id,0);}
+    int total(int id){return saturatingAdd(quantity(id),banked(id));}
+    PvpSprintSupplies withBank(){
+        java.util.Map<Integer,Integer> combined=new java.util.HashMap<>(items);
+        bank.forEach((id,amount)->combined.merge(id,amount,PvpSprintSupplies::saturatingAdd));
+        return new PvpSprintSupplies(combined,prices,known);
+    }
+    int foodCount(){int count=0;for(int id:FOOD)count=saturatingAdd(count,quantity(id));return count;}
     boolean owns(int id) {return quantity(id)>0;}
     long price(int id) {return prices.getOrDefault(id,0L);}
 
@@ -30,24 +49,28 @@ final class PvpSprintSupplies
         return FOOD.stream().anyMatch(this::owns);
     }
 
-    int rangedShots(int level)
+    int rangedShots(int level){return rangedShots(level,true);}
+
+    int rangedShots(int level,boolean members)
     {
-        int count=quantity(BRONZE_DART);
-        for(int i=0;i<DARTS.length;i++) if(level>=DART_LEVELS[i]) count=saturatingAdd(count,quantity(DARTS[i]));
+        int count=members?quantity(BRONZE_DART):0;
+        for(int i=0;members&&i<DARTS.length;i++) if(level>=DART_LEVELS[i]) count=saturatingAdd(count,quantity(DARTS[i]));
         if(owns(TRAINING_SHORTBOW))count=saturatingAdd(count,quantity(TRAINING_ARROWS));
-        if(owns(SHORTBOW)||level>=5&&owns(OAK_SHORTBOW)||level>=20&&owns(WILLOW_SHORTBOW)||level>=30&&owns(MAPLE_SHORTBOW))
-        {
-            count=saturatingAdd(count,quantity(BRONZE_ARROW));
-            count=saturatingAdd(count,quantity(IRON_ARROW));
-            if(level>=5&&(owns(OAK_SHORTBOW)||owns(WILLOW_SHORTBOW)||owns(MAPLE_SHORTBOW)))count=saturatingAdd(count,quantity(STEEL_ARROW));
-            if(level>=20&&(owns(WILLOW_SHORTBOW)||owns(MAPLE_SHORTBOW)))count=saturatingAdd(count,quantity(MITHRIL_ARROW));
-            if(level>=30&&owns(MAPLE_SHORTBOW))count=saturatingAdd(count,quantity(ADAMANT_ARROW));
-        }
-        if(level>=28&&owns(DORGESHUUN_CROSSBOW))count=saturatingAdd(count,quantity(BONE_BOLTS));
+        int maxArrow=-1;
+        int[] bows={SHORTBOW,OAK_SHORTBOW,WILLOW_SHORTBOW,MAPLE_SHORTBOW,YEW_SHORTBOW, MAGIC_SHORTBOW};
+        int[] levels={1,5,20,30,40,50};
+        for(int i=0;i<bows.length;i++)
+            if((members||i<4)&&level>=levels[i]&&owns(bows[i]))maxArrow=i+1;
+        int[] arrows={BRONZE_ARROW,IRON_ARROW,STEEL_ARROW,MITHRIL_ARROW,ADAMANT_ARROW,RUNE_ARROW,AMETHYST_ARROW};
+        for(int i=0;i<=maxArrow;i++)count=saturatingAdd(count,quantity(arrows[i]));
+        if(members&&level>=28&&owns(DORGESHUUN_CROSSBOW))count=saturatingAdd(count,quantity(BONE_BOLTS));
         return count;
     }
 
-    boolean hasSaleableLoot(){return owns(COWHIDE)||owns(FEATHER)||owns(BONES)||owns(RAW_CHICKEN)||owns(RAW_BEEF);}
+    boolean hasSaleableLoot(){
+        if(sales.known)return sales.estimatedGross>=100;
+        return owns(COWHIDE)||owns(FEATHER)||owns(BONES)||owns(RAW_CHICKEN)||owns(RAW_BEEF);
+    }
     private static int saturatingAdd(int a,int b){return (int)Math.min(Integer.MAX_VALUE,(long)a+b);}
 
     Offer ammunition(int ranged,long coins)

@@ -24,7 +24,8 @@ final class PvpAutoProgress
     private boolean arrived, requested, trainerAttempted;
     private int batchGoal;
     private PvpBuildConfig.Membership lastMode;
-    private boolean lastSprint;
+    private boolean lastSprint,lastQuestGuide;
+    private String lastGuideQuest="";
 
     PvpTask task(){return task;}
     PvpTask.Waypoint waypoint(){return waypoint;}
@@ -41,6 +42,11 @@ final class PvpAutoProgress
         if(!arrived)requested=false;
         trainerAttempted=false;
         status=reason;
+    }
+
+    void adoptWaypoint(PvpTask t,PvpTask.Waypoint wp)
+    {
+        if(task==t){waypoint=wp;arrived=false;requested=true;status="Travelling to "+wp.label;}
     }
 
     static boolean crab(PvpTask t)
@@ -63,7 +69,7 @@ final class PvpAutoProgress
             }
             if(best!=null)return best;
         }
-        return t.waypoints.get(0);
+        return t.waypoints.isEmpty()?null:t.waypoints.get(0);
     }
 
     void tick(PvpProgress.Snapshot s,PvpBuildConfig c,String safety,boolean interfaceOpen,Actions a)
@@ -73,16 +79,16 @@ final class PvpAutoProgress
         if(!s.guard.isEmpty()) {status=s.guard;return;}
 
         boolean sprint=PvpSprintPolicy.active(c);
-        if(lastMode!=c.membership()||lastSprint!=sprint) {
+        if(lastMode!=c.membership()||lastSprint!=sprint||lastQuestGuide!=c.questGuide()||!java.util.Objects.equals(lastGuideQuest,c.guideQuest())) {
             if(lastMode!=null) {
                 if(a.travelling())a.cancelTravel("Account mode changed");
                 if(a.training())a.stopTraining("Account mode changed");
                 reset("Account mode changed");
             }
-            lastMode=c.membership();lastSprint=sprint;
+            lastMode=c.membership();lastSprint=sprint;lastQuestGuide=c.questGuide();lastGuideQuest=c.guideQuest();
         }
         PvpTask next=PvpProgress.recommend(s,c);
-        if(next!=null&&!PvpSprintPolicy.active(c)&&next.category==PvpTask.Category.MONEY&&s.cash.total()>=c.cashGoal())
+        if(next!=null&&!PvpSprintPolicy.active(c)&&next.category==PvpTask.Category.MONEY&&!next.id.startsWith("sprint")&&s.cash.total()>=c.cashGoal())
             next=null;
         PvpTask current=task;
         // Finish a valid in-flight journey even if a bank mirror/inventory update temporarily
@@ -92,7 +98,7 @@ final class PvpAutoProgress
         // Hold a manual quest or fixed-level starter task until its real completion, even if
         // picking up a feather or receiving intermediate quest XP changes the recommendation.
         if(current!=null&&PvpProgress.evaluate(current,s,c).status==PvpProgress.Status.READY
-            &&(current.category==PvpTask.Category.QUEST||"sprintstarter".equals(current.id)
+            &&(current.category==PvpTask.Category.QUEST||"sprintstarter".equals(current.id)||current.id.startsWith("guide_")
                 ||!PvpSprintPolicy.active(c)&&current.trainingSkill!=null&&current.category!=PvpTask.Category.MONEY))
             next=current;
         // Do not leave an in-progress bank/GE transaction just because an intermediate
@@ -107,7 +113,7 @@ final class PvpAutoProgress
             if(a.training())a.stopTraining("Progress changed: next task");
             boolean sharedCrab=crab(current)&&crab(next)&&a.crabNearby();
             task=next;waypoint=next==null?null:destination(next,s.location);
-            arrived=next!=null&&(sharedCrab||waypoint.reached(s.location));
+            arrived=next!=null&&(sharedCrab||waypoint==null||waypoint.reached(s.location));
             requested=false;trainerAttempted=false;
             batchGoal=crab(next)?PvpSprintPolicy.milestoneFor(s.level(next.trainingSkill)):0;
             if(next==null){status="No ready progression task";return;}
@@ -117,8 +123,8 @@ final class PvpAutoProgress
             if(!arrived)requested=false; // Safety cancellations may be retried after the issue clears.
             status=safety;return;
         }
-        if(!arrived&&(waypoint.reached(s.location)||crab(task)&&a.crabNearby()))arrived=true;
-        if(a.travelling()){status="Travelling to "+waypoint.label;return;}
+        if(!arrived&&(waypoint==null||waypoint.reached(s.location)||crab(task)&&a.crabNearby()))arrived=true;
+        if(a.travelling()){status=waypoint==null?"Walking to quest step":"Travelling to "+waypoint.label;return;}
         if(interfaceOpen){status="Finish or close the current interface";return;}
         if(!arrived) {
             if(requested){status="Route stopped before arrival. Pause/resume to retry.";return;}
@@ -140,7 +146,7 @@ final class PvpAutoProgress
             status="Training "+task.trainingSkill.getName()+" to "+batchGoal;
         } else {
             // Moving away from the waypoint during a quest or manual task is expected.
-            status="At task: "+task.name+" — complete it manually";
+            status=waypoint==null?"Complete "+task.name+" using the guide":"At task: "+task.name+" — complete it manually";
         }
     }
 }

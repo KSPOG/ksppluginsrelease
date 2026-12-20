@@ -37,6 +37,14 @@ final class PvpBuildPanel extends PluginPanel
     private boolean updatingMode;
     private final JCheckBox sprint=new JCheckBox("Membership sprint");
     private final JCheckBox autoAdvance=new JCheckBox("Auto advance tasks");
+    private final JCheckBox questGuide=new JCheckBox("Quest-priority guide");
+    private final JLabel questCount=new JLabel();
+    private final JLabel detailHeading=new JLabel();
+    private final JLabel detailState=new JLabel();
+    private final JPanel taskCards=new JPanel(new java.awt.CardLayout());
+    private final JButton inspectTask=new JButton("Open selected task");
+    private final JButton pinQuest=new JButton("Follow quest requirements");
+    private final JButton helperStep=new JButton("Walk to Quest Helper step");
     private final JLabel autoStatus=new JLabel();
     private final JButton selectNext=new JButton("Select recommended");
     private PvpTask lastAutoTask;
@@ -45,6 +53,13 @@ final class PvpBuildPanel extends PluginPanel
     private boolean changingSelection;
     private PvpTask.Waypoint lastAutoWaypoint;
     private final JLabel supplyAdvice=new JLabel();
+    private final JLabel shopSummary=new JLabel();
+    private final QuietTextArea shopping=new QuietTextArea(18,16);
+    private final JButton viewShopping=new JButton("View shopping list");
+    private final JButton shopSelected=new JButton("Shop for selected task");
+    private final JButton followActiveShop=new JButton("Follow active task");
+    private PvpTask shopOverride,activeTask;
+    private final JTextField taskSearch=new JTextField();
     private final JButton startTrainer=new JButton("Start crab training");
     private final JButton stopTrainer=new JButton("Stop trainer");
     private final JLabel trainerStatus=new JLabel();
@@ -59,7 +74,7 @@ final class PvpBuildPanel extends PluginPanel
     
     private final DefaultListModel<PvpTask> model=new DefaultListModel<>();
     private final JList<PvpTask> list=new JList<>(model);
-    private final JComboBox<String> filter=new JComboBox<>(new String[]{"All tasks","Quests","Combat training","Quest skills","Money makers"});
+    private final JComboBox<String> filter=new JComboBox<>(new String[]{"All tasks","Quests","Combat training","Quest skills","Money makers","Ready quests"});
     private final JComboBox<PvpTask.Waypoint> locations=new JComboBox<>();
     private final QuietTextArea details=new QuietTextArea(10,16);
     private final JButton travelButton=new JButton("Travel to location");
@@ -86,13 +101,17 @@ final class PvpBuildPanel extends PluginPanel
         add(Box.createVerticalStrut(6));
         JPanel overview=column();
         JPanel tasks=column();
+        JPanel shop=column();
         tabs.addTab("Overview",overview);
         tabs.addTab("Tasks",tasks);
+        tabs.addTab("Shop",shop);
         tabs.setAlignmentX(Component.LEFT_ALIGNMENT);
         add(tabs);
 
         JPanel settings=section("Build settings");
-        put(settings,modeSelect,sprint,autoAdvance);
+        put(settings,modeSelect,sprint,autoAdvance,questGuide);
+        questGuide.setSelected(config.questGuide());
+        questGuide.addActionListener(e -> {if(!updatingMode)plugin.setQuestGuide(questGuide.isSelected(),null);});
         overview.add(settings);
         autoAdvance.setSelected(config.autoAdvance());
         autoAdvance.addActionListener(e -> {if(!updatingMode)plugin.setAutoAdvance(autoAdvance.isSelected());});
@@ -121,51 +140,110 @@ final class PvpBuildPanel extends PluginPanel
         acceptPrayer.setVisible(false);prayerStatus.setVisible(false);
         acceptPrayer.addActionListener(e -> confirmPrayer());
         JPanel money=section("Training budget");
-        put(money,funding,supplyAdvice);
+        put(money,funding,supplyAdvice,shopSummary,viewShopping);
         overview.add(money);
+        viewShopping.addActionListener(e -> tabs.setSelectedIndex(2));
+        JPanel shoppingCard=section("Suggested purchases");
+        shopping.setEditable(false);shopping.setLineWrap(true);shopping.setWrapStyleWord(true);
+        shopping.setBackground(getBackground());
+        ((DefaultCaret)shopping.getCaret()).setUpdatePolicy(DefaultCaret.NEVER_UPDATE);
+        JScrollPane shopScroll=new JScrollPane(shopping);
+        shopScroll.setPreferredSize(new Dimension(175,420));
+        shopScroll.setMaximumSize(new Dimension(Integer.MAX_VALUE,420));
+        put(shoppingCard,followActiveShop,shopScroll);
+        followActiveShop.addActionListener(e -> {shopOverride=null;refreshShopping();});
+        JButton copyShopping=new JButton("Copy shopping list");
+        copyShopping.addActionListener(e -> {
+            try {java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.StringSelection(shopping.getText()),null);}
+            catch(RuntimeException ex){JOptionPane.showMessageDialog(this,"Clipboard unavailable.");}
+        });
+        put(shoppingCard,copyShopping);
+        shop.add(shoppingCard);
         selectNext.addActionListener(e -> selectRecommended());
-        JPanel browser=section("Task browser");
-        put(browser,filter,selectNext);
-        tasks.add(browser);
+        JPanel browserPage=column(),detailPage=column();
+        taskCards.setAlignmentX(Component.LEFT_ALIGNMENT);
+        taskCards.add(browserPage,"list");
+        taskCards.add(detailPage,"detail");
+        tasks.add(taskCards);
+        JPanel browser=section("Quest & task directory");
+        taskSearch.setToolTipText("Search by task or quest name");
+        taskSearch.getDocument().addDocumentListener(new javax.swing.event.DocumentListener(){
+            public void insertUpdate(javax.swing.event.DocumentEvent e){rebuild();}
+            public void removeUpdate(javax.swing.event.DocumentEvent e){rebuild();}
+            public void changedUpdate(javax.swing.event.DocumentEvent e){rebuild();}
+        });
+        put(browser,filter,taskSearch,questCount,selectNext);
+        browserPage.add(browser);
+        inspectTask.addActionListener(e -> showTaskDetail());
 
         list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        list.setVisibleRowCount(7);
+        list.setVisibleRowCount(12);
+        list.setFixedCellHeight(25);
+        list.addMouseListener(new java.awt.event.MouseAdapter(){
+            @Override public void mouseClicked(java.awt.event.MouseEvent e){
+                int index=list.locationToIndex(e.getPoint());
+                if(index>=0&&list.getCellBounds(index,index).contains(e.getPoint())&&e.getButton()==java.awt.event.MouseEvent.BUTTON1)
+                    showTaskDetail();
+            }
+        });
+        list.getInputMap().put(KeyStroke.getKeyStroke("ENTER"),"openTask");
+        list.getActionMap().put("openTask",new AbstractAction(){public void actionPerformed(java.awt.event.ActionEvent e){showTaskDetail();}});
         list.setCellRenderer(new DefaultListCellRenderer(){
             @Override public Component getListCellRendererComponent(JList<?> l,Object value,int index,boolean selected,boolean focus){
                 JLabel label=(JLabel)super.getListCellRendererComponent(l,value,index,selected,focus);
                 PvpTask t=(PvpTask)value;
                 PvpProgress.Status status=PvpProgress.evaluate(t,snapshot,config).status;
-                label.setText((status==PvpProgress.Status.COMPLETE?"✓ ":status==PvpProgress.Status.LOCKED?"– ":t==lastAutoTask?"▶ ":"• ")+t.name);
-                if(!selected)label.setForeground(status==PvpProgress.Status.COMPLETE?new Color(120,196,129):status==PvpProgress.Status.LOCKED?Color.GRAY:new Color(232,215,179));
-                label.setToolTipText(t.name);
+                label.setText((status==PvpProgress.Status.COMPLETE?"✓  ":status==PvpProgress.Status.LOCKED?"–  ":t==lastAutoTask?"▶  ":"●  ")+t.name);
+                label.setBorder(new EmptyBorder(3,5,3,3));
+                if(!selected){
+                    label.setForeground(status==PvpProgress.Status.COMPLETE?GREEN:status==PvpProgress.Status.LOCKED?MUTED:GOLD);
+                    label.setOpaque(true);
+                    label.setBackground(index%2==0?new Color(39,39,39):new Color(47,47,47));
+                }
+                label.setToolTipText(t.name+" · "+status);
                 return label;
             }
         });
         JScrollPane listScroll=new JScrollPane(list);
-        listScroll.setPreferredSize(new Dimension(175,133));
-        listScroll.setMaximumSize(new Dimension(Integer.MAX_VALUE,133));
-        put(browser,listScroll);
+        listScroll.setPreferredSize(new Dimension(175,320));
+        listScroll.setMaximumSize(new Dimension(Integer.MAX_VALUE,320));
+        put(browser,listScroll,inspectTask);
         details.setEditable(false);details.setLineWrap(true);details.setWrapStyleWord(true);
         details.setFont(new Font(Font.SANS_SERIF,Font.PLAIN,12));
         details.setBackground(getBackground());
         details.setBorder(new EmptyBorder(4,4,4,4));
         ((DefaultCaret)details.getCaret()).setUpdatePolicy(DefaultCaret.NEVER_UPDATE);
         JScrollPane detailScroll=new JScrollPane(details);
-        detailScroll.setPreferredSize(new Dimension(175,210));
-        detailScroll.setMaximumSize(new Dimension(Integer.MAX_VALUE,210));
-        JPanel guide=section("Selected task");
-        put(guide,detailScroll);
-        tasks.add(guide);
+        detailScroll.setPreferredSize(new Dimension(175,330));
+        detailScroll.setMaximumSize(new Dimension(Integer.MAX_VALUE,330));
+        JButton back=new JButton("‹  All quests / tasks");
+        back.addActionListener(e -> ((java.awt.CardLayout)taskCards.getLayout()).show(taskCards,"list"));
+        detailHeading.setForeground(GOLD);
+        detailHeading.setFont(detailHeading.getFont().deriveFont(Font.BOLD,14f));
+        JPanel guide=column();
+        put(guide,back,detailHeading,detailState,detailScroll);
+        detailPage.add(guide);
         JPanel controls=section("Destination & controls");
-        put(controls,locations,travelButton,stopButton,startTrainer,stopTrainer,wikiButton);
-        tasks.add(controls);
+        put(controls,pinQuest,locations,travelButton,helperStep,stopButton,startTrainer,stopTrainer,shopSelected,wikiButton);
+        pinQuest.addActionListener(e -> {if(list.getSelectedValue()!=null)plugin.setQuestGuide(true,list.getSelectedValue());});
+        helperStep.addActionListener(e -> plugin.walkQuestHelperStep(list.getSelectedValue()));
+        shopSelected.addActionListener(e -> {
+            shopOverride=list.getSelectedValue();refreshShopping();tabs.setSelectedIndex(2);
+        });
+        detailPage.add(controls);
         startTrainer.addActionListener(e -> plugin.startTrainer(list.getSelectedValue()));
         stopTrainer.addActionListener(e -> plugin.stopTrainer());
         JButton excluded=new JButton("Protected XP rules");
         excluded.addActionListener(e -> JOptionPane.showMessageDialog(this,String.join("\n\n",PvpCatalog.EXCLUDED),
             "Never train these skills",JOptionPane.WARNING_MESSAGE));
         JPanel reference=section("Reference");
-        put(reference,excluded);
+        JButton review=new JButton("Other quests / exclusions");
+        review.addActionListener(e -> {
+            JTextArea content=new JTextArea(PvpQuestReview.describe(snapshot,config),18,31);
+            content.setEditable(false);content.setLineWrap(true);content.setWrapStyleWord(true);content.setCaretPosition(0);
+            JOptionPane.showMessageDialog(this,new JScrollPane(content),"Unlisted quests — not recommended",JOptionPane.INFORMATION_MESSAGE);
+        });
+        put(reference,excluded,review);
         JButton gear=new JButton("Eligible pure gear");
         gear.addActionListener(e -> {
             JTextArea content=new JTextArea(PvpGear.suggestions(snapshot,config),14,30);
@@ -173,7 +251,7 @@ final class PvpBuildPanel extends PluginPanel
             JOptionPane.showMessageDialog(this,new JScrollPane(content),"Gear suggestions",JOptionPane.INFORMATION_MESSAGE);
         });
         put(reference,gear);
-        tasks.add(reference);
+        browserPage.add(reference);
 
         filter.addActionListener(e -> rebuild());
         list.addListSelectionListener(e -> { if(!e.getValueIsAdjusting()&&!changingSelection) selectTask(); });
@@ -194,11 +272,15 @@ final class PvpBuildPanel extends PluginPanel
     private boolean visible(PvpTask task)
     {
         if(task.members && config.membership()!=PvpBuildConfig.Membership.MEMBERS)return false;
-        if(PvpSprintPolicy.active(config)&&!PvpSprintPolicy.allowedTask(task))return false;
-        if(!PvpSprintPolicy.active(config)&&task.id.startsWith("sprint"))return false;
+        // Sprint deliberately limits automatic progression, not the available quest browser.
+        if(PvpSprintPolicy.active(config)&&!config.questGuide()&&task.category!=PvpTask.Category.QUEST&&!PvpSprintPolicy.allowedTask(task))return false;
+        if(!PvpSprintPolicy.active(config)&&!config.questGuide()&&task.id.startsWith("sprint"))return false;
+        String search=taskSearch.getText().trim().toLowerCase(java.util.Locale.ROOT);
+        if(!search.isEmpty()&&!task.name.toLowerCase(java.util.Locale.ROOT).contains(search))return false;
         int idx=filter.getSelectedIndex();
         return idx==0 || idx==1 && task.category==PvpTask.Category.QUEST || idx==2 && task.category==PvpTask.Category.COMBAT
-            || idx==3 && task.category==PvpTask.Category.REQUIREMENT || idx==4 && task.category==PvpTask.Category.MONEY;
+            || idx==3 && task.category==PvpTask.Category.REQUIREMENT || idx==4 && task.category==PvpTask.Category.MONEY
+            || idx==5&&task.category==PvpTask.Category.QUEST&&PvpProgress.evaluate(task,snapshot,config).status==PvpProgress.Status.READY;
     }
 
     private void rebuild()
@@ -206,6 +288,7 @@ final class PvpBuildPanel extends PluginPanel
         PvpTask old=list.getSelectedValue();
         List<PvpTask> visible=new ArrayList<>();
         for(PvpTask t:PvpCatalog.TASKS)if(visible(t))visible.add(t);
+        if(activeTask!=null&&!PvpCatalog.TASKS.contains(activeTask)&&visible(activeTask))visible.add(0,activeTask);
         changingSelection=true;
         try {
             model.clear();
@@ -216,21 +299,30 @@ final class PvpBuildPanel extends PluginPanel
         selectTask();
     }
 
+    private void showTaskDetail(){
+        if(list.getSelectedValue()==null)return;
+        ((java.awt.CardLayout)taskCards.getLayout()).show(taskCards,"detail");
+    }
+
     private void selectRecommended()
     {
         PvpTask next=recommendedTask;
         if(next==null)return;
-        if(!visible(next))filter.setSelectedIndex(0);
+        if(!visible(next)){taskSearch.setText("");filter.setSelectedIndex(0);}
+        if(!model.contains(next))rebuild();
         list.setSelectedValue(next,true);
+        showTaskDetail();
     }
 
     private void showActiveTask()
     {
         PvpTask active=lastAutoTask!=null?lastAutoTask:recommendedTask;
         if(active==null)return;
-        if(!visible(active))filter.setSelectedIndex(0);
+        if(!visible(active)){taskSearch.setText("");filter.setSelectedIndex(0);}
         tabs.setSelectedIndex(1);
+        if(!model.contains(active))rebuild();
         list.setSelectedValue(active,true); // Explicit user action only.
+        showTaskDetail();
         if(lastAutoTask==active&&lastAutoWaypoint!=null)locations.setSelectedItem(lastAutoWaypoint);
     }
 
@@ -272,11 +364,11 @@ final class PvpBuildPanel extends PluginPanel
     {
         for(JComponent c:components) {
             c.setAlignmentX(Component.LEFT_ALIGNMENT);
-            if(c instanceof JButton||c instanceof JComboBox||c instanceof JCheckBox) {
+            if(c instanceof JButton||c instanceof JComboBox||c instanceof JCheckBox||c instanceof JTextField) {
                 int height=c.getPreferredSize().height;
                 c.setMinimumSize(new Dimension(0,height));
                 c.setMaximumSize(new Dimension(Integer.MAX_VALUE,height));
-                if(c instanceof JComboBox)c.setPreferredSize(new Dimension(168,height));
+                if(c instanceof JComboBox||c instanceof JTextField)c.setPreferredSize(new Dimension(168,height));
             }
             parent.add(c);
         }
@@ -334,7 +426,7 @@ final class PvpBuildPanel extends PluginPanel
         label(lampStatus,html(config.autoXpLamps()&&config.autoAdvance()?xpLampStatus:"XP lamps: paused"));
         boolean sprintMode=PvpSprintPolicy.active(config);
         boolean automatic=config.autoAdvance();
-        updatingMode=true; autoAdvance.setSelected(automatic); updatingMode=false;
+        updatingMode=true; autoAdvance.setSelected(automatic);questGuide.setSelected(config.questGuide()); updatingMode=false;
         selectNext.setEnabled(true);
         label(autoStatus,html(automatic?progressionStatus:"Auto progression paused"));
         label(trainerStatus,html(newTrainerStatus));
@@ -353,11 +445,28 @@ final class PvpBuildPanel extends PluginPanel
         recommendedTask=PvpProgress.recommend(snapshot,config);
         PvpTask active=automatic&&autoTask!=null?autoTask:recommendedTask;
         label(currentTask,html(active==null?"No ready task":active.name));
-        PvpTask.Waypoint primary=automatic&&autoTask!=null&&autoWaypoint!=null?autoWaypoint:active==null?null:active.waypoints.get(0);
+        PvpTask.Waypoint primary=automatic&&autoTask!=null&&autoWaypoint!=null?autoWaypoint:active==null||active.waypoints.isEmpty()?null:active.waypoints.get(0);
         label(destinationStatus,html(primary==null?"":primary.label));
         label(batchStatus,html(snapshot!=null&&sprintMode?"Batch target: "+PvpSprintPolicy.nextMilestone(snapshot):""));
         label(activeInstructions,html(active==null?"":active.companion));
         viewTask.setEnabled(active!=null);selectNext.setEnabled(recommendedTask!=null);
+        PvpTask previousActive=activeTask;activeTask=active;
+        if(active!=previousActive&&active!=null&&!PvpCatalog.TASKS.contains(active)&&tabs.getSelectedIndex()==0)rebuild();
+        int totalQuests=0,doneQuests=0,readyQuests=0;
+        for(PvpTask q:PvpCatalog.TASKS)if(q.quest!=null&&(config.membership()==PvpBuildConfig.Membership.MEMBERS||!q.members)){
+            totalQuests++;
+            PvpProgress.Status state=PvpProgress.evaluate(q,snapshot,config).status;
+            if(state==PvpProgress.Status.COMPLETE)doneQuests++;
+            else if(state==PvpProgress.Status.READY)readyQuests++;
+        }
+        label(questCount,html(doneQuests+"/"+totalQuests+" done · "+readyQuests+" ready"));
+        refreshShopping();
+        // Keep a live ready-quest filter current without rebuilding an unchanged list.
+        if(filter.getSelectedIndex()==5) {
+            List<PvpTask> ready=new ArrayList<>();
+            for(PvpTask t:PvpCatalog.TASKS)if(visible(t))ready.add(t);
+            if(!java.util.Collections.list(model.elements()).equals(ready))rebuild();
+        }
         if(snapshot==null) {
             label(stats,"Log in to read account");
             label(lock,html(newSafety));label(funding," ");label(supplyAdvice," ");
@@ -380,20 +489,47 @@ final class PvpBuildPanel extends PluginPanel
         refreshDetail();
     }
 
+    private void refreshShopping()
+    {
+        PvpTask context=activeTask;
+        if(config.questGuide()&&activeTask!=null&&activeTask.category==PvpTask.Category.MONEY){
+            PvpTask planned=PvpQuestGuide.plannedQuest(snapshot,config);
+            if(planned!=null)context=planned;
+        }
+        PvpShoppingPlan plan=PvpShoppingPlan.recommend(snapshot,config,context);
+        label(shopSummary,html(plan.summary()));
+        PvpTask selected=shopOverride==null?context:shopOverride;
+        PvpShoppingPlan displayed=shopOverride==null?plan:PvpShoppingPlan.recommend(snapshot,config,selected);
+        String materials=selected==null||selected.quest==null?"":PvpQuestItems.checklist(selected);
+        String sales=snapshot==null?"":snapshot.supplies.sales.details();
+        shopping.replaceQuietly(displayed.details()+(materials.isEmpty()?"":"\n\nQUEST MATERIALS — "+selected.name+"\n"+materials)+(sales.isEmpty()?"":"\n\n"+sales));
+        followActiveShop.setEnabled(shopOverride!=null);
+    }
+
     private int level(Skill skill){return snapshot.level(skill);}
     private static String html(String s){return "<html><body style='width:155px'>"+s+"</body></html>";}
 
     private void refreshDetail()
     {
         PvpTask task=list.getSelectedValue();
-        if(task==null){details.replaceQuietly("");lastDetails="";travelButton.setEnabled(false);wikiButton.setEnabled(false);startTrainer.setEnabled(false);return;}
+        inspectTask.setEnabled(task!=null);
+        if(task==null){label(detailHeading,"No task selected");label(detailState,"");pinQuest.setEnabled(false);helperStep.setEnabled(false);details.replaceQuietly("");lastDetails="";shopSelected.setEnabled(false);travelButton.setEnabled(false);wikiButton.setEnabled(false);startTrainer.setEnabled(false);return;}
         PvpProgress.Result result=PvpProgress.evaluate(task,snapshot,config);
-        StringBuilder text=new StringBuilder(task.name).append("\n").append(result.status).append(": ").append(result.detail).append("\n\n");
-        if(!task.levels.isEmpty() || !task.prerequisites.isEmpty()) text.append("Requirements\n");
+        label(detailHeading,html(task.name));
+        label(detailState,html(result.status+" · "+result.detail));
+        detailState.setForeground(result.status==PvpProgress.Status.COMPLETE?GREEN:result.status==PvpProgress.Status.READY?GOLD:MUTED);
+        pinQuest.setEnabled(task.quest!=null&&result.status!=PvpProgress.Status.COMPLETE);
+        helperStep.setEnabled(task.quest!=null&&result.status==PvpProgress.Status.READY&&!busy&&!training&&safety.isEmpty());
+        StringBuilder text=new StringBuilder();
+        if(!task.levels.isEmpty() || !task.prerequisites.isEmpty()||task.minimumQuestPoints>0||!task.manualChecks.isEmpty()) text.append("Requirements\n");
+        if(task.minimumQuestPoints>0)text.append("• Quest points: ").append(task.minimumQuestPoints).append(snapshot==null?"":" (you: "+snapshot.questPoints+")").append("\n");
+        if(!task.manualChecks.isEmpty())text.append("• ").append(task.manualChecks).append("\n");
         task.levels.forEach((skill,lvl)->text.append("• ").append(skill.getName()).append(" ").append(lvl)
             .append(snapshot==null?"":" (you: "+snapshot.level(skill)+")").append("\n"));
         task.prerequisites.forEach(q->text.append("• ").append(q.getName())
             .append(snapshot!=null && snapshot.completed.contains(q)?" (done)":" (required)").append("\n"));
+        String items=PvpQuestItems.checklist(task);
+        if(!items.isEmpty())text.append("\nItems / supplies\n").append(items).append("\n");
         text.append("\nReward / XP\n").append(task.reward).append("\n\nWhat to do\n").append(task.instructions)
             .append("\n\nSuggested companion\n").append(task.companion).append("\nManual configuration only; never auto-starts other plugins.");
         PvpTask.Waypoint destination=(PvpTask.Waypoint)locations.getSelectedItem();
@@ -405,7 +541,9 @@ final class PvpBuildPanel extends PluginPanel
             details.replaceQuietly(current);
             lastDetails=current;
         }
-        travelButton.setEnabled(!config.autoAdvance() && !busy && !training && safety.isEmpty() && result.status==PvpProgress.Status.READY && destination!=null);
+        travelButton.setToolTipText("Manual travel pauses auto progression.");
+        shopSelected.setEnabled(true);
+        travelButton.setEnabled(!busy && !training && safety.isEmpty() && result.status==PvpProgress.Status.READY && destination!=null);
         stopButton.setEnabled(busy);
         startTrainer.setEnabled(!config.autoAdvance()&&!busy&&!training&&safety.isEmpty()&&PvpSprintPolicy.active(config)
             &&result.status==PvpProgress.Status.READY&&(task.id.equals("gemrange")||task.id.equals("gemstrength")));

@@ -12,6 +12,12 @@ public interface PvpBuildConfig extends Config
 
     enum Membership { F2P, MEMBERS }
 
+    @ConfigItem(keyName="questGuide", name="Quest guide", description="Prioritize eligible quests and the selected quest's requirements. Disable to resume the fast membership combat sprint.", position=9)
+    default boolean questGuide(){return false;}
+
+    @ConfigItem(keyName="guideQuest", name="Quest guide target", description="Internal selected quest target.", hidden=true, position=10)
+    default String guideQuest(){return "";}
+
     @ConfigItem(keyName="autoXpLamps", name="Use XP lamps", description="With auto advance enabled, open supported XP lamps and confirm only verified Strength, Ranged or Magic rewards. Sprint prioritizes Strength and Ranged.", position=8)
     default boolean autoXpLamps() { return true; }
 
