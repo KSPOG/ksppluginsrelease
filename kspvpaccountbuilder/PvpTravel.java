@@ -1,162 +1,144 @@
 package net.runelite.client.plugins.microbot.kspvpaccountbuilder;
 
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
-import java.util.function.LongSupplier;
+import java.util.concurrent.Future;
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.client.config.ConfigManager;
+import net.runelite.client.plugins.Plugin;
+import net.runelite.client.plugins.PluginManager;
+import net.runelite.client.plugins.microbot.shortestpath.ShortestPathConfig;
+import net.runelite.client.plugins.microbot.shortestpath.ShortestPathPlugin;
+import net.runelite.client.plugins.microbot.shortestpath.pathfinder.Pathfinder;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
-/** One owned shortest-path journey; observed arrival, bounded recovery and named cancellations. */
+/** Owns a visual Shortest Path target only. Never starts, stops or retries a walker. */
 final class PvpTravel implements AutoCloseable
 {
-    private static final Logger LOG=LoggerFactory.getLogger(PvpTravel.class);
-    private static final int MAX_ATTEMPTS=4;
-    private static final long RETRY_NS=TimeUnit.SECONDS.toNanos(3);
-    private static final long STALL_NS=TimeUnit.SECONDS.toNanos(75);
-    private static final long MAX_JOURNEY_NS=TimeUnit.MINUTES.toNanos(15);
-    private static final long ARRIVAL_GRACE_NS=TimeUnit.SECONDS.toNanos(8);
-    private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
-        Thread thread=new Thread(r,"ksp-pvp-account-walker");thread.setDaemon(true);return thread;
-    });
-
-    interface Walker
+    interface Preview
     {
-        WorldPoint currentTarget();
-        boolean walk(PvpTask.Waypoint waypoint, java.util.function.BooleanSupplier completed);
-        void clear(String reason);
+        String availability();
+        boolean externalWalking();
+        Object marker();
+        boolean unmarkedRoute();
+        void show(WorldPoint point);
+        void hide();
+        String routeStatus(WorldPoint point);
     }
 
-    private final Walker walker;
-    private final LongSupplier clock;
-    private Journey active;
-    private String status="Awaiting travel request";
+    private final Preview preview;
+    private PvpTask task;
+    private PvpTask.Waypoint waypoint;
+    private Object ownedMarker;
+    private String status="No path selected";
     private boolean closed;
 
-    PvpTravel() {
-        this(new Walker(){
-            public WorldPoint currentTarget(){return Rs2Walker.getCurrentTarget();}
-            public boolean walk(PvpTask.Waypoint waypoint,java.util.function.BooleanSupplier completed){
-                return Rs2Walker.walkUntil(waypoint.point,waypoint.radius,completed);
-            }
-            public void clear(String reason){Rs2Walker.clearWalkingRoute("ksp-pvp-builder:"+reason);}
-        });
+    PvpTravel(PluginManager manager,ConfigManager configs){this(new NativePreview(manager,configs));}
+    PvpTravel(Preview preview){this.preview=preview;}
+
+    synchronized String blockReason()
+    {
+        String unavailable=preview.availability();
+        if(!unavailable.isEmpty())return unavailable;
+        if(preview.externalWalking())return "Another walker is active — wait before showing a path";
+        Object marker=preview.marker();
+        if(marker!=null&&marker!=ownedMarker||marker==null&&preview.unmarkedRoute())
+            return "Another Shortest Path target is active — clear it to show the guide path";
+        return "";
     }
 
-    PvpTravel(Walker walker){this(walker,System::nanoTime);}
-    PvpTravel(Walker walker,LongSupplier clock){this.walker=walker;this.clock=clock;}
-
-    private static final class Journey
+    synchronized boolean request(PvpTask next,PvpTask.Waypoint wp,WorldPoint here)
     {
-        final PvpTask task;
-        final PvpTask.Waypoint waypoint;
-        final long started;
-        long lastMove,arrivalAt;
-        WorldPoint lastLocation;
-        int attempts;
-        volatile long returnedAt;
-        volatile boolean cancelled,arrived,returned;
-        volatile Thread worker;
-        volatile String error;
-        Journey(PvpTask task,PvpTask.Waypoint waypoint,WorldPoint here,long now) {
-            this.task=task;this.waypoint=waypoint;lastLocation=here;started=lastMove=now;
+        if(closed||next==null||wp==null||here==null)return false;
+        if(wp.reached(here)){cancel("Already at "+wp.label);return true;}
+        String blocked=blockReason();
+        if(!blocked.isEmpty()){status=blocked;return false;}
+        if(ownedMarker!=null&&ownedMarker==preview.marker()&&wp.point.equals(waypoint.point)){
+            task=next;waypoint=wp;return true;
         }
-    }
-
-    synchronized boolean request(PvpTask task,PvpTask.Waypoint waypoint,WorldPoint here)
-    {
-        if(closed||active!=null)return false;
-        if(waypoint.reached(here)){status="Already at "+waypoint.label;return true;}
-        if(walker.currentTarget()!=null){status="Waiting for another walker to release its target";return false;}
-        Journey j=new Journey(task,waypoint,here,clock.getAsLong());
-        active=j;launch(j);return true;
-    }
-
-    private void launch(Journey j)
-    {
-        j.returned=false;j.error=null;j.attempts++;
-        j.lastMove=clock.getAsLong();
-        status=(j.attempts==1?"Routing":"Retry "+j.attempts+"/"+MAX_ATTEMPTS)+" to "+j.waypoint.label;
-        LOG.info("[KSP PvP Builder] {} | task={} target={}",status,j.task.id,j.waypoint.point);
-        executor.execute(() -> {
-            j.worker=Thread.currentThread();
-            try {
-                if(!j.cancelled&&!j.arrived)walker.walk(j.waypoint,()->j.cancelled||j.arrived);
-            } catch(RuntimeException|LinkageError ex){j.error=ex.getClass().getSimpleName();}
-            finally {
-                // A finished worker never clears the global walker: another route may own it now.
-                j.worker=null;j.returnedAt=clock.getAsLong();j.returned=true;
-            }
-        });
+        try {
+            // setTarget is the native visual pin/pathfinder API, not the Walk menu action.
+            preview.show(wp.point);
+            ownedMarker=preview.marker();
+            if(ownedMarker==null){task=null;waypoint=null;status="Path unavailable — try Show path";return false;}
+            task=next;waypoint=wp;status="Calculating path to "+wp.label;return true;
+        } catch(RuntimeException|LinkageError ex) {
+            abandon("Path preview unavailable: "+ex.getClass().getSimpleName());return false;
+        }
     }
 
     synchronized void tick(PvpProgress.Snapshot snapshot,PvpBuildConfig config,String safety)
     {
-        Journey j=active;
-        if(j==null)return;
-        long now=clock.getAsLong();
-        if(j.cancelled){if(j.returned)active=null;return;}
+        if(ownedMarker==null)return;
         if(snapshot==null||!safety.isEmpty()){cancel(snapshot==null?"Logged out":safety);return;}
-        if(j.arrived||j.waypoint.reached(snapshot.location)) {
-            if(!j.arrived){j.arrived=true;j.arrivalAt=now;status="Arrived at "+j.waypoint.label;}
-            if(j.returned){active=null;return;}
-            // Signal normal completion instead of interrupting the pathfinder at the arrival radius.
-            if(now-j.arrivalAt>=ARRIVAL_GRACE_NS)cancel("Arrived at "+j.waypoint.label+"; walker cleanup");
-            return;
+        if(waypoint.reached(snapshot.location)){cancel("Arrived at "+waypoint.label);return;}
+        if(PvpProgress.evaluate(task,snapshot,config).status!=PvpProgress.Status.READY){
+            cancel("Task no longer ready: "+task.name);return;
         }
-        if(PvpProgress.evaluate(j.task,snapshot,config).status!=PvpProgress.Status.READY){
-            cancel("Task no longer ready: "+j.task.name);return;
+        if(preview.externalWalking()||preview.marker()!=ownedMarker){
+            abandon("Path changed or cleared — use Show path to restore");return;
         }
-        if(snapshot.location!=null&&!snapshot.location.equals(j.lastLocation)){
-            j.lastLocation=snapshot.location;j.lastMove=now;
-        }
-        if(now-j.started>=MAX_JOURNEY_NS){cancel("Journey time limit reached");return;}
-        if(!j.returned) {
-            // The core may use intermediate targets for banked transports and door recovery.
-            // Do not mistake a different target or a temporarily null target for cancellation.
-            if(now-j.lastMove>=STALL_NS)cancel("No movement for 75 seconds; inspect route");
-            return;
-        }
-        if(walker.currentTarget()!=null) {
-            status="Waiting for the walker to release its target";
-            if(now-j.returnedAt>=STALL_NS){status="Walker still busy; pause/resume after it stops";active=null;}
-            return;
-        }
-        if(now-j.returnedAt<RETRY_NS) {
-            status="Route interrupted; recovering in a moment";return;
-        }
-        if(j.attempts>=MAX_ATTEMPTS) {
-            status="Route ended before arrival after "+j.attempts+" attempts"+(j.error==null?"":": "+j.error);
-            LOG.warn("[KSP PvP Builder] {} | target={}",status,j.waypoint.point);active=null;return;
-        }
-        launch(j);
+        String unavailable=preview.availability();
+        if(!unavailable.isEmpty()){cancel(unavailable);return;}
+        status=preview.routeStatus(waypoint.point)+" · "+waypoint.label;
+    }
+
+    private void abandon(String reason)
+    {
+        ownedMarker=null;task=null;waypoint=null;status=reason;
     }
 
     synchronized void cancel(String reason)
     {
-        Journey j=active;
-        if(j==null){status=reason;return;}
-        if(j.cancelled)return;
-        status=reason;j.cancelled=true;
-        LOG.info("[KSP PvP Builder] Cancel route | reason={} task={} target={}",reason,j.task.id,j.waypoint.point);
-        Thread worker=j.worker;
-        // Only a live, owned target may be cleared, once. Never clear a foreign or completed route.
         try {
-            if(worker!=null&&!j.returned&&j.waypoint.point.equals(walker.currentTarget()))
-                walker.clear(reason);
+            // Do not clear the shared pathfinder if the player/another plugin has taken over.
+            if(ownedMarker!=null&&preview.marker()==ownedMarker&&!preview.externalWalking())preview.hide();
         } catch(RuntimeException|LinkageError ex) {
-            LOG.warn("[KSP PvP Builder] Route clear failed: {}",ex.toString());
-        } finally {
-            if(worker!=null)worker.interrupt();
-        }
-        if(j.returned)active=null;
+            reason+=" (could not hide preview)";
+        } finally {abandon(reason);}
     }
 
-    synchronized boolean busy(){return active!=null;}
+    synchronized boolean busy(){return ownedMarker!=null;}
     synchronized String status(){return status;}
-    @Override public synchronized void close(){
-        closed=true;cancel("Plugin stopped");executor.shutdownNow();
+    @Override public synchronized void close(){closed=true;cancel("Plugin stopped");}
+
+    private static final class NativePreview implements Preview
+    {
+        private final PluginManager manager;
+        private final ConfigManager configs;
+        NativePreview(PluginManager manager,ConfigManager configs){this.manager=manager;this.configs=configs;}
+
+        private ShortestPathPlugin core()
+        {
+            for(Plugin plugin:manager.getPlugins())
+                if(plugin instanceof ShortestPathPlugin&&manager.isPluginActive(plugin))return (ShortestPathPlugin)plugin;
+            return null;
+        }
+        public String availability()
+        {
+            if(core()==null||ShortestPathPlugin.getPathfinderConfig()==null)return "Enable Microbot Shortest Path to show routes";
+            ShortestPathConfig settings=configs.getConfig(ShortestPathConfig.class);
+            if(!settings.drawTiles()&&!settings.drawMinimap()&&!settings.drawMap())return "Enable a Shortest Path drawing overlay";
+            return "";
+        }
+        public boolean externalWalking(){return Rs2Walker.getCurrentTarget()!=null;}
+        public Object marker(){return ShortestPathPlugin.getMarker();}
+        public boolean unmarkedRoute(){
+            Future<?> pending=ShortestPathPlugin.getPathfinderFuture();
+            return ShortestPathPlugin.isStartPointSet()||ShortestPathPlugin.getPathfinder()!=null||pending!=null&&!pending.isDone();
+        }
+        public void show(WorldPoint point){
+            ShortestPathPlugin plugin=core();
+            if(plugin==null)throw new IllegalStateException("Shortest Path disabled");
+            plugin.setTarget(point);
+        }
+        public void hide(){ShortestPathPlugin plugin=core();if(plugin!=null)plugin.setTarget(null);}
+        public String routeStatus(WorldPoint point)
+        {
+            Pathfinder path=ShortestPathPlugin.getPathfinder();
+            if(path==null||!path.getTargets().contains(point)||!path.isDone())return "Calculating shortest path";
+            java.util.List<WorldPoint> points=path.getPath();
+            if(points==null||points.isEmpty())return "No complete route found";
+            if(!point.equals(points.get(points.size()-1)))return "Partial path — verify access and transports";
+            return "Follow highlighted path manually";
+        }
     }
 }

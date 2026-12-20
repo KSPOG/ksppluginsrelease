@@ -31,7 +31,8 @@ final class PvpBuildPanel extends PluginPanel
     private final JLabel batchStatus=new JLabel();
     private final JLabel activeInstructions=new JLabel();
     private final JButton viewTask=new JButton("View active task");
-    private final JButton stopAllTravel=new JButton("Stop travel");
+    private final JButton showActivePath=new JButton("Show active path");
+    private final JButton stopAllTravel=new JButton("Hide path");
     private final JButton stopAllTrainer=new JButton("Stop trainer");
     private final JComboBox<PvpBuildConfig.Membership> modeSelect=new JComboBox<>(PvpBuildConfig.Membership.values());
     private boolean updatingMode;
@@ -44,7 +45,7 @@ final class PvpBuildPanel extends PluginPanel
     private final JPanel taskCards=new JPanel(new java.awt.CardLayout());
     private final JButton inspectTask=new JButton("Open selected task");
     private final JButton pinQuest=new JButton("Follow quest requirements");
-    private final JButton helperStep=new JButton("Walk to Quest Helper step");
+    private final JButton helperStep=new JButton("Show Quest Helper path");
     private final JLabel autoStatus=new JLabel();
     private final JButton selectNext=new JButton("Select recommended");
     private PvpTask lastAutoTask;
@@ -60,7 +61,7 @@ final class PvpBuildPanel extends PluginPanel
     private final JButton followActiveShop=new JButton("Follow active task");
     private PvpTask shopOverride,activeTask;
     private final JTextField taskSearch=new JTextField();
-    private final JButton startTrainer=new JButton("Start crab training");
+    private final JButton startTrainer=new JButton("Start optional crab trainer");
     private final JButton stopTrainer=new JButton("Stop trainer");
     private final JLabel trainerStatus=new JLabel();
     private boolean training,lastSprint;
@@ -78,8 +79,8 @@ final class PvpBuildPanel extends PluginPanel
     private final JComboBox<String> filter=new JComboBox<>(new String[]{"All tasks","Quests","Combat training","Quest skills","Money makers","Ready quests"});
     private final JComboBox<PvpTask.Waypoint> locations=new JComboBox<>();
     private final QuietTextArea details=new QuietTextArea(10,16);
-    private final JButton travelButton=new JButton("Travel to location");
-    private final JButton stopButton=new JButton("Stop travel");
+    private final JButton travelButton=new JButton("Show path");
+    private final JButton stopButton=new JButton("Hide path");
     private final JButton wikiButton=new JButton("Open Wiki guide");
     private final JLabel route=new JLabel();
     private PvpProgress.Snapshot snapshot;
@@ -128,7 +129,8 @@ final class PvpBuildPanel extends PluginPanel
         batchStatus.setForeground(MUTED);
         activeInstructions.setForeground(MUTED);
         viewTask.addActionListener(e -> showActiveTask());
-        put(active,currentTask,destinationStatus,batchStatus,autoStatus,activeInstructions,viewTask);
+        showActivePath.addActionListener(e -> {if(lastAutoTask!=null&&lastAutoWaypoint!=null)plugin.requestTravel(lastAutoTask,lastAutoWaypoint);});
+        put(active,currentTask,destinationStatus,batchStatus,autoStatus,activeInstructions,showActivePath,viewTask);
         overview.add(active);
         JPanel actions=section("Activity");
         stopAllTravel.addActionListener(e -> plugin.stopTravel());
@@ -227,7 +229,7 @@ final class PvpBuildPanel extends PluginPanel
         JPanel controls=section("Destination & controls");
         put(controls,pinQuest,locations,travelButton,helperStep,stopButton,startTrainer,stopTrainer,shopSelected,wikiButton);
         pinQuest.addActionListener(e -> {if(list.getSelectedValue()!=null)plugin.setQuestGuide(true,list.getSelectedValue());});
-        helperStep.addActionListener(e -> plugin.walkQuestHelperStep(list.getSelectedValue()));
+        helperStep.addActionListener(e -> plugin.showQuestHelperStep(list.getSelectedValue()));
         shopSelected.addActionListener(e -> {
             shopOverride=list.getSelectedValue();refreshShopping();tabs.setSelectedIndex(2);
         });
@@ -259,7 +261,7 @@ final class PvpBuildPanel extends PluginPanel
         locations.addActionListener(e -> {if(!changingSelection)refreshDetail();});
         travelButton.addActionListener(e -> {
             PvpTask task=list.getSelectedValue();PvpTask.Waypoint wp=(PvpTask.Waypoint)locations.getSelectedItem();
-            if(task!=null && wp!=null && !busy)plugin.requestTravel(task,wp);
+            if(task!=null && wp!=null && !training)plugin.requestTravel(task,wp);
         });
         stopButton.addActionListener(e -> plugin.stopTravel());
         wikiButton.addActionListener(e -> {
@@ -448,6 +450,7 @@ final class PvpBuildPanel extends PluginPanel
             if(autoWaypoint!=null&&!Objects.equals(locations.getSelectedItem(),autoWaypoint))locations.setSelectedItem(autoWaypoint);
         }
         lastAutoTask=automatic?autoTask:null;lastAutoWaypoint=automatic?autoWaypoint:null;
+        showActivePath.setEnabled(lastAutoTask!=null&&lastAutoWaypoint!=null&&!training&&safety.isEmpty());
         label(mode,"v"+KspPvpAccountBuilderPlugin.VERSION+" · "+config.membership());
         recommendedTask=PvpProgress.recommend(snapshot,config);
         PvpTask active=automatic&&autoTask!=null?autoTask:recommendedTask;
@@ -526,7 +529,7 @@ final class PvpBuildPanel extends PluginPanel
         label(detailState,html(result.status+" · "+result.detail));
         detailState.setForeground(result.status==PvpProgress.Status.COMPLETE?GREEN:result.status==PvpProgress.Status.READY?GOLD:MUTED);
         pinQuest.setEnabled(task.quest!=null&&result.status!=PvpProgress.Status.COMPLETE);
-        helperStep.setEnabled(task.quest!=null&&result.status==PvpProgress.Status.READY&&!busy&&!training&&safety.isEmpty());
+        helperStep.setEnabled(task.quest!=null&&result.status==PvpProgress.Status.READY&&!training&&safety.isEmpty());
         StringBuilder text=new StringBuilder();
         if(!task.levels.isEmpty() || !task.prerequisites.isEmpty()||task.minimumQuestPoints>0||!task.manualChecks.isEmpty()) text.append("Requirements\n");
         if(task.minimumQuestPoints>0)text.append("• Quest points: ").append(task.minimumQuestPoints).append(snapshot==null?"":" (you: "+snapshot.questPoints+")").append("\n");
@@ -548,10 +551,11 @@ final class PvpBuildPanel extends PluginPanel
             details.replaceQuietly(current);
             lastDetails=current;
         }
-        travelButton.setToolTipText("Manual travel pauses auto progression.");
+        travelButton.setToolTipText("Preview this path without moving or pausing the guide.");
         shopSelected.setEnabled(true);
-        travelButton.setEnabled(!busy && !training && safety.isEmpty() && result.status==PvpProgress.Status.READY && destination!=null);
+        travelButton.setEnabled(!training && safety.isEmpty() && result.status==PvpProgress.Status.READY && destination!=null);
         stopButton.setEnabled(busy);
+        startTrainer.setToolTipText("Optional combat automation; may move your character. Only available when auto progression is paused.");
         startTrainer.setEnabled(!config.autoAdvance()&&!busy&&!training&&safety.isEmpty()&&PvpSprintPolicy.active(config)
             &&result.status==PvpProgress.Status.READY&&(task.id.equals("gemrange")||task.id.equals("gemstrength")));
         wikiButton.setEnabled(true);

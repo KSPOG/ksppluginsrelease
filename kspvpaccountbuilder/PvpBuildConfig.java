@@ -24,7 +24,7 @@ public interface PvpBuildConfig extends Config
     @ConfigItem(keyName="autoXpLamps", name="Use XP lamps", description="With auto advance enabled, open supported XP lamps and confirm only verified Strength, Ranged or Magic rewards. Sprint prioritizes Strength and Ranged.", position=8)
     default boolean autoXpLamps() { return true; }
 
-    @ConfigItem(keyName="autoAdvance", name="Auto advance", description="Automatically select the next task and travel when the current task completes. Starts the built-in crab trainer when the required style and supplies are ready.", position=7)
+    @ConfigItem(keyName="autoAdvance", name="Auto advance", description="Automatically select the next task and display its shortest path. All movement and training in the guide are manual.", position=7)
     default boolean autoAdvance() { return true; }
 
     @ConfigItem(keyName="membershipSprint", name="Membership sprint", description="In members mode prioritize Ranged and Strength, ignore the normal combat cap, skip optional quests, and fund only missing supplies.", position=6)
