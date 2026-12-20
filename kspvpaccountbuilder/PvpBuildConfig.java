@@ -1,0 +1,37 @@
+package net.runelite.client.plugins.microbot.kspvpaccountbuilder;
+
+import net.runelite.client.config.Config;
+import net.runelite.client.config.ConfigGroup;
+import net.runelite.client.config.ConfigItem;
+import net.runelite.client.config.Range;
+
+@ConfigGroup(PvpBuildConfig.GROUP)
+public interface PvpBuildConfig extends Config
+{
+    String GROUP = "ksppvpaccountbuilder";
+
+    enum Membership { F2P, MEMBERS }
+
+    @ConfigItem(keyName="membership", name="Account mode", description="F2P or members progression plan.", position=0)
+    default Membership membership() { return Membership.F2P; }
+
+    @Range(min=1, max=99)
+    @ConfigItem(keyName="strength", name="Strength target", description="Training recommendation target, not a hard in-game XP cap.", position=1)
+    default int strength() { return 40; }
+
+    @Range(min=1, max=99)
+    @ConfigItem(keyName="ranged", name="Ranged target", description="Training recommendation target.", position=2)
+    default int ranged() { return 40; }
+
+    @Range(min=1, max=99)
+    @ConfigItem(keyName="magic", name="Magic target", description="Training recommendation target.", position=3)
+    default int magic() { return 40; }
+
+    @Range(min=3, max=126)
+    @ConfigItem(keyName="combatCap", name="Combat level ceiling", description="Stops recommending combat progression at this level. Incidental HP can still change combat level.", position=4)
+    default int combatCap() { return 40; }
+
+    @Range(min=0, max=2147483647)
+    @ConfigItem(keyName="cashGoal", name="Carried GP goal", description="Suggest funding tasks until carried coins meet this goal; bank holdings are not assumed.", position=5)
+    default int cashGoal() { return 10000; }
+}
