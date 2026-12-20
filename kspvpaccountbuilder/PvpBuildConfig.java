@@ -12,6 +12,9 @@ public interface PvpBuildConfig extends Config
 
     enum Membership { F2P, MEMBERS }
 
+    @ConfigItem(keyName="autoAdvance", name="Auto advance", description="Automatically select the next task and travel when the current task completes. Starts the built-in crab trainer when the required style and supplies are ready.", position=7)
+    default boolean autoAdvance() { return true; }
+
     @ConfigItem(keyName="membershipSprint", name="Membership sprint", description="In members mode prioritize Ranged and Strength, ignore the normal combat cap, skip optional quests, and fund only missing supplies.", position=6)
     default boolean membershipSprint() { return true; }
 

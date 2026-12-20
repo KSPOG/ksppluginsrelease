@@ -133,11 +133,19 @@ final class PvpCrabTrainer
         return false;
     }
 
-    private boolean crawl(Client c,WorldPoint loc)
+    static boolean nearby(Client c,WorldPoint loc)
     {
-        if(c.getTopLevelWorldView()==null)return false;
+        if(loc==null)return false;
+        for(NPC n:c.getNpcs())
+            if(n!=null&&n.getId()==GEMSTONE_CRAB&&!n.isDead()&&n.getWorldLocation().distanceTo(loc)<26)return true;
+        return nearbyCave(c,loc)!=null;
+    }
+
+    private static GameObject nearbyCave(Client c,WorldPoint loc)
+    {
+        if(c.getTopLevelWorldView()==null)return null;
         Tile[][][] planes=c.getTopLevelWorldView().getScene().getTiles();
-        if(loc.getPlane()<0||loc.getPlane()>=planes.length)return false;
+        if(loc.getPlane()<0||loc.getPlane()>=planes.length)return null;
         GameObject best=null;int distance=26;
         for(Tile[] column:planes[loc.getPlane()])for(Tile t:column) {
             if(t==null)continue;
@@ -147,6 +155,12 @@ final class PvpCrabTrainer
                 if(d<distance){best=object;distance=d;}
             }
         }
+        return best;
+    }
+
+    private boolean crawl(Client c,WorldPoint loc)
+    {
+        GameObject best=nearbyCave(c,loc);
         if(best==null)return false;
         ObjectComposition definition=c.getObjectDefinition(CAVE);
         int action=definition==null?-1:actionIndex(definition.getActions(),"Crawl-through",OBJECT_ACTIONS.length);
