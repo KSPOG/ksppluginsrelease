@@ -42,6 +42,8 @@ final class PvpBuildPanel extends PluginPanel
     private final JLabel questCount=new JLabel();
     private final JLabel detailHeading=new JLabel();
     private final JLabel detailState=new JLabel();
+    private final JLabel detailTarget=new JLabel();
+    private final JButton viewActiveFromDetails=new JButton("Open active task");
     private final JPanel taskCards=new JPanel(new java.awt.CardLayout());
     private final JButton inspectTask=new JButton("Open selected task");
     private final JButton pinQuest=new JButton("Follow quest requirements");
@@ -49,6 +51,8 @@ final class PvpBuildPanel extends PluginPanel
     private final JLabel autoStatus=new JLabel();
     private final JButton selectNext=new JButton("Select recommended");
     private PvpTask lastAutoTask;
+    private int lastAutoGoal,trainerGoal;
+    private Skill trainerSkill;
     private PvpTask recommendedTask;
     private PvpTask displayedTask;
     private boolean changingSelection;
@@ -84,7 +88,7 @@ final class PvpBuildPanel extends PluginPanel
     private final JButton wikiButton=new JButton("Open Wiki guide");
     private final JLabel route=new JLabel();
     private PvpProgress.Snapshot snapshot;
-    private String safety="Waiting for login";
+    private String safety="Waiting for login",detailXpSafety="XP blocker: waiting for login";
     private boolean busy;
     private PvpBuildConfig.Membership lastMode;
     private String lastDetails="";
@@ -126,7 +130,7 @@ final class PvpBuildPanel extends PluginPanel
         currentTask.setFont(currentTask.getFont().deriveFont(Font.BOLD,13f));
         autoStatus.setForeground(GREEN);
         destinationStatus.setForeground(MUTED);
-        batchStatus.setForeground(MUTED);
+        batchStatus.setForeground(GREEN);
         activeInstructions.setForeground(MUTED);
         viewTask.addActionListener(e -> showActiveTask());
         showActivePath.addActionListener(e -> {if(lastAutoTask!=null&&lastAutoWaypoint!=null)plugin.requestTravel(lastAutoTask,lastAutoWaypoint);});
@@ -224,7 +228,11 @@ final class PvpBuildPanel extends PluginPanel
         detailHeading.setForeground(GOLD);
         detailHeading.setFont(detailHeading.getFont().deriveFont(Font.BOLD,14f));
         JPanel guide=column();
-        put(guide,back,detailHeading,detailState,detailScroll);
+        detailTarget.setForeground(GREEN);
+        detailTarget.setName("trainingTarget");
+        detailTarget.setFont(detailTarget.getFont().deriveFont(Font.BOLD,12f));
+        viewActiveFromDetails.addActionListener(e -> showActiveTask());
+        put(guide,back,detailHeading,detailState,detailTarget,viewActiveFromDetails,detailScroll);
         detailPage.add(guide);
         JPanel controls=section("Destination & controls");
         put(controls,pinQuest,locations,travelButton,helperStep,stopButton,startTrainer,stopTrainer,shopSelected,wikiButton);
@@ -269,7 +277,7 @@ final class PvpBuildPanel extends PluginPanel
             if(task!=null)LinkBrowser.browse("https://oldschool.runescape.wiki/w/"+task.reference);
         });
         rebuild();
-        update(null,safety,"Waiting for login",false,"Trainer idle",false,null,null,"Waiting for login",null,"","XP lamps: ready","XP blocker: waiting for login");
+        update(null,safety,"Waiting for login",false,"Trainer idle",false,null,0,null,null,0,"Waiting for login",null,"","XP lamps: ready","XP blocker: waiting for login");
     }
 
     private boolean visible(PvpTask task)
@@ -422,9 +430,11 @@ final class PvpBuildPanel extends PluginPanel
         }
     }
 
-    void update(PvpProgress.Snapshot newSnapshot,String newSafety,String travelStatus,boolean travelling,String newTrainerStatus,boolean trainerActive,PvpTask autoTask,PvpTask.Waypoint autoWaypoint,String progressionStatus,PvpProgress.XpAcknowledgement acknowledgement,String acknowledgementStatus,String xpLampStatus,String xpBlockerStatus)
+    void update(PvpProgress.Snapshot newSnapshot,String newSafety,String travelStatus,boolean travelling,String newTrainerStatus,boolean trainerActive,Skill activeTrainerSkill,int activeTrainerGoal,PvpTask autoTask,PvpTask.Waypoint autoWaypoint,int autoGoal,String progressionStatus,PvpProgress.XpAcknowledgement acknowledgement,String acknowledgementStatus,String xpLampStatus,String xpBlockerStatus)
     {
         snapshot=newSnapshot;safety=newSafety;busy=travelling;training=trainerActive;
+        trainerSkill=activeTrainerSkill;trainerGoal=activeTrainerGoal;
+        detailXpSafety=xpBlockerStatus;
         label(preventiveStatus,html(xpBlockerStatus));
         pendingXp=acknowledgement;
         if(acknowledgement!=null)acceptXp.setText("Accept "+acknowledgement.skill.getName()+" XP");
@@ -449,7 +459,7 @@ final class PvpBuildPanel extends PluginPanel
             list.setSelectedValue(autoTask,false);
             if(autoWaypoint!=null&&!Objects.equals(locations.getSelectedItem(),autoWaypoint))locations.setSelectedItem(autoWaypoint);
         }
-        lastAutoTask=automatic?autoTask:null;lastAutoWaypoint=automatic?autoWaypoint:null;
+        lastAutoTask=automatic?autoTask:null;lastAutoWaypoint=automatic?autoWaypoint:null;lastAutoGoal=automatic?autoGoal:0;
         showActivePath.setEnabled(lastAutoTask!=null&&lastAutoWaypoint!=null&&!training&&safety.isEmpty());
         label(mode,"v"+KspPvpAccountBuilderPlugin.VERSION+" · "+config.membership());
         recommendedTask=PvpProgress.recommend(snapshot,config);
@@ -457,7 +467,7 @@ final class PvpBuildPanel extends PluginPanel
         label(currentTask,html(active==null?"No ready task":active.name));
         PvpTask.Waypoint primary=automatic&&autoTask!=null&&autoWaypoint!=null?autoWaypoint:active==null||active.waypoints.isEmpty()?null:active.waypoints.get(0);
         label(destinationStatus,html(primary==null?"":primary.label));
-        label(batchStatus,html(snapshot!=null&&sprintMode?"Batch target: "+PvpSprintPolicy.nextMilestone(snapshot):""));
+        updateTrainingTarget(batchStatus,active,true);
         label(activeInstructions,html(active==null?"":active.companion));
         viewTask.setEnabled(active!=null);selectNext.setEnabled(recommendedTask!=null);
         PvpTask previousActive=activeTask;activeTask=active;
@@ -519,10 +529,40 @@ final class PvpBuildPanel extends PluginPanel
     private int level(Skill skill){return snapshot.level(skill);}
     private static String html(String s){return "<html><body style='width:155px'>"+s+"</body></html>";}
 
+    /** Both tabs show the same armed milestone, not the overall build cap or the other skill. */
+    private void updateTrainingTarget(JLabel targetLabel,PvpTask task,boolean overview)
+    {
+        int goal=displayTrainingGoal(task);
+        boolean actualTask=task!=null&&task==lastAutoTask&&lastAutoGoal>0;
+        boolean actualTrainer=training&&task!=null&&PvpAutoProgress.crab(task)&&task.trainingSkill==trainerSkill&&trainerGoal>0;
+        boolean show=task!=null&&task.trainingSkill!=null&&task.category!=PvpTask.Category.MONEY;
+        targetLabel.setVisible(show);
+        if(!show){label(targetLabel,"");return;}
+        if(goal<=0){label(targetLabel,html("Log in for the training target"));return;}
+        Skill skill=task.trainingSkill;
+        int current=snapshot==null?0:snapshot.level(skill);
+        Integer remaining=PvpProgress.remainingTrainingXp(snapshot,skill,goal);
+        String prefix=actualTask||actualTrainer?"Train to":overview?"Recommended target":"Preview target";
+        String value=prefix+": "+skill.getName()+" "+goal
+            +(current>0?"<br>Level "+current+" / "+goal:"")
+            +(remaining==null?"<br>XP remaining: unknown":remaining==0?"<br>Target reached":"<br>XP remaining: "+String.format("%,d",remaining));
+        label(targetLabel,html(value));
+    }
+
+    private int displayTrainingGoal(PvpTask task)
+    {
+        if(task!=null&&training&&PvpAutoProgress.crab(task)&&task.trainingSkill==trainerSkill&&trainerGoal>0)return trainerGoal;
+        if(task!=null&&task==lastAutoTask&&lastAutoGoal>0)return lastAutoGoal;
+        return PvpProgress.trainingGoal(task,snapshot,config);
+    }
+
     private void refreshDetail()
     {
         PvpTask task=list.getSelectedValue();
         inspectTask.setEnabled(task!=null);
+        viewActiveFromDetails.setVisible(lastAutoTask!=null&&task!=lastAutoTask);
+        viewActiveFromDetails.setToolTipText(lastAutoTask==null?null:"Current guide: "+lastAutoTask.name);
+        updateTrainingTarget(detailTarget,task,false);
         if(task==null){label(detailHeading,"No task selected");label(detailState,"");pinQuest.setEnabled(false);helperStep.setEnabled(false);details.replaceQuietly("");lastDetails="";shopSelected.setEnabled(false);travelButton.setEnabled(false);wikiButton.setEnabled(false);startTrainer.setEnabled(false);return;}
         PvpProgress.Result result=PvpProgress.evaluate(task,snapshot,config);
         label(detailHeading,html(task.name));
@@ -530,22 +570,10 @@ final class PvpBuildPanel extends PluginPanel
         detailState.setForeground(result.status==PvpProgress.Status.COMPLETE?GREEN:result.status==PvpProgress.Status.READY?GOLD:MUTED);
         pinQuest.setEnabled(task.quest!=null&&result.status!=PvpProgress.Status.COMPLETE);
         helperStep.setEnabled(task.quest!=null&&result.status==PvpProgress.Status.READY&&!training&&safety.isEmpty());
-        StringBuilder text=new StringBuilder();
-        if(!task.levels.isEmpty() || !task.prerequisites.isEmpty()||task.minimumQuestPoints>0||!task.manualChecks.isEmpty()) text.append("Requirements\n");
-        if(task.minimumQuestPoints>0)text.append("• Quest points: ").append(task.minimumQuestPoints).append(snapshot==null?"":" (you: "+snapshot.questPoints+")").append("\n");
-        if(!task.manualChecks.isEmpty())text.append("• ").append(task.manualChecks).append("\n");
-        task.levels.forEach((skill,lvl)->text.append("• ").append(skill.getName()).append(" ").append(lvl)
-            .append(snapshot==null?"":" (you: "+snapshot.level(skill)+")").append("\n"));
-        task.prerequisites.forEach(q->text.append("• ").append(q.getName())
-            .append(snapshot!=null && snapshot.completed.contains(q)?" (done)":" (required)").append("\n"));
-        String items=PvpQuestItems.checklist(task);
-        if(!items.isEmpty())text.append("\nItems / supplies\n").append(items).append("\n");
-        text.append("\nReward / XP\n").append(task.reward).append("\n\nWhat to do\n").append(task.instructions)
-            .append("\n\nSuggested companion\n").append(task.companion).append("\nManual configuration only; never auto-starts other plugins.");
         PvpTask.Waypoint destination=(PvpTask.Waypoint)locations.getSelectedItem();
         locations.setToolTipText(destination==null?null:destination.label);
-        if(destination!=null)text.append("\n\nDestination: ").append(destination.point.getX()).append(", ").append(destination.point.getY()).append(", plane ").append(destination.point.getPlane());
-        String current=text.toString();
+        String current=PvpTaskDetails.describe(task,snapshot,config,destination,displayTrainingGoal(task))
+            +"\n\nLive safety\n"+detailXpSafety.replace("<br>","\n")+(safety.isEmpty()?"":"\n"+safety);
         // Keep scroll position when the user is reading; do not reset unchanged content every tick.
         if(!Objects.equals(lastDetails,current)) {
             details.replaceQuietly(current);

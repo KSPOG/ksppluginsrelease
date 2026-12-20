@@ -78,6 +78,7 @@ public final class PvpBuilderRegression
         check(task("impcatcher").waypoints.get(0).reached(new WorldPoint(3103,3163,2)),"arrival on correct plane");
         check(!task("impcatcher").waypoints.get(0).reached(new WorldPoint(3103,3163,0)),"wrong plane not arrival");
         testSprint();
+        testTrainingTargetsAndDetails();
         testBankBudget();
         testQuestGuideShopping();
         testAutoProgress();
@@ -121,6 +122,52 @@ public final class PvpBuilderRegression
         check(!PvpCrabTrainer.safeStyle(RANGED,null),"unknown style rejected");
         check(PvpCrabTrainer.actionIndex(new String[]{null,"Attack","Examine"},"Attack",5)==1,"exact action resolved");
         check(PvpCrabTrainer.actionIndex(new String[]{"Attack other"},"Attack",5)==-1,"reject inexact actions");
+    }
+
+    private static void testTrainingTargetsAndDetails()
+    {
+        PvpTask ranged=task("gemrange"),strength=task("gemstrength");
+        PvpSprintSupplies supplies=new PvpSprintSupplies(Map.of(IRON_DART,100,COOKED_CHICKEN,4),
+            Map.of(IRON_DART,5L,COOKED_CHICKEN,25L,1927,100L,1944,50L,1933,50L),true,
+            Map.of(IRON_DART,200,1927,1));
+        PvpProgress.Snapshot fresh=withSupplies(state(true,1,23,1,1,1,500,Set.of(Quest.CHILDREN_OF_THE_SUN),""),supplies);
+        fresh=withCash(fresh,new PvpCashBalance(500,1000,true,true));
+        check(PvpProgress.trainingGoal(ranged,fresh,MEMBERS)==10,"current Ranged target not Strength level or overall level 99");
+        check(PvpProgress.trainingGoal(strength,fresh,MEMBERS)==40,"Strength preview uses its own next milestone");
+        check(PvpProgress.trainingGoal(task("sandcrabs"),fresh,MEMBERS)==10,"fallback combat uses sprint milestone");
+        check(PvpProgress.trainingGoal(task("strength"),fresh,F2P)==40,"normal training uses configured level");
+        check(PvpProgress.trainingGoal(task("sprintstarter"),fresh,MEMBERS)==10,"fixed starter target wins over sprint");
+        check(PvpProgress.trainingGoal(task("mine17"),fresh,MEMBERS)==17,"fixed noncombat requirement");
+        check(PvpProgress.trainingGoal(task("alch"),fresh,F2P)==0,"money maker not a level-based task");
+        check(PvpProgress.trainingGoal(ranged,null,MEMBERS)==0,"no speculative sprint milestone when logged out");
+        check(PvpProgress.remainingTrainingXp(fresh,RANGED,10)==Experience.getXpForLevel(10),"exact XP left from real XP");
+        Map<Skill,Integer> partialXp=new EnumMap<>(Skill.class);partialXp.putAll(fresh.xp);partialXp.put(RANGED,20);
+        PvpProgress.Snapshot partial=new PvpProgress.Snapshot(fresh.levels,partialXp,fresh.completed,fresh.known,
+            fresh.memberWorld,fresh.cash,fresh.combat,fresh.guard,fresh.location,fresh.supplies);
+        check(PvpProgress.remainingTrainingXp(partial,RANGED,10)==Experience.getXpForLevel(10)-20,"partial level XP reflected");
+        check(PvpProgress.remainingTrainingXp(fresh,STRENGTH,10)==0,"reached target has no remaining XP");
+        check(PvpProgress.remainingTrainingXp(null,RANGED,10)==null,"unknown XP is not zero");
+        String detail=PvpTaskDetails.describe(ranged,partial,MEMBERS,ranged.waypoints.get(0),10);
+        check(detail.contains("Reach real Ranged level 10")&&detail.contains("Target XP: "+String.format("%,d",Experience.getXpForLevel(10))),"clear level and XP completion criteria");
+        check(detail.contains("Overall build target: Ranged 99")&&detail.contains("Next planned batch (if supplied): Ranged to 20"),"overall goal and conditional following milestone");
+        check(detail.contains("Compatible carried ammo: 100")&&detail.contains("Bank + carried compatible ammo: 300"),"live carried and combined ammunition");
+        check(detail.contains("Total coins: 1,500 GP")&&detail.contains("Bank: 1,000 GP (live)"),"banked funds included in task detail");
+        check(detail.contains("Rapid or Accurate only")&&detail.contains("move manually"),"safe gear and visual path instructions");
+        PvpTask cook=task("cook");
+        String quest=PvpTaskDetails.describe(cook,fresh,MEMBERS,cook.waypoints.get(0),0);
+        check(quest.contains("Bucket of milk: 0 / 1")&&quest.contains("Withdraw 1")&&quest.contains("Known priced material gap: 100 GP"),"exact known quest materials and bank withdrawals");
+        PvpProgress.Snapshot unknown=withCash(fresh,new PvpCashBalance(500,0,false));
+        String unknownDetails=PvpTaskDetails.describe(cook,unknown,MEMBERS,cook.waypoints.get(0),0);
+        check(unknownDetails.contains("Bank: Unknown")&&unknownDetails.contains("Check bank")&&!unknownDetails.contains("Extra spendable funds needed:"),"unknown bank does not become an exact funding shortfall");
+        String money=PvpTaskDetails.describe(task("sprintfund"),fresh,MEMBERS,null,0);
+        check(money.contains("not a fixed GP grind")&&money.contains("Total coins: 1,500 GP"),"sprint funding is supply-driven and known bank total is labelled");
+        for(PvpTask task:PvpCatalog.TASKS) {
+            PvpTask.Waypoint wp=task.waypoints.isEmpty()?null:task.waypoints.get(0);
+            String loaded=PvpTaskDetails.describe(task,fresh,MEMBERS,wp,PvpProgress.trainingGoal(task,fresh,MEMBERS));
+            String loggedOut=PvpTaskDetails.describe(task,null,MEMBERS,wp,PvpProgress.trainingGoal(task,null,MEMBERS));
+            check(loaded.contains("Completion checklist")&&loggedOut.contains("What to do"),"render live/offline details for "+task.id);
+        }
+
     }
 
     private static PvpProgress.Snapshot withSupplies(PvpProgress.Snapshot s,PvpSprintSupplies supplies)
@@ -238,7 +285,7 @@ public final class PvpBuilderRegression
         Set<Quest> done=Set.of(Quest.CHILDREN_OF_THE_SUN);
         PvpProgress.Snapshot questDone=withSupplies(state(true,1,10,1,1,1,0,done,""),stocked);
         auto.tick(questDone,MEMBERS,"",false,a);
-        check(auto.task().id.equals("gemrange")&&a.routes==4,"completed quest automatically routes to crab");
+        check(auto.task().id.equals("gemrange")&&a.routes==4&&auto.trainingGoal()==10,"completed quest displays crab route and precise next goal");
         a.travelling=false;
         a.nearby=true;
         PvpProgress.Snapshot crab=at(questDone,task("gemrange").waypoints.get(0).point);
@@ -248,10 +295,10 @@ public final class PvpBuilderRegression
         check(!a.training&&a.routes==4,"no automatic combat or repeat route");
         PvpProgress.Snapshot reachedRanged=at(withSupplies(state(true,1,10,10,1,1,0,done,""),stocked),crab.location);
         auto.tick(reachedRanged,MEMBERS,"",false,a);
-        check(auto.task().id.equals("gemrange")&&!a.training&&a.routes==4&&auto.status().contains("20"),"same skill next manual milestone without travel");
+        check(auto.task().id.equals("gemrange")&&!a.training&&a.routes==4&&auto.status().contains("20")&&auto.trainingGoal()==20,"same skill next manual milestone without travel");
         PvpProgress.Snapshot reached20=at(withSupplies(state(true,1,10,20,1,1,0,done,""),stocked),crab.location);
         auto.tick(reached20,MEMBERS,"",false,a);
-        check(auto.task().id.equals("gemstrength")&&a.routes==4&&!a.training&&auto.status().contains("Strength"),"next skill selected in place without starting combat");
+        check(auto.task().id.equals("gemstrength")&&a.routes==4&&!a.training&&auto.status().contains("Strength")&&auto.trainingGoal()==20,"next skill selected in place without starting combat");
         auto.tick(reached20,MEMBERS,"",false,a);
         check(!a.training&&a.routes==4,"manual strength training remains manual");
         PvpAutoProgress failed=new PvpAutoProgress(); FakeAutoActions f=new FakeAutoActions();f.accept=false;
@@ -700,15 +747,39 @@ public final class PvpBuilderRegression
             check(tabs!=null&&tabs.getTabCount()==3,"overview and task browser available");
             PvpProgress.Snapshot fresh=withSupplies(state(true,1,1,1,1,1,0,Set.of(),""),new PvpSprintSupplies(Map.of(),Map.of(),true));
             PvpTask starter=task("sprintstarter");
-            panel.update(fresh,"","Routing",true,"Idle",false,starter,starter.waypoints.get(0),"Travelling",null,"","XP lamps ready","XP blocker: active");
+            panel.update(fresh,"","Routing",true,"Idle",false,null,0,starter,starter.waypoints.get(0),10,"Travelling",null,"","XP lamps ready","XP blocker: active");
             check(tabs.getSelectedIndex()==0,"automatic selection stays on overview");
             tabs.setSelectedIndex(1);
             tasks.setSelectedIndex(0);
             Object selected=tasks.getSelectedValue();
             PvpTask next=task("sprintstock");
-            panel.update(fresh,"","Routing",true,"Idle",false,next,next.waypoints.get(0),"Travelling",null,"","XP lamps ready","XP blocker: active");
+            panel.update(fresh,"","Routing",true,"Idle",false,null,0,next,next.waypoints.get(0),0,"Travelling",null,"","XP lamps ready","XP blocker: active");
             check(tabs.getSelectedIndex()==1&&tasks.getSelectedValue()==selected,"background task transition preserves open tab and browsed selection");
+            PvpTask gem=task("gemrange");
+            PvpProgress.Snapshot range=state(true,1,23,1,1,1,0,Set.of(Quest.CHILDREN_OF_THE_SUN),"");
+            panel.update(range,"","Path",true,"Idle",false,null,0,gem,gem.waypoints.get(0),10,"Follow path",null,"","XP lamps ready","XP blocker: active");
+            tasks.setSelectedValue(gem,false);
+            JLabel target=findNamedLabel(panel,"trainingTarget");
+            check(target!=null&&target.isVisible()&&target.getText().contains("Train to: Ranged 10")&&target.getText().contains("Level 1 / 10"),"task tab shows actual active target in pinned header");
+            check(target.getText().contains("XP remaining: "+String.format("%,d",Experience.getXpForLevel(10))),"pinned header shows actual XP remaining");
+            PvpProgress.Snapshot range10=state(true,1,1,10,1,1,0,Set.of(Quest.CHILDREN_OF_THE_SUN),"");
+            PvpTask str=task("gemstrength");
+            panel.update(range10,"","Path",false,"Idle",false,null,0,str,str.waypoints.get(0),10,"Train Strength",null,"","XP lamps ready","XP blocker: active");
+            check(tasks.getSelectedValue()==gem&&target.getText().contains("Preview target: Ranged 20"),"browsed task no longer claims to be the active goal");
+
         });
+    }
+
+    private static JLabel findNamedLabel(java.awt.Container root,String name)
+    {
+        for(java.awt.Component child:root.getComponents()) {
+            if(child instanceof JLabel&&name.equals(child.getName()))return (JLabel)child;
+            if(child instanceof java.awt.Container) {
+                JLabel found=findNamedLabel((java.awt.Container)child,name);
+                if(found!=null)return found;
+            }
+        }
+        return null;
     }
 
     private static <T extends java.awt.Component> T findComponent(java.awt.Container root,Class<T> type)

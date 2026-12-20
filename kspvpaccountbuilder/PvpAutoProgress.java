@@ -20,7 +20,7 @@ final class PvpAutoProgress
     private volatile PvpTask.Waypoint waypoint;
     private volatile String status="Auto progression idle";
     private boolean arrived, requested, pathHidden;
-    private int batchGoal;
+    private volatile int batchGoal;
     private PvpBuildConfig.Membership lastMode;
     private boolean lastSprint,lastQuestGuide;
     private String lastGuideQuest="";
@@ -28,6 +28,7 @@ final class PvpAutoProgress
     PvpTask task(){return task;}
     PvpTask.Waypoint waypoint(){return waypoint;}
     String status(){return status;}
+    int trainingGoal(){return batchGoal;}
 
     void reset(String reason)
     {
@@ -102,7 +103,7 @@ final class PvpAutoProgress
             status="Finish the current bank/GE interaction";return;
         }
 
-        boolean newBatch=crab(current)&&next==current&&s.level(current.trainingSkill)>=batchGoal;
+        boolean newBatch=PvpProgress.sprintMilestoneTask(current,c)&&next==current&&batchGoal>0&&s.level(current.trainingSkill)>=batchGoal;
         if(next!=current||newBatch) {
             if(a.travelling())a.cancelTravel("Progress changed: next task");
             if(a.training())a.stopTraining("Progress changed: next task");
@@ -110,10 +111,13 @@ final class PvpAutoProgress
             task=next;waypoint=next==null?null:destination(next,s.location);
             arrived=next!=null&&(sharedCrab||waypoint==null||waypoint.reached(s.location));
             requested=false;pathHidden=false;
-            batchGoal=crab(next)?PvpSprintPolicy.milestoneFor(s.level(next.trainingSkill)):0;
+            batchGoal=PvpProgress.trainingGoal(next,s,c);
             if(next==null){status="No ready progression task";return;}
         }
         if(task==null){status="No ready progression task";return;}
+        // Fixed/configured targets may change while a task is selected. Sprint batches stay
+        // stable until the observed milestone is reached or a different task is selected.
+        if(!PvpProgress.sprintMilestoneTask(task,c)||batchGoal==0)batchGoal=PvpProgress.trainingGoal(task,s,c);
         if(!safety.isEmpty()) {
             if(!arrived&&!pathHidden)requested=false; // Safety cancellations may be retried after the issue clears.
             status=safety;return;
@@ -131,9 +135,9 @@ final class PvpAutoProgress
             return;
         }
 
-        if(crab(task)) {
+        if(batchGoal>0&&task.trainingSkill!=null) {
             if(a.training()){status="Training "+task.trainingSkill.getName()+" to "+batchGoal;return;}
-            status="Train "+task.trainingSkill.getName()+" to "+batchGoal+" manually — check gear and safe style";
+            status="Train "+task.trainingSkill.getName()+" to "+batchGoal+" manually"+(task.earnsCombatXp?" — check gear and safe style":"");
         } else {
             // Moving away from the waypoint during a quest or manual task is expected.
             status=waypoint==null?"Complete "+task.name+" using the guide":"At task: "+task.name+" — complete it manually";
