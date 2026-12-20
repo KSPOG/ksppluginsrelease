@@ -42,7 +42,7 @@ import net.runelite.client.ui.NavigationButton;
 )
 public class KspPvpAccountBuilderPlugin extends Plugin
 {
-    public static final String VERSION="1.1.2";
+    public static final String VERSION="1.1.3";
     private static final String BASELINE="protectedXpV1";
     // Verified against Rs2Combat#setAutoRetaliate in Microbot 2.6.74: varp 172 = 1 when off.
     private static final int AUTO_RETALIATE_VARP=172;
@@ -55,6 +55,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
     @Inject private ItemManager itemManager;
     private final PvpCrabTrainer trainer=new PvpCrabTrainer();
     private final PvpAutoProgress auto=new PvpAutoProgress();
+    private final PvpLampHandler lamps=new PvpLampHandler();
     private boolean autoWasEnabled;
     private Map<Integer,Long> prices=Map.of();
     private long nextPriceRefresh;
@@ -67,6 +68,8 @@ public class KspPvpAccountBuilderPlugin extends Plugin
     private String profile;
     private Map<Skill,Integer> baseline=Map.of();
     private volatile PvpProgress.Snapshot snapshot;
+    private volatile PvpProgress.PrayerAcknowledgement prayerAcknowledgement;
+    private volatile String prayerAcknowledgementStatus="";
     private volatile String safety="Log in";
     private boolean refreshPending;
 
@@ -76,7 +79,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
     {
         running=true;
         autoWasEnabled=config.autoAdvance();
-        auto.reset("Waiting for account state");
+        auto.reset("Waiting for account state");lamps.reset();
         travel=new PvpTravel();
         SwingUtilities.invokeLater(() -> {
             if(!running) return;
@@ -89,12 +92,13 @@ public class KspPvpAccountBuilderPlugin extends Plugin
     @Override protected void shutDown()
     {
         running=false;
-        auto.reset("Stopped");
+        auto.reset("Stopped");lamps.reset();
         trainer.stop("Trainer stopped");
         PvpTravel old=travel;
         travel=null;
         if(old!=null) old.close();
         snapshot=null;profile=null;baseline=Map.of();safety="Stopped";
+        prayerAcknowledgement=null;prayerAcknowledgementStatus="";
         SwingUtilities.invokeLater(() -> {
             if(navigation!=null) toolbar.removeNavigation(navigation);
             navigation=null;panel=null;
@@ -110,7 +114,8 @@ public class KspPvpAccountBuilderPlugin extends Plugin
         if(!running) return;
         if(event.getGameState()!=GameState.LOGGED_IN) {
             profile=null;baseline=Map.of();snapshot=null;safety="Not logged in";
-            auto.reset(safety);
+            prayerAcknowledgement=null;prayerAcknowledgementStatus="";
+            auto.reset(safety);lamps.reset();
             trainer.stop(safety);
             PvpTravel t=travel;if(t!=null)t.cancel(safety);
             publish();
@@ -140,11 +145,13 @@ public class KspPvpAccountBuilderPlugin extends Plugin
             String key=configManager.getRSProfileKey();
             String guard="";
             if(key==null || key.isBlank()) {
-                profile=null;baseline=Map.of();guard="Waiting for RuneScape profile; protected XP baseline not yet established.";
+                profile=null;baseline=Map.of();prayerAcknowledgementStatus="";
+                guard="Waiting for RuneScape profile; protected XP baseline not yet established.";
             } else if(!key.equals(profile)) {
                 PvpTravel t=travel;if(t!=null)t.cancel("Account/profile changed; select travel again.");
                 trainer.stop("Account/profile changed");
-                auto.reset("Account/profile changed");
+                auto.reset("Account/profile changed");lamps.reset();
+                prayerAcknowledgement=null;prayerAcknowledgementStatus="";
                 profile=key;
                 String stored=configManager.getRSProfileConfiguration(PvpBuildConfig.GROUP,BASELINE);
                 if(stored==null) {
@@ -162,6 +169,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
                 baseline=PvpProgress.parseBaseline(stored);
             }
             if(guard.isEmpty()) guard=PvpProgress.freezeViolation(baseline,xp);
+            prayerAcknowledgement=PvpProgress.prayerAcknowledgement(profile,baseline,xp);
             Set<Quest> known=EnumSet.noneOf(Quest.class), done=EnumSet.noneOf(Quest.class);
             for(PvpTask task:PvpCatalog.TASKS) {
                 if(task.quest!=null) readQuest(task.quest,known,done);
@@ -176,15 +184,22 @@ public class KspPvpAccountBuilderPlugin extends Plugin
             PvpTravel t=travel;
             if(config.autoAdvance()!=autoWasEnabled) {
                 autoWasEnabled=config.autoAdvance();
-                auto.reset(autoWasEnabled?"Auto progression resumed":"Auto progression paused");
+                auto.reset(autoWasEnabled?"Auto progression resumed":"Auto progression paused");lamps.reset();
                 if(t!=null)t.cancel("Auto progression mode changed");
                 trainer.stop("Auto progression mode changed");
             }
             if(t!=null)t.tick(snapshot,config,safety);
-            trainer.tick(client,snapshot,config,safety,t!=null&&t.busy());
-            if(t!=null&&config.autoAdvance())auto.tick(snapshot,config,safety,interfaceOpen(),autoActions(t));
+            boolean rewardOpen=PvpLampHandler.rewardOpen(client);
+            if(rewardOpen&&t!=null&&t.busy()) {
+                t.cancel("XP reward interface open");
+                auto.resumeAfterInterruption("Waiting for XP reward");
+            }
+            if(!rewardOpen)trainer.tick(client,snapshot,config,safety,t!=null&&t.busy());
+            boolean lampBusy=lamps.tick(client,snapshot,config,safety,t!=null&&t.busy(),trainer.active(),interfaceOpen());
+            if(!lampBusy&&t!=null&&config.autoAdvance())
+                auto.tick(snapshot,config,safety,interfaceOpen(),autoActions(t));
         } catch(RuntimeException ex) {
-            snapshot=null;safety="Could not read account state: "+ex.getClass().getSimpleName();
+            snapshot=null;prayerAcknowledgement=null;safety="Could not read account state: "+ex.getClass().getSimpleName();
             auto.reset(safety);
             trainer.stop(safety);
             PvpTravel t=travel;if(t!=null)t.cancel(safety);
@@ -369,6 +384,52 @@ public class KspPvpAccountBuilderPlugin extends Plugin
         });
     }
 
+    void acknowledgePrayerXp(PvpProgress.PrayerAcknowledgement confirmed)
+    {
+        clientThread.invokeLater(() -> {
+            if(!running)return;
+            if(confirmed==null||client.getGameState()!=GameState.LOGGED_IN||client.getLocalPlayer()==null
+                ||!confirmed.profile.equals(profile)||!confirmed.profile.equals(configManager.getRSProfileKey())) {
+                prayerAcknowledgementStatus="Prayer acknowledgement rejected: account changed or logged out.";
+                publish();return;
+            }
+            try {
+                // Use the explicitly captured profile key so another account cannot be modified.
+                String stored=configManager.getConfiguration(PvpBuildConfig.GROUP,confirmed.profile,BASELINE);
+                Map<Skill,Integer> persisted=PvpProgress.parseBaseline(stored);
+                Map<Skill,Integer> live=new EnumMap<>(Skill.class);
+                for(Skill skill:PvpProgress.PROTECTED)live.put(skill,client.getSkillExperience(skill));
+                PvpProgress.PrayerAcknowledgement fresh=PvpProgress.prayerAcknowledgement(confirmed.profile,persisted,live);
+                if(!confirmed.matches(fresh)||!confirmed.prior.equals(baseline)
+                    ||!confirmed.profile.equals(configManager.getRSProfileKey())) {
+                    prayerAcknowledgementStatus="XP or profile changed. Review the current values and confirm again.";
+                    refresh();return;
+                }
+                String replacement=PvpProgress.encodeBaseline(confirmed.replacement);
+                configManager.setConfiguration(PvpBuildConfig.GROUP,confirmed.profile,BASELINE,replacement);
+                String saved=configManager.getConfiguration(PvpBuildConfig.GROUP,confirmed.profile,BASELINE);
+                if(!replacement.equals(saved)) {
+                    prayerAcknowledgementStatus="Could not verify the saved Prayer baseline. Progress remains locked.";
+                    publish();return;
+                }
+                if(!confirmed.profile.equals(configManager.getRSProfileKey())) {
+                    prayerAcknowledgementStatus="Saved for the confirmed account; active profile changed.";
+                    publish();return;
+                }
+                baseline=Map.copyOf(confirmed.replacement);
+                prayerAcknowledgement=null;
+                prayerAcknowledgementStatus="Accepted "+confirmed.after+" Prayer XP. Further gains remain blocked.";
+                auto.resumeAfterInterruption("Prayer XP acknowledged; re-evaluating progression");
+                trainer.stop("Prayer XP acknowledged");
+                PvpTravel t=travel;if(t!=null)t.cancel("Prayer XP acknowledged");
+                refresh();
+            } catch(RuntimeException ex) {
+                prayerAcknowledgementStatus="Prayer acknowledgement failed: "+ex.getClass().getSimpleName();
+                publish();
+            }
+        });
+    }
+
     void setAutoAdvance(boolean enabled)
     {
         clientThread.invokeLater(() -> {
@@ -376,7 +437,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
             if(!enabled)pauseAuto("Auto progression paused by user");
             else {
                 configManager.setConfiguration(PvpBuildConfig.GROUP,"autoAdvance",true);
-                autoWasEnabled=true;auto.reset("Auto progression resumed");
+                autoWasEnabled=true;auto.reset("Auto progression resumed");lamps.reset();
                 PvpTravel t=travel;if(t!=null)t.cancel("Automatic route restart");
                 trainer.stop("Automatic trainer restart");
             }
@@ -388,7 +449,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
     {
         if(config.autoAdvance())configManager.setConfiguration(PvpBuildConfig.GROUP,"autoAdvance",false);
         autoWasEnabled=false;
-        auto.reset(reason);
+        auto.reset(reason);lamps.reset();
         PvpTravel t=travel;if(t!=null)t.cancel(reason);
         trainer.stop(reason);
     }
@@ -416,7 +477,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
         SwingUtilities.invokeLater(() -> {
             synchronized(this) { refreshPending=false; }
             PvpBuildPanel p=panel;PvpTravel t=travel;
-            if(running && p!=null && t!=null)p.update(snapshot,safety,t.status(),t.busy(),trainer.status(),trainer.active(),auto.task(),auto.waypoint(),auto.status());
+            if(running && p!=null && t!=null)p.update(snapshot,safety,t.status(),t.busy(),trainer.status(),trainer.active(),auto.task(),auto.waypoint(),auto.status(),prayerAcknowledgement,prayerAcknowledgementStatus,lamps.status());
         });
     }
 

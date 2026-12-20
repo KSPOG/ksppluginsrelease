@@ -9,6 +9,13 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import net.runelite.api.Experience;
+import net.runelite.api.Client;
+import net.runelite.api.widgets.Widget;
+import net.runelite.api.gameval.InterfaceID;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
 import net.runelite.api.Quest;
 import net.runelite.api.Skill;
 import net.runelite.api.coords.WorldPoint;
@@ -61,6 +68,9 @@ public final class PvpBuilderRegression
         testSprint();
         testBankBudget();
         testAutoProgress();
+        testPrayerAcknowledgement();
+        testXpLamps();
+        testLampDialogFlow();
         testTravel();
         System.out.println("PASS: "+assertions+" assertions");
     }
@@ -224,6 +234,122 @@ public final class PvpBuilderRegression
         public boolean crabNearby(){return nearby;}
         public String trainingBlock(PvpTask t){return trainingBlock;}
         public void startTraining(PvpTask t){starts++;training=true;}
+    }
+
+    private static void testPrayerAcknowledgement()
+    {
+        Map<Skill,Integer> prior=Map.of(ATTACK,0,DEFENCE,0,PRAYER,0);
+        Map<Skill,Integer> buried=Map.of(ATTACK,0,DEFENCE,0,PRAYER,4);
+        PvpProgress.PrayerAcknowledgement confirmed=PvpProgress.prayerAcknowledgement("account-a",prior,buried);
+        check(confirmed!=null&&confirmed.before==0&&confirmed.after==4,"present exact accidental Prayer XP");
+        check(confirmed.replacement.equals(buried)&&confirmed.prior.equals(prior),"only prayer baseline changes");
+        check(PvpProgress.freezeViolation(confirmed.replacement,buried).isEmpty(),"accepted prayer gain unlocks progression");
+        check(PvpProgress.freezeViolation(confirmed.replacement,Map.of(ATTACK,0,DEFENCE,0,PRAYER,5)).contains("Prayer"),"further prayer XP locks again");
+        check(PvpProgress.freezeViolation(confirmed.replacement,Map.of(ATTACK,1,DEFENCE,0,PRAYER,4)).contains("Attack"),"attack remains protected");
+        check(PvpProgress.freezeViolation(confirmed.replacement,Map.of(ATTACK,0,DEFENCE,1,PRAYER,4)).contains("Defence"),"defence remains protected");
+        check(confirmed.matches(PvpProgress.prayerAcknowledgement("account-a",prior,buried)),"exact confirmation revalidates");
+        check(!confirmed.matches(PvpProgress.prayerAcknowledgement("account-b",prior,buried)),"reject account switch");
+        check(!confirmed.matches(PvpProgress.prayerAcknowledgement("account-a",prior,Map.of(ATTACK,0,DEFENCE,0,PRAYER,5))),"reject extra XP after prompt");
+        check(!confirmed.matches(PvpProgress.prayerAcknowledgement("account-a",Map.of(ATTACK,0,DEFENCE,0,PRAYER,1),buried)),"reject baseline change while prompt open");
+        check(PvpProgress.prayerAcknowledgement("account-a",prior,prior)==null,"no acknowledgement when unchanged");
+        check(PvpProgress.prayerAcknowledgement("account-a",prior,Map.of(ATTACK,1,DEFENCE,0,PRAYER,4))==null,"cannot accept attack gain with prayer gain");
+        check(PvpProgress.prayerAcknowledgement("account-a",prior,Map.of(ATTACK,0,DEFENCE,1,PRAYER,4))==null,"cannot accept defence gain with prayer gain");
+        check(PvpProgress.prayerAcknowledgement("account-a",Map.of(ATTACK,0,DEFENCE,0,PRAYER,5),buried)==null,"reject lower XP");
+        check(PvpProgress.prayerAcknowledgement("account-a",Map.of(),buried)==null,"reject missing baseline");
+        check(PvpProgress.prayerAcknowledgement(null,prior,buried)==null,"reject absent account identity");
+        check(PvpProgress.prayerAcknowledgement("account-a",prior,Map.of(ATTACK,0,DEFENCE,0,PRAYER,-1))==null,"reject invalid XP");
+        check(PvpProgress.encodeBaseline(confirmed.replacement).equals("0,0,4"),"persist only explicit prayer adjustment");
+    }
+
+    private static void testXpLamps()
+    {
+        PvpProgress.Snapshot fresh=state(true,1,1,1,1,1,0,Set.of(),"");
+        check(PvpLampHandler.knownItem(LAMP)&&PvpLampHandler.rewardXp(LAMP,10)==100,"genie lamp");
+        check(PvpLampHandler.knownItem(BOOK_OF_KNOWLEDGE)&&PvpLampHandler.rewardXp(BOOK_OF_KNOWLEDGE,10)==150,"knowledge book");
+        check(PvpLampHandler.rewardXp(ANTIQUE_LAMP_23072,1)==300,"X Marks the Spot lamp");
+        check(PvpLampHandler.rewardXp(ANTIQUE_LAMP_21262,1)==500,"Client of Kourend lamp");
+        check(PvpLampHandler.rewardXp(ANTIQUE_LAMP_13145,29)==0,"minimum lamp skill requirement");
+        check(!PvpLampHandler.knownItem(MAGIC_LAMP_PRAYER)&&!PvpLampHandler.knownItem(BLESSED_LAMP),"unknown and fixed prayer lamps never auto-open");
+        check(PvpLampHandler.priorities(fresh).get(0)==RANGED,"sprint favors next ranged batch");
+        check(PvpLampHandler.priorities(state(true,1,1,10,1,1,0,Set.of(),"")).get(0)==STRENGTH,"sprint favors strength when ranged batch reached");
+        check(PvpLampHandler.eligible(fresh,MEMBERS,RANGED,LAMP)&&PvpLampHandler.eligible(fresh,MEMBERS,STRENGTH,LAMP),"sprint combat lamps allowed");
+        check(!PvpLampHandler.eligible(fresh,MEMBERS,MAGIC,LAMP),"magic deferred in sprint");
+        check(PvpLampHandler.eligible(fresh,F2P,MAGIC,LAMP),"magic permitted in standard mode");
+        check(PvpLampHandler.eligible(fresh,MEMBERS,RANGED,-1)&&!PvpLampHandler.eligible(fresh,F2P,RANGED,-1),"unknown opened lamp only in uncapped sprint");
+        check(!PvpLampHandler.eligible(fresh,MEMBERS,RANGED,MAGIC_LAMP_PRAYER),"fixed prayer lamp not eligible");
+        check(!PvpLampHandler.eligible(state(true,1,1,1,1,1,0,Set.of(),"Prayer XP increased"),MEMBERS,RANGED,LAMP),"protected violation blocks lamps");
+        check(!PvpLampHandler.eligible(state(true,1,1,99,1,1,0,Set.of(),""),MEMBERS,RANGED,LAMP),"maxed skill skipped");
+        for(Skill skill:PvpProgress.PROTECTED){
+            check(!PvpLampHandler.allowedSkill(skill)&&PvpLampHandler.skillWidget(skill)==-1,"protected skill never selected");
+            check(!PvpLampHandler.exactConfirm("Confirm: "+skill.getName(),skill),"protected confirmation rejected");
+            check(!PvpLampHandler.eligible(fresh,MEMBERS,skill,LAMP),"protected skill ineligible");
+        }
+        check(PvpLampHandler.exactConfirm("<col=ffff00>Confirm: Ranged</col>",RANGED),"exact skill-specific confirm");
+        check(!PvpLampHandler.exactConfirm("Confirm",RANGED),"generic confirm rejected");
+        check(!PvpLampHandler.exactConfirm("Confirm: Prayer",RANGED),"mismatched confirmation rejected");
+        check(!PvpLampHandler.exactConfirm("Confirm: Strength",RANGED),"other allowed but unselected skill rejected");
+        check(PvpLampHandler.skillWidget(RANGED)==net.runelite.api.gameval.InterfaceID.Xpreward.RANGED,"current named ranged widget");
+    }
+
+    private static void testLampDialogFlow()
+    {
+        PvpProgress.Snapshot fresh=state(true,1,1,1,1,1,0,Set.of(),"");
+        Map<Integer,Widget> widgets=new HashMap<>();
+        List<String> clicks=new ArrayList<>();
+        Client client=(Client)Proxy.newProxyInstance(Client.class.getClassLoader(),new Class<?>[]{Client.class},
+            (obj,method,args)->{
+                if(method.getName().equals("getWidget")&&args.length==1&&args[0] instanceof Integer)
+                    return widgets.get((Integer)args[0]);
+                if(method.getName().equals("menuAction")){clicks.add(args[1]+":"+args[5]);return null;}
+                return defaultValue(method.getReturnType());
+            });
+        widgets.put(InterfaceID.Xpreward.UNIVERSE,fakeWidget(InterfaceID.Xpreward.UNIVERSE,null));
+        widgets.put(InterfaceID.Xpreward.RANGED,fakeWidget(InterfaceID.Xpreward.RANGED,"Ranged"));
+        widgets.put(InterfaceID.Xpreward.PRAYER,fakeWidget(InterfaceID.Xpreward.PRAYER,"Prayer"));
+        widgets.put(InterfaceID.Xpreward.CONFIRM,fakeWidget(InterfaceID.Xpreward.CONFIRM,"Confirm: Prayer"));
+        PvpLampHandler handler=new PvpLampHandler();
+        check(handler.tick(client,fresh,MEMBERS,"",false,false,false),"lamp interface owns tick");
+        check(clicks.equals(List.of(InterfaceID.Xpreward.RANGED+":Ranged")),"select only mapped ranged widget");
+        handler.tick(client,fresh,MEMBERS,"",false,false,false);
+        check(clicks.size()==1,"mismatched confirmation not clicked");
+        widgets.put(InterfaceID.Xpreward.CONFIRM,fakeWidget(InterfaceID.Xpreward.CONFIRM,"Confirm"));
+        handler.tick(client,fresh,MEMBERS,"",false,false,false);
+        check(clicks.size()==1,"generic confirm not clicked");
+        widgets.put(InterfaceID.Xpreward.CONFIRM,fakeWidget(InterfaceID.Xpreward.CONFIRM,"Confirm: Ranged"));
+        handler.tick(client,fresh,MEMBERS,"",false,false,false);
+        check(clicks.size()==2&&clicks.get(1).equals(InterfaceID.Xpreward.CONFIRM+":Confirm: Ranged"),"verified matching confirmation clicked once");
+        handler.tick(client,fresh,MEMBERS,"",false,false,false);
+        check(clicks.size()==2,"confirm not repeated");
+        PvpLampHandler locked=new PvpLampHandler();
+        locked.tick(client,fresh,MEMBERS,"Prayer XP increased",false,false,false);
+        check(clicks.size()==2,"protected guard blocks actual menu actions");
+    }
+
+    private static Widget fakeWidget(int id,String action)
+    {
+        return (Widget)Proxy.newProxyInstance(Widget.class.getClassLoader(),new Class<?>[]{Widget.class},(obj,method,args)->{
+            switch(method.getName()){
+                case "getId":return id;
+                case "getIndex":case "getItemId":return -1;
+                case "getActions":return action==null?null:new String[]{action};
+                case "getText":case "getName":return "";
+                case "isHidden":return false;
+                default:return defaultValue(method.getReturnType());
+            }
+        });
+    }
+
+    private static Object defaultValue(Class<?> type)
+    {
+        if(type==boolean.class)return false;
+        if(type==int.class)return 0;
+        if(type==long.class)return 0L;
+        if(type==float.class)return 0f;
+        if(type==double.class)return 0d;
+        if(type==short.class)return (short)0;
+        if(type==byte.class)return (byte)0;
+        if(type==char.class)return (char)0;
+        return null;
     }
 
     private static void testTravel() throws Exception

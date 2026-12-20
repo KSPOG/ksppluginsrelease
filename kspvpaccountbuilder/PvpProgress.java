@@ -123,6 +123,41 @@ final class PvpProgress
         return "";
     }
 
+    /** Exact, profile-bound exception for one already-observed accidental Prayer XP gain. */
+    static final class PrayerAcknowledgement
+    {
+        final String profile;
+        final Map<Skill,Integer> prior, replacement;
+        final int before, after;
+
+        private PrayerAcknowledgement(String profile,Map<Skill,Integer> prior,Map<Skill,Integer> replacement)
+        {
+            this.profile=profile;this.prior=Map.copyOf(prior);this.replacement=Map.copyOf(replacement);
+            before=prior.get(PRAYER);after=replacement.get(PRAYER);
+        }
+
+        boolean matches(PrayerAcknowledgement other)
+        {
+            return other!=null&&profile.equals(other.profile)&&prior.equals(other.prior)
+                &&replacement.equals(other.replacement);
+        }
+    }
+
+    static PrayerAcknowledgement prayerAcknowledgement(String profile,Map<Skill,Integer> baseline,Map<Skill,Integer> actual)
+    {
+        if(profile==null||profile.isBlank()||baseline==null||actual==null)return null;
+        Map<Skill,Integer> prior=new EnumMap<>(Skill.class);
+        Map<Skill,Integer> replacement=new EnumMap<>(Skill.class);
+        for(Skill skill:PROTECTED) {
+            Integer before=baseline.get(skill),now=actual.get(skill);
+            if(before==null||now==null||before<0||now<0
+                ||before>Experience.MAX_SKILL_XP||now>Experience.MAX_SKILL_XP)return null;
+            if(skill==PRAYER?now<=before:!now.equals(before))return null;
+            prior.put(skill,before);replacement.put(skill,skill==PRAYER?now:before);
+        }
+        return new PrayerAcknowledgement(profile,prior,replacement);
+    }
+
     static Map<Skill,Integer> parseBaseline(String value)
     {
         Map<Skill,Integer> result=new EnumMap<>(Skill.class);
