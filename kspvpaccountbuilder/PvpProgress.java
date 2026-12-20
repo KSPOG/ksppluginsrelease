@@ -119,6 +119,32 @@ final class PvpProgress
         switch(skill) { case STRENGTH:return c.strength(); case RANGED:return c.ranged(); case MAGIC:return c.magic(); default:return 99; }
     }
 
+    /** A task's actionable stopping point, distinct from the final account target. */
+    static boolean sprintMilestoneTask(PvpTask task,PvpBuildConfig c)
+    {
+        return task!=null&&task.category!=PvpTask.Category.MONEY&&task.goalLevel==0
+            &&PvpSprintPolicy.active(c)&&(task.trainingSkill==RANGED||task.trainingSkill==STRENGTH);
+    }
+
+    static int trainingGoal(PvpTask task,Snapshot s,PvpBuildConfig c)
+    {
+        if(task==null||task.trainingSkill==null||task.category==PvpTask.Category.MONEY)return 0;
+        if(task.goalLevel>0)return task.goalLevel;
+        if(sprintMilestoneTask(task,c))
+            return s==null?0:PvpSprintPolicy.milestoneFor(s.level(task.trainingSkill));
+        return target(task.trainingSkill,c);
+    }
+
+    /** Null means XP is unavailable; never substitute an assumed level-start XP value. */
+    static Integer remainingTrainingXp(Snapshot s,Skill skill,int goal)
+    {
+        if(s==null||skill==null||goal<1||goal>99||s.level(skill)<1)return null;
+        if(s.level(skill)>=goal)return 0;
+        Integer current=s.xp.get(skill);
+        if(current==null||current<0||current>Experience.MAX_SKILL_XP)return null;
+        return Math.max(0,Experience.getXpForLevel(goal)-current);
+    }
+
     static int combatCap(PvpBuildConfig c){return PvpSprintPolicy.active(c)?126:c.combatCap();}
 
     static String freezeViolation(Map<Skill,Integer> baseline, Map<Skill,Integer> actual)

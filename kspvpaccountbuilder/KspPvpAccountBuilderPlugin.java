@@ -46,7 +46,7 @@ import net.runelite.client.ui.NavigationButton;
 )
 public class KspPvpAccountBuilderPlugin extends Plugin
 {
-    public static final String VERSION="1.1.8";
+    public static final String VERSION="1.1.9";
     private static final String BASELINE="protectedXpV1";
     // Verified against Rs2Combat#setAutoRetaliate in Microbot 2.6.74: varp 172 = 1 when off.
     private static final int AUTO_RETALIATE_VARP=172;
@@ -586,7 +586,7 @@ public class KspPvpAccountBuilderPlugin extends Plugin
         SwingUtilities.invokeLater(() -> {
             synchronized(this) { refreshPending=false; }
             PvpBuildPanel p=panel;PvpTravel t=travel;
-            if(running && p!=null && t!=null)p.update(snapshot,safety,t.status(),t.busy(),trainer.status(),trainer.active(),auto.task(),auto.waypoint(),bankAssistant.status().isEmpty()?auto.status():bankAssistant.status(),xpAcknowledgement,xpAcknowledgementStatus,lamps.status(),preventiveStatus+(lastBlocked.isEmpty()?"":"<br>Last blocked: "+lastBlocked));
+            if(running && p!=null && t!=null)p.update(snapshot,safety,t.status(),t.busy(),trainer.status(),trainer.active(),trainer.skill(),trainer.trainingGoal(),auto.task(),auto.waypoint(),auto.trainingGoal(),bankAssistant.status().isEmpty()?auto.status():bankAssistant.status(),xpAcknowledgement,xpAcknowledgementStatus,lamps.status(),preventiveStatus+(lastBlocked.isEmpty()?"":"<br>Last blocked: "+lastBlocked));
         });
     }
 

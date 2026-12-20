@@ -20,6 +20,8 @@ final class PvpCrabTrainer
 
     boolean active(){return skill!=null;}
     String status(){return status;}
+    Skill skill(){return skill;}
+    int trainingGoal(){return goal;}
 
     void start(Skill selected,PvpProgress.Snapshot s,PvpBuildConfig c)
     {
