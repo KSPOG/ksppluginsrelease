@@ -19,7 +19,7 @@ import java.util.Set;
 
 /** Durable write-ahead record: a crash never authorizes repeating an unproven withdrawal or submission. */
 final class SaleJournal {
-    enum Phase { WITHDRAW, HELD, SUBMIT, LIVE, COLLECT, COLLECT_WATCH }
+    enum Phase { WITHDRAW, HELD, QUEUED, SUBMIT, LIVE, COLLECT, COLLECT_WATCH }
     static final class Entry {
         final String account, name;
         final int world, id, rawId, quantity, slot, before, sold;
@@ -31,11 +31,13 @@ final class SaleJournal {
             this.rawId = rawId; this.quantity = quantity; this.slot = slot; this.before = before;
             this.price = price; this.phase = phase; this.sold = sold; this.spent = spent;
             if (account.isEmpty() || name.isEmpty() || world <= 0 || id <= 0 || rawId <= 0
-                    || quantity <= 0 || before < quantity || slot < 0 || slot >= 8
+                    || quantity <= 0 || before < quantity || slot < -1 || slot >= 8
+                    || (slot == -1 && phase != Phase.WITHDRAW && phase != Phase.HELD && phase != Phase.QUEUED)
                     || price <= 0 || price > Integer.MAX_VALUE || sold < 0 || sold > quantity || spent < 0
                     || price * quantity > Integer.MAX_VALUE) throw new IllegalArgumentException("Invalid sale record");
         }
         Entry phase(Phase next) { return new Entry(account, name, world, id, rawId, quantity, slot, before, price, next, sold, spent); }
+        Entry slot(int next) { return new Entry(account, name, world, id, rawId, quantity, next, before, price, phase, sold, spent); }
         Entry price(long next) { return new Entry(account, name, world, id, rawId, quantity, slot, before, next, phase, sold, spent); }
         Entry collect(SalePolicy.Offer offer) { return new Entry(account, name, world, id, rawId, quantity, slot, before, price, Phase.COLLECT, offer.sold, offer.spent); }
         Entry watchCollection(SalePolicy.Offer offer) { return new Entry(account, name, world, id, rawId, quantity, slot, before, price, Phase.COLLECT_WATCH, offer.sold, offer.spent); }
@@ -75,11 +77,22 @@ final class SaleJournal {
             if ("1".equals(format)) {
                 // v0.0.1 wrote one unprefixed entry. Never discard an interrupted legacy sale.
                 entries.add(readEntry(p, ""));
-            } else if ("2".equals(format)) {
+            } else if ("2".equals(format) || "3".equals(format)) {
                 int count = i(p, "count");
-                if (count < 1 || count > 8) throw new IllegalArgumentException("Invalid entry count");
+                int max = "2".equals(format) ? SaleBatch.GE_CAPACITY : SaleBatch.MAX_RECORDS;
+                if (count < 1 || count > max) throw new IllegalArgumentException("Invalid entry count");
                 for (int n = 0; n < count; n++) entries.add(readEntry(p, n + "."));
             } else throw new IllegalArgumentException("Unknown format");
+            if (!"3".equals(format)) {
+                // Older versions reserved GE slots at withdrawal time. Convert confirmed
+                // inventory to a drain queue; submitted/collection records retain exact slots.
+                boolean pendingWithdrawal = entries.stream().anyMatch(e -> e.phase == Phase.WITHDRAW);
+                for (int n = 0; n < entries.size(); n++) {
+                    Entry e = entries.get(n);
+                    if (e.phase == Phase.HELD) entries.set(n, e.phase(pendingWithdrawal ? Phase.HELD : Phase.QUEUED).slot(-1));
+                    else if (e.phase == Phase.WITHDRAW) entries.set(n, e.slot(-1));
+                }
+            }
             validate(entries);
             return List.copyOf(entries);
         } catch (RuntimeException e) { throw new IOException("Invalid bank seller recovery record", e); }
@@ -92,19 +105,35 @@ final class SaleJournal {
     }
 
     private static void validate(Collection<Entry> entries) {
-        if (entries.size() > 8) throw new IllegalArgumentException("Too many offers");
+        if (entries.size() > SaleBatch.MAX_RECORDS) throw new IllegalArgumentException("Too many sale records");
         Set<Integer> slots = new HashSet<>(), ids = new HashSet<>();
         Entry first = null;
-        int uncertain = 0, collecting = 0, watched = 0;
+        int uncertain = 0, collecting = 0, watched = 0, queued = 0, active = 0, assigned = 0, filling = 0, draining = 0;
         for (Entry e : entries) {
             if (first == null) first = e;
-            if (!first.account.equals(e.account) || first.world != e.world || !slots.add(e.slot) || !ids.add(e.id)
+            if (!first.account.equals(e.account) || first.world != e.world || !ids.add(e.id)
                     || (e.rawId != e.id && !ids.add(e.rawId)))
                 throw new IllegalArgumentException("Conflicting sale entries");
+            if (SaleBatch.inventoryQueued(e)) {
+                queued++;
+                if (e.phase == Phase.QUEUED) {
+                    draining++;
+                    if (e.slot >= 0) { assigned++; if (!slots.add(e.slot)) throw new IllegalArgumentException("Conflicting draft slot"); }
+                } else {
+                    filling++;
+                    if (e.slot != -1) throw new IllegalArgumentException("Bank queue must not reserve a GE slot");
+                }
+            } else {
+                active++;
+                if (e.slot < 0 || !slots.add(e.slot)) throw new IllegalArgumentException("Conflicting offer slot");
+            }
             if (e.phase == Phase.WITHDRAW || e.phase == Phase.SUBMIT) uncertain++;
             if (e.phase == Phase.COLLECT) collecting++;
             if (e.phase == Phase.COLLECT_WATCH) watched++;
         }
+        if (queued > SaleBatch.INVENTORY_CAPACITY || active > SaleBatch.GE_CAPACITY || assigned > 1
+                || (filling > 0 && draining > 0))
+            throw new IllegalArgumentException("Invalid inventory/offer queue capacity or state");
         // Many COLLECT entries belong to exactly one global Collect action.
         if (uncertain > 1 || (uncertain > 0 && collecting + watched > 0)
                 || (watched > 0 && collecting == 0))
@@ -116,7 +145,7 @@ final class SaleJournal {
         if (entries.isEmpty()) { Files.deleteIfExists(file); return; }
         Files.createDirectories(file.getParent());
         Properties p = new Properties();
-        p.setProperty("format","2"); put(p,"count",entries.size());
+        p.setProperty("format","3"); put(p,"count",entries.size());
         int n = 0;
         for (Entry e : entries) {
             String k = n++ + ".";
