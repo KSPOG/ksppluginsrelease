@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.function.BooleanSupplier;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
 import net.runelite.client.plugins.microbot.util.grandexchange.Rs2GrandExchange;
@@ -28,7 +29,7 @@ final class BankSellerEngine implements AutoCloseable {
     private final CopilotPriceFeed feed = new CopilotPriceFeed();
     private final Set<Integer> cancelled = new HashSet<>();
     private final SaleRecovery recovery = new SaleRecovery();
-    private long nextCollectRetry;
+    private long nextCollectRetry, nextWarningRetry;
     private volatile boolean running = true;
     private boolean loaded, blocked;
     private int closedBankEpoch = -1;
@@ -118,6 +119,8 @@ final class BankSellerEngine implements AutoCloseable {
             return;
         }
 
+        // An unknown or manually opened GE modal must not receive inventory/price/collect clicks.
+        if (v.gePopup) { status("Resolve unrelated GE warning; queue preserved"); return; }
         SaleJournal.Entry terminal = null;
         for (SaleJournal.Entry e : List.copyOf(records.values())) {
             if (e.phase != SaleJournal.Phase.HELD && e.phase != SaleJournal.Phase.QUEUED
@@ -396,7 +399,7 @@ final class BankSellerEngine implements AutoCloseable {
             return;
         }
         BankSellerClient.View confirmed = client.read(false);
-        if (!safe(confirmed) || !confirmed.draft(e) || confirmed.prompt || confirmed.quantity != e.quantity
+        if (!safe(confirmed) || !confirmed.draft(e) || (confirmed.prompt || confirmed.gePopup) || confirmed.quantity != e.quantity
                 || confirmed.price != e.price || !client.stillEligible(e, SalePolicy.exclusions(config.excludeItems()))) {
             block("Offer details changed; no confirmation"); return;
         }
@@ -408,7 +411,7 @@ final class BankSellerEngine implements AutoCloseable {
         if (!authorized()) return;
         // Re-read after the journal write, before the irreversible click.
         confirmed = client.read(false);
-        if (!safe(confirmed) || !confirmed.draft(e) || confirmed.prompt || confirmed.quantity != e.quantity
+        if (!safe(confirmed) || !confirmed.draft(e) || (confirmed.prompt || confirmed.gePopup) || confirmed.quantity != e.quantity
                 || confirmed.price != e.price || liveQuote(e.id) != e.price
                 || !client.stillEligible(e, SalePolicy.exclusions(config.excludeItems()))) {
             status("Confirmation guard changed; reconciling"); return;
@@ -416,16 +419,16 @@ final class BankSellerEngine implements AutoCloseable {
         confirmation = client.button(e, BankSellerClient.CONFIRM_CHILD);
         if (confirmation == null || !authorized()) { status("Confirmation unavailable; reconciling"); return; }
         Rs2Widget.clickWidget(confirmation);
-        BankSellerClient.View receipt = await(x -> x.same(e) && x.absent(e)
-                && x.offer(e.slot) != null && x.offer(e.slot).owns(e), 10000);
-        if (receipt == null) { if (authorized()) status("Offer not proven; reconciling"); return; }
-        save(e.phase(SaleJournal.Phase.LIVE));
+        BankSellerClient.View result = await(x -> submitted(x,e) || x.gePopup, 10000);
+        if (result == null) { if (authorized()) status("Offer not proven; reconciling"); return; }
+        if (submitted(result,e)) save(e.phase(SaleJournal.Phase.LIVE));
+        else reconcileSubmit(result);
     }
 
     private boolean setField(SaleJournal.Entry e, int child, String prompt, long value, boolean quantity)
             throws InterruptedException {
         BankSellerClient.View v = client.read(false);
-        if (!safe(v) || !v.draft(e) || v.prompt) return false;
+        if (!safe(v) || !v.draft(e) || v.prompt || v.gePopup) return false;
         if ((quantity ? v.quantity : v.price) == value) return true;
         Widget button = client.button(e, child);
         if (button == null || !authorized()) return false;
@@ -438,10 +441,17 @@ final class BankSellerEngine implements AutoCloseable {
         return await(x -> x.draft(e) && !x.prompt && (quantity ? x.quantity : x.price) == value, 5000) != null;
     }
 
-    private void reconcileSubmit(BankSellerClient.View v) throws IOException {
-        if (v.absent(entry) && v.offer(entry.slot) != null && v.offer(entry.slot).owns(entry)) {
+    private static boolean submitted(BankSellerClient.View v, SaleJournal.Entry e) {
+        return v != null && v.same(e) && v.absent(e) && v.offer(e.slot) != null && v.offer(e.slot).owns(e);
+    }
+
+    private void reconcileSubmit(BankSellerClient.View v) throws IOException, InterruptedException {
+        if (submitted(v,entry)) {
             recovery.clear(entry.id); save(entry.phase(SaleJournal.Phase.LIVE)); return;
         }
+        // The original Confirm click may have opened a modal rather than submitted the offer.
+        // This branch also handles a pending SUBMIT loaded from v0.0.5.
+        if (v.gePopup) { handlePriceWarning(v); return; }
         if (v.offers.size() < v.capacity || v.prompt) { status("Waiting for interrupted offer state"); return; }
         if (!recovery.confirm(entry.id, "submit:" + SaleRecovery.stableKey(v,entry), System.nanoTime())) {
             status("Rechecking interrupted offer"); return;
@@ -452,6 +462,47 @@ final class BankSellerEngine implements AutoCloseable {
             return;
         }
         retire(entry, v, "Unproven submission; no duplicate offer");
+    }
+
+    private void handlePriceWarning(BankSellerClient.View v) throws IOException, InterruptedException {
+        final SaleJournal.Entry pending = entry;
+        recovery.clear(pending.id);
+        if (!GePriceWarning.matches(v,pending)) {
+            status("Unverified GE warning; no automatic confirmation"); return;
+        }
+        if (System.nanoTime() < nextWarningRetry) {
+            status("Waiting for price-warning response"); return;
+        }
+        // A quote can change while the warning is open, especially after hot reload.
+        // Decline a stale/changed price and requeue only after No is proven, rather than selling at it.
+        final boolean accept = GePriceWarning.acceptPrice(pending, liveQuote(pending.id),
+                client.stillEligible(pending, SalePolicy.exclusions(config.excludeItems())));
+        BooleanSupplier permitted = () -> authorized()
+                && (!accept || (liveQuote(pending.id) == pending.price
+                    && client.stillEligible(pending, SalePolicy.exclusions(config.excludeItems()))));
+        status(accept ? "Confirming verified low-price warning" : "Declining outdated sell price");
+        nextWarningRetry = System.nanoTime() + 3_000_000_000L;
+        if (!client.respondToPriceWarning(pending,accept,permitted)) {
+            status("Price warning changed; rechecking"); return;
+        }
+        BankSellerClient.View result = await(x -> submitted(x,pending)
+                || (!x.gePopup && !x.prompt && x.draft(pending)), 6000);
+        if (submitted(result,pending)) {
+            save(pending.phase(SaleJournal.Phase.LIVE));
+            status("Sell offer confirmed; continuing queue"); return;
+        }
+        if (!accept && result != null && !result.gePopup && !result.prompt && result.draft(pending)) {
+            // No has returned the exact held stack to an unsubmitted draft.
+            if (!client.stillEligible(pending, SalePolicy.exclusions(config.excludeItems()))) {
+                if (authorized()) Rs2GrandExchange.closeExchange();
+                retire(pending, result, "Item no longer eligible after declining warning"); return;
+            }
+            save(pending.phase(SaleJournal.Phase.QUEUED));
+            status("Refreshing price before selling"); return;
+        }
+        // A still-visible warning can be retried only after the cooldown and all modal/draft
+        // guards pass again; an empty/changed slot is reconciled, never blindly resubmitted.
+        status("Rechecking price-warning receipt");
     }
 
     private void observe(BankSellerClient.View v) throws IOException, InterruptedException {
