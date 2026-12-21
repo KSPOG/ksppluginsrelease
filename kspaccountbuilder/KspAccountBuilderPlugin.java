@@ -43,7 +43,7 @@ import net.runelite.client.ui.NavigationButton;
         version = KspAccountBuilderPlugin.VERSION,
         minClientVersion = "2.0.13",
         enabledByDefault = true,
-        isExternal = true
+        isExternal = PluginConstants.IS_EXTERNAL
 )
 @Slf4j
 @SuppressWarnings("unused")

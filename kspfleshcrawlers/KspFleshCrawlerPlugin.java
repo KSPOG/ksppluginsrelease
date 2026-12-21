@@ -21,8 +21,8 @@ import java.time.Instant;
         authors = {"KSP"},
         version = KspFleshCrawlerPlugin.VERSION,
         minClientVersion = "1.9.8",
-        isExternal = PluginConstants.IS_EXTERNAL,
-        enabledByDefault = false
+        enabledByDefault = PluginConstants.DEFAULT_ENABLED,
+        isExternal = PluginConstants.IS_EXTERNAL
 )
 public class KspFleshCrawlerPlugin extends Plugin {
     private final KspBreakService breaks = new KspBreakService();

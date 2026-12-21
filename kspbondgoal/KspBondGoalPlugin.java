@@ -19,15 +19,17 @@ import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.plugins.microbot.PluginConstants;
 import net.runelite.client.ui.overlay.OverlayManager;
 
 @PluginDescriptor(
-    name = PluginDescriptor.Default + "KSP Bond Goal",
-    description = "Tracks GP progress toward an Old School bond plus extra coins and advises eligible money-making activities.",
-    tags = {"microbot", "ksp", "bond", "money", "f2p", "advisor"},
-    version = KspBondGoalPlugin.VERSION,
-    minClientVersion = "2.1.32",
-    enabledByDefault = false
+        name = PluginConstants.KSP + "Bond Goal",
+        description = "Tracks GP progress toward an Old School bond plus extra coins and advises eligible money-making activities.",
+        tags = {"microbot", "ksp", "bond", "money", "f2p", "advisor"},
+        version = KspBondGoalPlugin.VERSION,
+        minClientVersion = "2.1.32",
+        enabledByDefault = PluginConstants.DEFAULT_ENABLED,
+        isExternal = PluginConstants.IS_EXTERNAL
 )
 public class KspBondGoalPlugin extends Plugin
 {

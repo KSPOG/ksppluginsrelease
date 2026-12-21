@@ -22,6 +22,7 @@ import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.events.PluginMessage;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.plugins.microbot.PluginConstants;
 import net.runelite.client.plugins.cluescrolls.clues.emote.Emote;
 import net.runelite.client.plugins.microbot.Microbot;
 import net.runelite.client.plugins.microbot.api.tileobject.models.Rs2TileObjectModel;
@@ -32,14 +33,14 @@ import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
 import net.runelite.client.ui.overlay.OverlayManager;
 
 @PluginDescriptor(
-        name = "<html>[<font color=#b8f704>KSP</font>] Robes of Ruin Helper",
+        name = PluginConstants.KSP + "Robes of Ruin Helper",
         description = "Quest-Helper-style guide for obtaining the full Robes of Ruin set.",
         tags = {"microbot", "ksp", "robes of ruin", "crack the clue", "guide", "shortest path", "emotes"},
         authors = {"KSP"},
         version = KspRobesOfRuinPlugin.VERSION,
         minClientVersion = "2.6.19",
-        enabledByDefault = false,
-        isExternal = true
+        enabledByDefault = PluginConstants.DEFAULT_ENABLED,
+        isExternal = PluginConstants.IS_EXTERNAL
 )
 public class KspRobesOfRuinPlugin extends Plugin
 {

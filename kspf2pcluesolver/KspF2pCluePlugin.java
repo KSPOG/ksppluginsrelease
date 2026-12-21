@@ -8,17 +8,18 @@ import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.plugins.microbot.PluginConstants;
 import net.runelite.client.ui.overlay.OverlayManager;
 
 @PluginDescriptor(
-    name = "KSP F2P Clue Solver",
-    description = "Automatic F2P beginner clue routing, GE item preparation and step solving",
-    tags = {"microbot", "ksp", "clue scroll", "beginner", "f2p", "grand exchange"},
-    authors = {"KSP"},
-    version = KspF2pCluePlugin.VERSION,
-    minClientVersion = "2.6.43",
-    enabledByDefault = false,
-    isExternal = true
+        name = PluginConstants.KSP + "F2P Clue Solver",
+        description = "Automatic F2P beginner clue routing, GE item preparation and step solving",
+        tags = {"microbot", "ksp", "clue scroll", "beginner", "f2p", "grand exchange"},
+        authors = {"KSP"},
+        version = KspF2pCluePlugin.VERSION,
+        minClientVersion = "2.6.43",
+        enabledByDefault = PluginConstants.DEFAULT_ENABLED,
+        isExternal = PluginConstants.IS_EXTERNAL
 )
 public class KspF2pCluePlugin extends Plugin
 {

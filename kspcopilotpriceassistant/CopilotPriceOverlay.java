@@ -28,7 +28,7 @@ public final class CopilotPriceOverlay extends OverlayPanel {
         CopilotPricePlugin.Display d = plugin.display();
         if (!config.showOverlay() || !d.geOpen) return null;
         panelComponent.getChildren().add(TitleComponent.builder()
-                .text("KSP • Copilot Price Assistant").color(new Color(184, 247, 4)).build());
+                .text("KSP • Price Suggestor").color(new Color(184, 247, 4)).build());
         if (d.context != null) {
             line(d.context.name, "#" + d.context.itemId, Color.WHITE);
             line(d.context.sell ? "Sell offer" : "Buy offer",

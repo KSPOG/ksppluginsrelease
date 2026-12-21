@@ -1,4 +1,4 @@
-# KSP Copilot Price Assistant v0.0.1
+# KSP Price Suggestor v0.0.2
 
 Independent, manual Grand Exchange price assistant for Microbot 2.6.74 / Java 11.
 It is intentionally separate from KSP Standalone GE Flipper and does not execute offers automatically.
@@ -59,7 +59,9 @@ With a full JDK 11+ (substitute your Microbot JAR path), from the repository roo
 
 ```bash
 mkdir -p build/copilot-price
+python3 tools/check_plugin_descriptors.py --constants-dir build/copilot-constants
 javac --release 11 -proc:none -cp /path/to/microbot-2.6.74.jar -d build/copilot-price \
+  build/copilot-constants/net/runelite/client/plugins/microbot/PluginConstants.java \
   kspcopilotpriceassistant/*.java kspcopilotpriceassistant/tests/*.java
 for test in PriceAssistantTest GeOfferReaderTest CopilotPriceFeedTest; do
   java -ea -cp build/copilot-price:/path/to/microbot-2.6.74.jar \

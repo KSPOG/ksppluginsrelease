@@ -10,6 +10,7 @@ import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.plugins.microbot.PluginConstants;
 import net.runelite.client.plugins.PluginManager;
 import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.NavigationButton;
@@ -21,14 +22,17 @@ import net.runelite.client.util.LinkBrowser;
         description = "Shared KSP support-link and runtime diagnostics handler.",
         tags = {"ksp", "support", "discord", "debug"},
         authors = {"KSP"},
-        version = "1.3.5",
+        version = KspSupportPlugin.VERSION,
+        minClientVersion = "1.0.0",
         enabledByDefault = true,
         alwaysOn = true,
         hidden = true,
-        isExternal = true
+        isExternal = PluginConstants.IS_EXTERNAL
 )
 public class KspSupportPlugin extends Plugin
 {
+    public static final String VERSION = "1.3.5";
+
     @Inject private PluginManager pluginManager;
     @Inject private ClientToolbar clientToolbar;
 

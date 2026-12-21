@@ -19,18 +19,23 @@ import net.runelite.client.input.KeyListener;
 import net.runelite.client.input.KeyManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.plugins.microbot.PluginConstants;
 import net.runelite.client.ui.overlay.OverlayManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 @PluginDescriptor(
-        name = "<html>[<font color=#b8f704>KSP</font>] Copilot Price Assistant",
+        name = PluginConstants.KSP + "Price Suggestor",
         description = "Manual Grand Exchange price suggestions from Flipping Copilot's public market data",
         tags = {"ksp", "ge", "copilot", "prices", "members", "f2p"},
-        authors = {"KSP"}, version = CopilotPricePlugin.VERSION, minClientVersion = "2.6.74",
-        enabledByDefault = false, isExternal = true)
+        authors = {"KSP"},
+        version = CopilotPricePlugin.VERSION,
+        minClientVersion = "2.6.74",
+        enabledByDefault = PluginConstants.DEFAULT_ENABLED,
+        isExternal = PluginConstants.IS_EXTERNAL
+)
 public final class CopilotPricePlugin extends Plugin {
-    public static final String VERSION = "0.0.1";
+    public static final String VERSION = "0.0.2";
     private static final Logger LOG = LoggerFactory.getLogger(CopilotPricePlugin.class);
 
     @Inject private Client client;

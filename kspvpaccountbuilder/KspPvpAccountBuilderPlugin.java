@@ -29,16 +29,20 @@ import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.plugins.microbot.PluginConstants;
 import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.NavigationButton;
 
 /** The original entry point and config group are retained for Source Loader upgrades. */
 @PluginDescriptor(
-    name="[KSP] PvP XP Guard",
-    description="Prevents known unwanted Attack, Defence and Prayer XP actions; monitors exact protected XP per account.",
-    tags={"ksp","pvp","pure","xp","guard","attack styles"},
-    authors={"KSP"}, version=KspPvpAccountBuilderPlugin.VERSION,
-    minClientVersion="2.6.74", enabledByDefault=false, isExternal=true
+        name = PluginConstants.KSP + "PvP XP Guard",
+        description = "Prevents known unwanted Attack, Defence and Prayer XP actions; monitors exact protected XP per account.",
+        tags = {"ksp","pvp","pure","xp","guard","attack styles"},
+        authors = {"KSP"},
+        version = KspPvpAccountBuilderPlugin.VERSION,
+        minClientVersion = "2.6.74",
+        enabledByDefault = PluginConstants.DEFAULT_ENABLED,
+        isExternal = PluginConstants.IS_EXTERNAL
 )
 public class KspPvpAccountBuilderPlugin extends Plugin
 {

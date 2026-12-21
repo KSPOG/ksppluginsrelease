@@ -6,20 +6,22 @@ import com.google.inject.Provides;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.plugins.microbot.PluginConstants;
 import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.NavigationButton;
 import javax.swing.SwingUtilities;
 
 @PluginDescriptor(
-        name = "<html>[<font color=#b8f704>KSP</font>] Standalone GE Flipper",
+        name = PluginConstants.KSP + "Standalone GE Flipper",
         description = "Independent public market scanner and multi-slot flipper",
         tags = {"ge", "flipping", "ksp"},
         authors = {"KSP"},
         version = StandaloneFlipperPlugin.VERSION,
         minClientVersion = "2.6.74",
-        enabledByDefault = false,
-        isExternal = true)
+        enabledByDefault = PluginConstants.DEFAULT_ENABLED,
+        isExternal = PluginConstants.IS_EXTERNAL
+)
 public final class StandaloneFlipperPlugin extends Plugin {
     public static final String VERSION = "4.7.49";
     @Inject private StandaloneFlipperScript script;

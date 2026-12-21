@@ -12,11 +12,15 @@ import net.runelite.client.ui.overlay.OverlayManager;
 import javax.inject.Inject;
 
 @PluginDescriptor(
-    name = PluginConstants.KSP + "Smart Superheat",
-    description = "Profit-aware Superheat Item with Jewellery-style Grand Exchange restocking",
-    tags = {"superheat", "smithing", "magic", "grand exchange", "money making", "profit"},
-    authors = {"KSP"}, version = KspSmartSuperheatPlugin.VERSION, minClientVersion = "2.6.16",
-    enabledByDefault = PluginConstants.DEFAULT_ENABLED, isExternal = PluginConstants.IS_EXTERNAL)
+        name = PluginConstants.KSP + "Smart Superheat",
+        description = "Profit-aware Superheat Item with Jewellery-style Grand Exchange restocking",
+        tags = {"superheat", "smithing", "magic", "grand exchange", "money making", "profit"},
+        authors = {"KSP"},
+        version = KspSmartSuperheatPlugin.VERSION,
+        minClientVersion = "2.6.16",
+        enabledByDefault = PluginConstants.DEFAULT_ENABLED,
+        isExternal = PluginConstants.IS_EXTERNAL
+)
 @Slf4j
 public class KspSmartSuperheatPlugin extends Plugin
 {
