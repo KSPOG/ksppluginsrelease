@@ -2,6 +2,7 @@ package net.runelite.client.plugins.microbot.kspbankseller;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -63,7 +64,7 @@ final class BankSellerEngine implements AutoCloseable {
             if (!loaded) {
                 if (!authorized()) { status("Enable public data and automatic selling"); return; }
                 if (!journal.acquire()) { status("Another Bank Seller instance is active"); return; }
-                for (SaleJournal.Entry e : journal.loadAll()) records.put(e.slot, e);
+                for (SaleJournal.Entry e : journal.loadAll()) records.put(e.id, e);
                 loaded = true;
             }
             BankSellerClient.View v = client.read(false);
@@ -117,9 +118,9 @@ final class BankSellerEngine implements AutoCloseable {
 
         SaleJournal.Entry terminal = null;
         for (SaleJournal.Entry e : records.values()) {
-            if (e.phase == SaleJournal.Phase.HELD) {
-                if (!v.held(e) || v.offer(e.slot) == null || !v.offer(e.slot).empty() || v.occupied.contains(e.id)) {
-                    entry = e; block("Reserved inventory or GE slot changed"); return;
+            if (e.phase == SaleJournal.Phase.HELD || e.phase == SaleJournal.Phase.QUEUED) {
+                if (!v.held(e) || v.occupied.contains(e.id) || v.occupied.contains(e.rawId)) {
+                    entry = e; block("Queued inventory or item ownership changed"); return;
                 }
             } else if (e.phase == SaleJournal.Phase.LIVE) {
                 SalePolicy.Offer offer = v.offer(e.slot);
@@ -130,28 +131,82 @@ final class BankSellerEngine implements AutoCloseable {
             }
         }
 
+        // Fill a whole inventory trip, regardless of how many GE slots are free.
         entry = first(SaleJournal.Phase.HELD);
         if (entry != null) {
-            // Complete the bank trip first, then submit every reserved stack in slot order.
-            // There is no waiting for a sell completion between submissions.
-            if (v.bankOpen && freshBank(v) && availableSlot(v) >= 0 && !v.prompt
+            if (v.bankOpen && freshBank(v) && SaleBatch.canQueue(v, records.values()) && !v.prompt
                     && feed.current(now()) != null) scan(v);
-            else sell(v);
+            else beginDrain();
             return;
         }
+
+        // A persistent drain phase prevents refilling early even if the bank is
+        // reopened or the plugin restarts while the previous queue still exists.
+        entry = first(SaleJournal.Phase.QUEUED);
+        if (entry != null) {
+            if (v.bankOpen) {
+                if (!v.prompt && authorized()) Rs2Bank.closeBank();
+                status("Inventory batch ready; closing bank");
+                return;
+            }
+            if (v.setup) {
+                SaleJournal.Entry draft = records.values().stream().filter(e -> e.phase == SaleJournal.Phase.QUEUED
+                        && (v.selectedId == e.id || v.selectedId == e.rawId)).findFirst().orElse(null);
+                if (draft == null || v.slot < 1 || v.slot > v.capacity || !v.draft(draft.slot(v.slot - 1))) {
+                    block("Unexpected GE draft; no queued item submitted"); return;
+                }
+                entry = draft;
+                sell(v);
+                return;
+            }
+            int slot = availableSlot(v);
+            if (slot < 0) {
+                if (terminal != null) { entry = terminal; observe(v); return; }
+                status("Inventory queue waiting for free GE slots"); return;
+            }
+            // Do not let a single temporarily stale quote prevent another queued item selling.
+            SaleJournal.Entry candidate = null;
+            long bestValue = -1;
+            for (SaleJournal.Entry e : records.values()) if (e.phase == SaleJournal.Phase.QUEUED) {
+                long price = liveQuote(e.id), value = price * e.quantity;
+                if (price > 0 && value <= Integer.MAX_VALUE && (candidate == null || value > bestValue)) {
+                    candidate = e; bestValue = value;
+                }
+            }
+            if (candidate == null) {
+                if (terminal != null) { entry = terminal; observe(v); return; }
+                status("Queued inventory waiting for fresh sell prices"); return;
+            }
+            entry = candidate;
+            sell(v);
+            return;
+        }
+
         if (terminal != null) { entry = terminal; observe(v); return; }
         entry = null;
-        if (availableSlot(v) >= 0 && System.nanoTime() >= nextScan) { scan(v); return; }
+        if (SaleBatch.canQueue(v, records.values()) && System.nanoTime() >= nextScan) { scan(v); return; }
         if (!records.isEmpty()) status("Waiting for " + records.size() + " active sell offer(s)");
         else if (v.free == 0) status("Free at least one inventory space");
-        else if (availableSlot(v) < 0) status("Waiting for a free GE slot");
+    }
+
+    private void beginDrain() throws IOException {
+        List<SaleJournal.Entry> next = new ArrayList<>();
+        for (SaleJournal.Entry e : records.values())
+            next.add(e.phase == SaleJournal.Phase.HELD ? e.phase(SaleJournal.Phase.QUEUED).slot(-1) : e);
+        replaceRecords(next);
+        entry = first(SaleJournal.Phase.QUEUED);
+        status("Inventory batch ready; selling queued stacks");
     }
 
     private void scan(BankSellerClient.View v) throws IOException, InterruptedException {
         long now = now();
         CopilotPriceFeed.View data = feed.current(now);
         if (data == null) { status(feed.status(now)); return; }
-        if (availableSlot(v) < 0) { if (entry != null) sell(v); else status("Waiting for a free GE slot"); return; }
+        if (!SaleBatch.canQueue(v, records.values())) {
+            if (first(SaleJournal.Phase.HELD) != null) beginDrain();
+            else status("Free at least one inventory space");
+            return;
+        }
         if (v.prompt || v.setup) { status("Close unrelated GE offer or prompt"); return; }
         if (v.detail) { if (authorized()) Rs2GrandExchange.backToOverview(); return; }
         if (v.free == 0) { status("Free at least one inventory space"); return; }
@@ -180,7 +235,7 @@ final class BankSellerEngine implements AutoCloseable {
                     || p.value() == best.value() && p.stock.id < best.stock.id)) best = p;
         }
         if (best == null) {
-            if (entry != null) { sell(bank); return; }
+            if (first(SaleJournal.Phase.HELD) != null) { beginDrain(); return; }
             status(config.keepEach() > 0 ? "Set keep per item to 0 for Withdraw-All" : "No eligible whole bank stack with a fresh quote"); nextScan = System.nanoTime() + 10_000_000_000L; return;
         }
         SalePolicy.Plan plan = best;
@@ -201,18 +256,16 @@ final class BankSellerEngine implements AutoCloseable {
         SalePolicy.Stock verified = live.stock.stream().filter(s -> s.id == plan.stock.id).findFirst().orElse(null);
         SalePolicy.Plan recheck = SalePolicy.plan(verified, live.members, SalePolicy.exclusions(config.excludeItems()),
                 SaleBatch.occupied(live, records.values()), live.inventory, live.free, config.keepEach(), config.maxBatch(), liveQuote(plan.stock.id));
-        int slot = availableSlot(live);
-        if (recheck == null || slot < 0 || recheck.quantity != plan.quantity || recheck.price != plan.price
+        if (recheck == null || !SaleBatch.canQueue(live, records.values()) || recheck.quantity != plan.quantity || recheck.price != plan.price
                 || recheck.stock.rawId != plan.stock.rawId || recheck.stock.noted != plan.stock.noted) return;
         SaleJournal.Entry pending = new SaleJournal.Entry(live.account, plan.stock.name, live.world, plan.stock.id,
-                plan.stock.rawId, plan.quantity, slot, plan.stock.count, plan.price, SaleJournal.Phase.WITHDRAW, 0, 0);
+                plan.stock.rawId, plan.quantity, -1, plan.stock.count, plan.price, SaleJournal.Phase.WITHDRAW, 0, 0);
         save(pending);
         status(plan.stock.noted ? "Withdrawing noted stack" : "Withdrawing native stack in note mode");
         BankSellerClient.View beforeClick = client.read(true);
         if (!safe(beforeClick) || !freshBank(beforeClick) || !beforeClick.same(pending) || beforeClick.prompt
                 || !beforeClick.noteMode || beforeClick.bankCount(pending.id) != pending.before
-                || !beforeClick.absent(pending) || beforeClick.offer(pending.slot) == null
-                || !beforeClick.offer(pending.slot).empty()
+                || !beforeClick.absent(pending)
                 || beforeClick.occupied.contains(pending.id) || liveQuote(pending.id) != pending.price
                 || !client.stillEligible(pending, SalePolicy.exclusions(config.excludeItems()))
                 || beforeClick.free < 1
@@ -232,7 +285,7 @@ final class BankSellerEngine implements AutoCloseable {
         BankSellerClient.View receipt = await(x -> x.same(pending) && x.bankOpen && x.held(pending)
                 && x.bankCount(pending.id) == 0 && x.bankEpoch > live.bankEpoch, 8000);
         if (receipt == null) { if (authorized()) block("Withdrawal not proven; inspect inventory and bank"); return; }
-        save(pending.phase(SaleJournal.Phase.HELD));
+        save(pending.phase(SaleJournal.Phase.HELD).slot(-1));
     }
 
     private boolean freshBank(BankSellerClient.View v) {
@@ -243,7 +296,7 @@ final class BankSellerEngine implements AutoCloseable {
     private void reconcileWithdraw(BankSellerClient.View v) throws IOException {
         // Restart only advances on both exact receipts. A zero/partial/uncertain withdrawal is never repeated.
         if (v.bankOpen && freshBank(v) && v.held(entry) && v.bankCount(entry.id) == entry.before - entry.quantity) {
-            save(entry.phase(SaleJournal.Phase.HELD)); return;
+            save(entry.phase(SaleJournal.Phase.HELD).slot(-1)); return;
         }
         if (!v.bankOpen && !v.geOpen && v.held(entry) && !v.prompt) {
             status("Reopening bank to verify pending withdrawal");
@@ -260,15 +313,13 @@ final class BankSellerEngine implements AutoCloseable {
 
     private void sell(BankSellerClient.View v) throws IOException, InterruptedException {
         SaleJournal.Entry held = entry;
-        if (!v.held(held)) { block("Held inventory changed; no offer submitted"); return; }
+        if (held.phase != SaleJournal.Phase.QUEUED || !v.held(held)) { block("Queued inventory changed; no offer submitted"); return; }
         if (!client.stillEligible(held, SalePolicy.exclusions(config.excludeItems()))) { block("Item no longer eligible or now protected"); return; }
-        if (v.offer(held.slot) == null || !v.offer(held.slot).empty() || v.occupied.contains(held.id)) {
-            block("Expected slot or item already occupied"); return;
+        if (v.occupied.contains(held.id) || v.occupied.contains(held.rawId)) {
+            block("Item already has a GE offer"); return;
         }
         long price = liveQuote(held.id);
         if (price == 0 || price * held.quantity > Integer.MAX_VALUE) { status("Waiting for a fresh valid sell price"); return; }
-        if (price != held.price) { save(held.price(price)); held = entry; }
-        final SaleJournal.Entry e = held;
         if (v.bankOpen) {
             status("Closing bank");
             if (authorized() && !v.prompt) Rs2Bank.closeBank();
@@ -281,8 +332,36 @@ final class BankSellerEngine implements AutoCloseable {
         }
         if (v.prompt) { block("Unexpected GE input; no offer submitted"); return; }
         if (v.detail) { if (authorized()) Rs2GrandExchange.backToOverview(); return; }
+
+        int freeSlot = availableSlot(v);
+        if (freeSlot < 0) { status("Inventory queue waiting for free GE slots"); return; }
+        int targetSlot = v.setup ? v.slot - 1 : freeSlot;
+        if (targetSlot < 0 || targetSlot >= v.capacity || v.offer(targetSlot) == null || !v.offer(targetSlot).empty()) {
+            status("Inventory queue waiting for free GE slots"); return;
+        }
+        if (v.setup && !v.draft(held.slot(targetSlot))) {
+            block("Unexpected GE draft; no queued item submitted"); return;
+        }
+
+        // Allocate a real GE slot only at listing time. Release any stale draft
+        // assignment first, then persist the selected exact item and slot.
+        List<SaleJournal.Entry> next = new ArrayList<>();
+        SaleJournal.Entry assigned = held.price(price).slot(targetSlot);
+        for (SaleJournal.Entry queued : records.values()) {
+            if (queued.id == assigned.id) next.add(assigned);
+            else if (queued.phase == SaleJournal.Phase.QUEUED && queued.slot >= 0) next.add(queued.slot(-1));
+            else next.add(queued);
+        }
+        replaceRecords(next);
+        entry = assigned;
+        final SaleJournal.Entry e = assigned;
         if (!v.setup) {
-            if (!v.overview() || v.firstFree() != e.slot) { block("Expected GE slot changed"); return; }
+            BankSellerClient.View beforeOffer = client.read(false);
+            if (!safe(beforeOffer) || !beforeOffer.same(e) || !beforeOffer.overview()
+                    || !beforeOffer.held(e) || availableSlot(beforeOffer) != e.slot
+                    || beforeOffer.occupied.contains(e.id)) {
+                status("Free slot changed; rechecking queue"); return;
+            }
             status("Selecting exact inventory item");
             if (!authorized()) return;
             Rs2Inventory.interact(Rs2Inventory.get(item -> item.getId() == e.rawId), "Offer");
@@ -399,14 +478,14 @@ final class BankSellerEngine implements AutoCloseable {
         int count = 0;
         for (SaleJournal.Entry e : records.values()) {
             if (e.phase == SaleJournal.Phase.COLLECT) {
-                next.remove(e.slot);
+                next.remove(e.id);
                 sold += e.sold;
                 gp += e.spent;
                 count++;
                 if (e.sold < e.quantity) cancelledNow.add(e.id);
             } else if (e.phase == SaleJournal.Phase.COLLECT_WATCH) {
                 // In-progress offers remain owned, even when some proceeds were collected.
-                next.put(e.slot, e.resumeLive());
+                next.put(e.id, e.resumeLive());
             }
         }
         replaceRecords(next.values());
@@ -420,7 +499,9 @@ final class BankSellerEngine implements AutoCloseable {
 
     private void replaceRecords(java.util.Collection<SaleJournal.Entry> entries) throws IOException {
         Map<Integer, SaleJournal.Entry> next = new TreeMap<>();
-        for (SaleJournal.Entry e : entries) next.put(e.slot, e);
+        for (SaleJournal.Entry e : entries) {
+            if (next.put(e.id, e) != null) throw new IllegalStateException("Duplicate queued item");
+        }
         journal.saveAll(next.values());
         records.clear();
         records.putAll(next);
@@ -444,7 +525,7 @@ final class BankSellerEngine implements AutoCloseable {
     private static long now() { return Instant.now().getEpochSecond(); }
     private void save(SaleJournal.Entry next) throws IOException {
         Map<Integer, SaleJournal.Entry> batch = new TreeMap<>(records);
-        batch.put(next.slot, next);
+        batch.put(next.id, next);
         replaceRecords(batch.values()); entry = next;
     }
     private void block(String reason) { blocked = true; status(reason); LOG.warn("KSP Bank Seller: {}", reason); }
@@ -452,7 +533,7 @@ final class BankSellerEngine implements AutoCloseable {
         SaleJournal.Entry e = entry;
         display = new Display(reason, e == null ? "" : e.name, e == null ? 0 : e.quantity,
                 e == null ? 0 : e.price, units, proceeds,
-                (int) records.values().stream().filter(x -> x.phase == SaleJournal.Phase.HELD || x.phase == SaleJournal.Phase.WITHDRAW).count(),
+                (int) records.values().stream().filter(x -> SaleBatch.inventoryQueued(x)).count(),
                 (int) records.values().stream().filter(x -> x.phase == SaleJournal.Phase.LIVE || SaleCollection.pending(x)).count());
     }
     @Override public void close() { running = false; feed.close(); }

@@ -110,11 +110,12 @@ public final class BankSellerTest {
             check(journal.acquire(), "journal lock");
             check(!other.acquire(), "second instance excluded");
             check(journal.loadAll().isEmpty(), "empty journal");
-            SaleJournal.Entry e = new SaleJournal.Entry("Example", "Test item", 301,100,101,10,1,100,100,SaleJournal.Phase.WITHDRAW,0,0);
+            SaleJournal.Entry e = new SaleJournal.Entry("Example", "Test item", 301,100,101,10,-1,100,100,SaleJournal.Phase.WITHDRAW,0,0);
             journal.saveAll(List.of(e));
             check(journal.loadAll().get(0).phase == SaleJournal.Phase.WITHDRAW && journal.loadAll().get(0).quantity == 10, "withdraw intent survives restart");
             journal.saveAll(List.of(e.phase(SaleJournal.Phase.HELD)));
             check(journal.loadAll().get(0).phase == SaleJournal.Phase.HELD, "held recovery");
+            e = e.phase(SaleJournal.Phase.QUEUED).slot(1);
             journal.saveAll(List.of(e.phase(SaleJournal.Phase.SUBMIT)));
             check(journal.loadAll().get(0).phase == SaleJournal.Phase.SUBMIT, "submit intent survives restart");
             SalePolicy.Offer offer = new SalePolicy.Offer(100,10,4,100,400,GrandExchangeOfferState.SELLING);
@@ -143,52 +144,86 @@ public final class BankSellerTest {
             view.world = 301; view.account = "Other"; check(!view.draft(e), "account changed");
             view.account = "Example"; view.inventory.put(100,1); check(!view.draft(e), "conflicting unnoted inventory");
             view.inventory.clear(); check(view.absent(e), "both raw IDs absent");
-            // Simulate a full F2P bank trip with a foreign occupied slot and two held stacks.
-            SaleJournal.Entry one = new SaleJournal.Entry("Example","One",301,200,201,500,0,600,10,SaleJournal.Phase.HELD,0,0);
-            SaleJournal.Entry two = new SaleJournal.Entry("Example","Two",301,300,301,1000,2,1000,50,SaleJournal.Phase.HELD,0,0);
+            // Simulate full inventory trips independently of the GE capacity.
+            SaleJournal.Entry one = new SaleJournal.Entry("Example","One",301,200,201,500,-1,600,10,SaleJournal.Phase.QUEUED,0,0);
+            SaleJournal.Entry two = new SaleJournal.Entry("Example","Two",301,300,301,1000,-1,1000,50,SaleJournal.Phase.QUEUED,0,0);
+            SaleJournal.Entry oneLive = one.slot(0).phase(SaleJournal.Phase.LIVE);
+            SaleJournal.Entry twoLive = two.slot(2).phase(SaleJournal.Phase.LIVE);
             view.capacity = 3; view.free = 27; view.offers.clear(); view.occupied.clear();
             SalePolicy.Offer empty = new SalePolicy.Offer(0,0,0,0,0,GrandExchangeOfferState.EMPTY);
             view.offers.add(empty);
             view.offers.add(new SalePolicy.Offer(999,1,0,100,0,GrandExchangeOfferState.BUYING));
             view.offers.add(empty); view.occupied.add(999);
             check(SaleBatch.nextSlot(view,List.of(),8) == 0, "first available F2P slot");
-            check(SaleBatch.nextSlot(view,List.of(one),8) == 2, "second item reserves next free slot past foreign offer");
-            check(SaleBatch.nextSlot(view,List.of(one,two),8) == -1, "all available F2P slots reserved");
-            check(SaleBatch.nextSlot(view,List.of(one),1) == -1, "user configured concurrency cap");
-            check(SaleBatch.conflicts(List.of(one),stock(200,201,10,true,true,true,false,false,true)), "same stock cannot reserve twice");
-            check(SaleBatch.occupied(view,List.of(one)).containsAll(Set.of(999,200,201)), "foreign and owned identities protected");
-            view.free = 0; check(SaleBatch.nextSlot(view,List.of(),8) == -1, "no additional stack when inventory full");
-            view.free = 28; view.capacity = 8; view.offers.clear();
-            for (int n=0;n<8;n++) view.offers.add(empty);
-            java.util.ArrayList<SaleJournal.Entry> seven = new java.util.ArrayList<>();
-            for (int n=0;n<7;n++) {
-                check(SaleBatch.nextSlot(view,seven,8) == n, "members slot " + n);
-                seven.add(new SaleJournal.Entry("Example","Stock "+n,301,1000+n*2,1001+n*2,100, n,100,10,SaleJournal.Phase.HELD,0,0));
+            check(SaleBatch.nextSlot(view,List.of(one,two),8) == 0, "withdrawn stacks do not reserve any free slot");
+            check(SaleBatch.nextSlot(view,List.of(oneLive,two),8) == 2, "assign second item past foreign slot");
+            check(SaleBatch.nextSlot(view,List.of(oneLive,twoLive),8) == -1, "all available F2P slots occupied");
+            check(SaleBatch.nextSlot(view,List.of(oneLive),1) == -1, "user configured concurrency cap");
+            check(SaleBatch.conflicts(List.of(one),stock(200,201,10,true,true,true,false,false,true)), "same stock cannot queue twice");
+            check(SaleBatch.occupied(view,List.of(one)).containsAll(Set.of(999,200,201)), "foreign and queued identities protected");
+            view.free = 0;
+            check(!SaleBatch.canQueue(view,List.of()), "no additional stack when inventory full");
+            check(SaleBatch.nextSlot(view,List.of(one,two),8) == 0, "full inventory can still sell");
+            java.util.ArrayList<SaleJournal.Entry> filling = new java.util.ArrayList<>();
+            for (int n=0;n<28;n++) {
+                view.free = 28-n;
+                check(SaleBatch.canQueue(view,filling), "F2P inventory space " + n + " independent of three GE slots");
+                filling.add(new SaleJournal.Entry("Example","Stock "+n,301,1000+n*2,1001+n*2,100,-1,100,10,SaleJournal.Phase.HELD,0,0));
             }
-            check(SaleBatch.nextSlot(view,seven,8) == 7, "eighth members slot available");
-            seven.add(new SaleJournal.Entry("Example","Stock 7",301,1014,1015,100,7,100,10,SaleJournal.Phase.HELD,0,0));
-            check(SaleBatch.nextSlot(view,seven,8) == -1, "eight members slots reserved");
+            view.free=0;
+            check(!SaleBatch.canQueue(view,filling), "stop after 28 stacks");
+            journal.saveAll(filling);
+            check(journal.loadAll().size() == 28 && journal.loadAll().stream().allMatch(q -> q.slot == -1), "28 recoverable unassigned bank stacks");
+            java.util.ArrayList<SaleJournal.Entry> drain = new java.util.ArrayList<>();
+            for (SaleJournal.Entry q : filling) drain.add(q.phase(SaleJournal.Phase.QUEUED));
+            journal.saveAll(drain);
+            check(!SaleBatch.canQueue(view,drain), "drain mode refuses banking");
+            view.free = 10;
+            check(!SaleBatch.canQueue(view,drain), "do not refill freed inventory spaces during drain");
+            check(journal.loadAll().stream().allMatch(q -> q.phase == SaleJournal.Phase.QUEUED), "restart preserves drain phase");
+            check(SaleBatch.nextSlot(view,drain,8) == 0, "28 stacks can be listed starting from first free F2P slot");
+            view.offers.set(0,new SalePolicy.Offer(200,500,0,10,0,GrandExchangeOfferState.SELLING));
+            view.offers.set(2,new SalePolicy.Offer(300,1000,0,50,0,GrandExchangeOfferState.SELLING));
+            check(SaleBatch.nextSlot(view,List.of(oneLive,twoLive),8) == -1, "no actual GE slots free");
+            check(SaleBatch.canQueue(view,List.of(oneLive,twoLive)), "empty managed inventory refills even while all slots are occupied");
+            view.free=28; view.capacity=8; view.offers.clear();
+            for (int n=0;n<8;n++) view.offers.add(empty);
+            java.util.ArrayList<SaleJournal.Entry> eight = new java.util.ArrayList<>();
+            for (int n=0;n<8;n++) {
+                check(SaleBatch.nextSlot(view,eight,8) == n, "members listing slot " + n);
+                eight.add(new SaleJournal.Entry("Example","Active "+n,301,2000+n*2,2001+n*2,100,n,100,10,SaleJournal.Phase.LIVE,0,0));
+            }
+            check(SaleBatch.nextSlot(view,eight,8) == -1, "eight members slots occupied");
+            check(SaleBatch.canQueue(view,eight), "all eight offers active does not prevent new inventory trip");
+            java.util.ArrayList<SaleJournal.Entry> max = new java.util.ArrayList<>(eight); max.addAll(filling);
+            journal.saveAll(max);
+            check(journal.loadAll().size() == 36, "8 active offers plus 28 inventory stacks recover");
+            check(!SaleBatch.canQueue(view,max), "36-record bound");
             journal.saveAll(List.of(one,two));
-            check(journal.loadAll().size() == 2 && journal.loadAll().get(1).rawId == 301, "both independently recoverable held stacks");
-            journal.saveAll(List.of(one.phase(SaleJournal.Phase.SUBMIT),two));
-            check(journal.loadAll().get(0).phase == SaleJournal.Phase.SUBMIT && journal.loadAll().get(1).phase == SaleJournal.Phase.HELD, "first submission retains next held stack");
-            journal.saveAll(List.of(one.phase(SaleJournal.Phase.LIVE),two.phase(SaleJournal.Phase.SUBMIT)));
+            check(journal.loadAll().size() == 2 && journal.loadAll().get(1).rawId == 301, "both independently recoverable queued stacks");
+            journal.saveAll(List.of(one.slot(0).phase(SaleJournal.Phase.SUBMIT),two));
+            check(journal.loadAll().get(0).phase == SaleJournal.Phase.SUBMIT && journal.loadAll().get(1).phase == SaleJournal.Phase.QUEUED, "first submission retains next queued stack");
+            journal.saveAll(List.of(oneLive,two.slot(2).phase(SaleJournal.Phase.SUBMIT)));
             check(journal.loadAll().get(0).phase == SaleJournal.Phase.LIVE && journal.loadAll().get(1).phase == SaleJournal.Phase.SUBMIT, "second submission while first waits");
-            journal.saveAll(List.of(one.phase(SaleJournal.Phase.LIVE),two.phase(SaleJournal.Phase.LIVE)));
+            journal.saveAll(List.of(oneLive,twoLive));
             check(journal.loadAll().stream().allMatch(x -> x.phase == SaleJournal.Phase.LIVE), "simultaneous live offers");
-            journal.saveAll(List.of(two.phase(SaleJournal.Phase.LIVE)));
+            journal.saveAll(List.of(twoLive));
             check(journal.loadAll().size() == 1 && journal.loadAll().get(0).id == two.id, "collect one without erasing others");
-            check(SaleBatch.nextSlot(view,List.of(two.phase(SaleJournal.Phase.LIVE)),8) == 0, "freed slot reused while other sale remains live");
+            check(SaleBatch.nextSlot(view,List.of(twoLive),8) == 0, "freed slot reused while other sale remains live");
             boolean conflict = false;
             try { journal.saveAll(List.of(one,one)); } catch (IllegalArgumentException expected) { conflict = true; }
-            check(conflict, "duplicate slot prohibited");
+            check(conflict, "duplicate item prohibited");
             conflict = false;
-            try { journal.saveAll(List.of(one.phase(SaleJournal.Phase.SUBMIT),two.phase(SaleJournal.Phase.WITHDRAW))); }
+            try { journal.saveAll(List.of(one.slot(0).phase(SaleJournal.Phase.SUBMIT),two.phase(SaleJournal.Phase.WITHDRAW))); }
             catch (IllegalArgumentException expected) { conflict = true; }
             check(conflict, "only one irreversible unproven action");
+            conflict = false;
+            try { journal.saveAll(List.of(one,two.phase(SaleJournal.Phase.HELD))); }
+            catch (IllegalArgumentException expected) { conflict = true; }
+            check(conflict, "no mixing bank-fill and drain states");
             // Global collection: two completed sales and a partially filled active owned offer.
-            SaleJournal.Entry liveOne = one.phase(SaleJournal.Phase.LIVE);
-            SaleJournal.Entry liveTwo = two.phase(SaleJournal.Phase.LIVE);
+            SaleJournal.Entry liveOne = oneLive;
+            SaleJournal.Entry liveTwo = twoLive;
             SaleJournal.Entry liveThree = new SaleJournal.Entry("Example","Three",301,400,401,100,1,100,25,SaleJournal.Phase.LIVE,0,0);
             SalePolicy.Offer soldOne = new SalePolicy.Offer(200,500,500,10,4950,GrandExchangeOfferState.SOLD);
             SalePolicy.Offer soldTwo = new SalePolicy.Offer(300,1000,250,50,12375,GrandExchangeOfferState.CANCELLED_SELL);
@@ -240,8 +275,36 @@ public final class BankSellerTest {
             try { journal.saveAll(List.of(liveOne.collect(soldOne),liveThree.phase(SaleJournal.Phase.SUBMIT))); }
             catch (IllegalArgumentException expected) { conflict = true; }
             check(conflict, "global collection cannot overlap another irreversible action");
+            // Global Collect can run safely with the rest of the inventory batch still queued.
+            overview.offers.set(0,soldOne); overview.offers.set(1,activeThree); overview.offers.set(2,soldTwo);
+            SaleJournal.Entry queuedFour = new SaleJournal.Entry("Example","Queued",301,500,501,600,-1,600,10,SaleJournal.Phase.QUEUED,0,0);
+            overview.inventory.put(501,600); overview.free=0;
+            List<SaleJournal.Entry> withQueue = SaleCollection.prepare(overview,List.of(liveOne,liveThree,liveTwo,queuedFour));
+            check(withQueue.size() == 4 && withQueue.get(3).phase == SaleJournal.Phase.QUEUED, "global collect preserves unlisted inventory");
+            check(SaleCollection.canDispatch(overview,withQueue), "collect directly to bank while inventory full");
+            journal.saveAll(withQueue);
+            check(journal.loadAll().size() == 4, "queue and global collection intent recover together");
+            overview.offers.set(0,empty); overview.offers.set(2,empty);
+            check(SaleCollection.complete(overview,withQueue), "freed slots proven without touching queued stack");
+            overview.inventory.remove(501);
+            check(!SaleCollection.complete(overview,withQueue), "unexpected queued stock loss blocks receipt");
             Files.writeString(file, "format=1\naccount=Example\nname=Legacy\nworld=301\nid=100\nrawId=101\nquantity=10\nslot=1\nbefore=100\nprice=100\nphase=HELD\nsold=0\nspent=0\n");
-            check(journal.loadAll().size() == 1 && journal.loadAll().get(0).rawId == 101, "legacy pending sale migration");
+            check(journal.loadAll().size() == 1 && journal.loadAll().get(0).rawId == 101
+                    && journal.loadAll().get(0).phase == SaleJournal.Phase.QUEUED && journal.loadAll().get(0).slot == -1, "legacy pending sale migrates to inventory queue");
+            // v0.0.3 could stop after withdrawing one stack and dispatching the next.
+            String legacy = "format=2\ncount=2\n";
+            for (int n=0;n<2;n++) {
+                String k = n+".";
+                legacy += k+"account=Example\n"+k+"name=Legacy"+n+"\n"+k+"world=301\n"
+                        +k+"id="+(600+n*2)+"\n"+k+"rawId="+(601+n*2)+"\n"+k+"quantity=10\n"
+                        +k+"slot="+n+"\n"+k+"before=10\n"+k+"price=100\n"
+                        +k+"phase="+(n==0?"HELD":"WITHDRAW")+"\n"+k+"sold=0\n"+k+"spent=0\n";
+            }
+            Files.writeString(file,legacy);
+            List<SaleJournal.Entry> old = journal.loadAll();
+            check(old.size()==2 && old.get(0).phase==SaleJournal.Phase.HELD
+                    && old.get(1).phase==SaleJournal.Phase.WITHDRAW
+                    && old.stream().allMatch(q -> q.slot == -1), "v0.0.3 in-progress fill migrates without losing withdrawal receipt");
             journal.saveAll(List.of()); check(journal.loadAll().isEmpty(), "clear after collection");
             Files.writeString(file, "format=bad");
             boolean corrupt = false;

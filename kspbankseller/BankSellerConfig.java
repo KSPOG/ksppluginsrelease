@@ -47,7 +47,7 @@ public interface BankSellerConfig extends Config {
 
     @Range(min = 1, max = 8)
     @ConfigItem(keyName = "maxConcurrentOffers", name = "Maximum concurrent offers",
-            description = "Use up to this many available GE slots; automatically respect F2P and members slot limits.", position = 8)
+            description = "Limit active offers, not inventory withdrawals. Respects F2P and members slot limits; bank trips fill available inventory spaces.", position = 8)
     default int maxConcurrentOffers() { return 8; }
 
     @ConfigItem(keyName = "showOverlay", name = "Show overlay",

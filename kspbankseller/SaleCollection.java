@@ -20,6 +20,9 @@ final class SaleCollection {
         List<SaleJournal.Entry> result = new ArrayList<>();
         boolean hasTerminal = false;
         for (SaleJournal.Entry e : entries) {
+            if (e.phase == SaleJournal.Phase.QUEUED || e.phase == SaleJournal.Phase.HELD) {
+                result.add(e); continue;
+            }
             if (e.phase != SaleJournal.Phase.LIVE) return List.of();
             SalePolicy.Offer offer = view.offer(e.slot);
             if (offer.terminal()) { result.add(e.collect(offer)); hasTerminal = true; }
@@ -33,6 +36,7 @@ final class SaleCollection {
         if (!view.overview() || !ownedOverview(view, entries)) return false;
         boolean terminal = false;
         for (SaleJournal.Entry e : entries) {
+            if (e.phase == SaleJournal.Phase.QUEUED || e.phase == SaleJournal.Phase.HELD) continue;
             SalePolicy.Offer offer = view.offer(e.slot);
             if (!pending(e) || e.sold != offer.sold || e.spent != offer.spent) return false;
             if (e.phase == SaleJournal.Phase.COLLECT) {
@@ -48,7 +52,12 @@ final class SaleCollection {
                 || entries.isEmpty()) return false;
         Map<Integer, SaleJournal.Entry> bySlot = new HashMap<>();
         for (SaleJournal.Entry e : entries) {
-            if (!view.same(e) || !view.absent(e) || e.slot >= view.capacity || bySlot.put(e.slot,e) != null)
+            if (!view.same(e)) return false;
+            if (e.phase == SaleJournal.Phase.QUEUED || e.phase == SaleJournal.Phase.HELD) {
+                if (!view.held(e)) return false;
+                continue;
+            }
+            if (!view.absent(e) || e.slot < 0 || e.slot >= view.capacity || bySlot.put(e.slot,e) != null)
                 return false;
         }
         for (int i = 0; i < view.offers.size(); i++) {
@@ -66,6 +75,10 @@ final class SaleCollection {
     static boolean complete(BankSellerClient.View view, Collection<SaleJournal.Entry> entries) {
         boolean terminal = false;
         for (SaleJournal.Entry e : entries) {
+            if (e.phase == SaleJournal.Phase.QUEUED || e.phase == SaleJournal.Phase.HELD) {
+                if (!view.same(e) || !view.held(e)) return false;
+                continue;
+            }
             if (!pending(e)) continue; // Supports a legacy single-slot COLLECT record.
             SalePolicy.Offer offer = view.offer(e.slot);
             if (!view.same(e) || !view.absent(e) || offer == null) return false;
