@@ -186,6 +186,60 @@ public final class BankSellerTest {
             try { journal.saveAll(List.of(one.phase(SaleJournal.Phase.SUBMIT),two.phase(SaleJournal.Phase.WITHDRAW))); }
             catch (IllegalArgumentException expected) { conflict = true; }
             check(conflict, "only one irreversible unproven action");
+            // Global collection: two completed sales and a partially filled active owned offer.
+            SaleJournal.Entry liveOne = one.phase(SaleJournal.Phase.LIVE);
+            SaleJournal.Entry liveTwo = two.phase(SaleJournal.Phase.LIVE);
+            SaleJournal.Entry liveThree = new SaleJournal.Entry("Example","Three",301,400,401,100,1,100,25,SaleJournal.Phase.LIVE,0,0);
+            SalePolicy.Offer soldOne = new SalePolicy.Offer(200,500,500,10,4950,GrandExchangeOfferState.SOLD);
+            SalePolicy.Offer soldTwo = new SalePolicy.Offer(300,1000,250,50,12375,GrandExchangeOfferState.CANCELLED_SELL);
+            SalePolicy.Offer activeThree = new SalePolicy.Offer(400,100,10,25,250,GrandExchangeOfferState.SELLING);
+            BankSellerClient.View overview = new BankSellerClient.View();
+            overview.account = "Example"; overview.world = 301; overview.capacity = 3;
+            overview.geOpen = true; overview.inventoryReady = true; overview.free = 28;
+            overview.offers.add(soldOne); overview.offers.add(activeThree); overview.offers.add(soldTwo);
+            List<SaleJournal.Entry> liveBatch = List.of(liveOne,liveThree,liveTwo);
+            List<SaleJournal.Entry> collectBatch = SaleCollection.prepare(overview,liveBatch);
+            check(collectBatch.size() == 3 && collectBatch.get(0).phase == SaleJournal.Phase.COLLECT
+                    && collectBatch.get(1).phase == SaleJournal.Phase.COLLECT_WATCH
+                    && collectBatch.get(2).phase == SaleJournal.Phase.COLLECT, "one collect transaction covers all owned offers");
+            check(SaleCollection.canDispatch(overview,collectBatch), "verified overview global action");
+            journal.saveAll(collectBatch);
+            check(journal.loadAll().size() == 3 && journal.loadAll().get(1).phase == SaleJournal.Phase.COLLECT_WATCH,
+                    "atomic multi-slot collection recovery journal");
+            check(!SaleCollection.complete(overview,collectBatch), "no collection receipt before click");
+            overview.offers.set(0,empty);
+            check(!SaleCollection.complete(overview,collectBatch), "partial terminal receipt is insufficient");
+            overview.offers.set(2,empty);
+            check(SaleCollection.complete(overview,collectBatch), "both terminals collected; active remains owned");
+            check(collectBatch.get(1).resumeLive().phase == SaleJournal.Phase.LIVE, "active slot resumes live");
+            overview.offers.set(1,empty);
+            check(!SaleCollection.complete(overview,collectBatch), "unproven late completion requires review");
+            overview.offers.set(1,activeThree); overview.inventory.put(401,1);
+            check(!SaleCollection.complete(overview,collectBatch), "unexpected inventory collection rejected");
+            overview.inventory.clear(); overview.offers.set(0,soldOne); overview.offers.set(2,soldTwo);
+            overview.offers.set(1,new SalePolicy.Offer(999,1,0,100,0,GrandExchangeOfferState.BUYING));
+            check(SaleCollection.prepare(overview,liveBatch).isEmpty(), "foreign offer blocks global collect");
+            check(SaleCollection.prepare(overview,List.of(liveOne,liveTwo)).isEmpty(), "unmanaged slot cannot be affected even if not yet filled");
+            check(!SaleCollection.canDispatch(overview,collectBatch), "foreign offer after journal write blocks click");
+            overview.offers.set(1,new SalePolicy.Offer(400,100,100,25,2500,GrandExchangeOfferState.SOLD));
+            check(!SaleCollection.canDispatch(overview,collectBatch), "active completion before click requires fresh plan");
+            overview.offers.set(1,activeThree);
+            overview.detail = true;
+            check(!SaleCollection.canDispatch(overview,collectBatch), "slot detail is not overview");
+            overview.detail = false;
+            overview.offers.set(0,empty);
+            overview.offers.set(2,empty);
+            check(SaleCollection.prepare(overview,List.of(liveThree)).isEmpty(), "no completed offer avoids premature collect");
+            check(SaleCollection.complete(overview,List.of(liveOne.collect(soldOne),liveThree)),
+                    "v0.0.2 single-slot collection receipt still recovers");
+            conflict = false;
+            try { journal.saveAll(List.of(liveThree.watchCollection(activeThree))); }
+            catch (IllegalArgumentException expected) { conflict = true; }
+            check(conflict, "watch without terminal intent refused");
+            conflict = false;
+            try { journal.saveAll(List.of(liveOne.collect(soldOne),liveThree.phase(SaleJournal.Phase.SUBMIT))); }
+            catch (IllegalArgumentException expected) { conflict = true; }
+            check(conflict, "global collection cannot overlap another irreversible action");
             Files.writeString(file, "format=1\naccount=Example\nname=Legacy\nworld=301\nid=100\nrawId=101\nquantity=10\nslot=1\nbefore=100\nprice=100\nphase=HELD\nsold=0\nspent=0\n");
             check(journal.loadAll().size() == 1 && journal.loadAll().get(0).rawId == 101, "legacy pending sale migration");
             journal.saveAll(List.of()); check(journal.loadAll().isEmpty(), "clear after collection");

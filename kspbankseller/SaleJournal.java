@@ -19,7 +19,7 @@ import java.util.Set;
 
 /** Durable write-ahead record: a crash never authorizes repeating an unproven withdrawal or submission. */
 final class SaleJournal {
-    enum Phase { WITHDRAW, HELD, SUBMIT, LIVE, COLLECT }
+    enum Phase { WITHDRAW, HELD, SUBMIT, LIVE, COLLECT, COLLECT_WATCH }
     static final class Entry {
         final String account, name;
         final int world, id, rawId, quantity, slot, before, sold;
@@ -38,6 +38,8 @@ final class SaleJournal {
         Entry phase(Phase next) { return new Entry(account, name, world, id, rawId, quantity, slot, before, price, next, sold, spent); }
         Entry price(long next) { return new Entry(account, name, world, id, rawId, quantity, slot, before, next, phase, sold, spent); }
         Entry collect(SalePolicy.Offer offer) { return new Entry(account, name, world, id, rawId, quantity, slot, before, price, Phase.COLLECT, offer.sold, offer.spent); }
+        Entry watchCollection(SalePolicy.Offer offer) { return new Entry(account, name, world, id, rawId, quantity, slot, before, price, Phase.COLLECT_WATCH, offer.sold, offer.spent); }
+        Entry resumeLive() { return new Entry(account, name, world, id, rawId, quantity, slot, before, price, Phase.LIVE, 0, 0); }
     }
 
     private final Path file;
@@ -93,15 +95,20 @@ final class SaleJournal {
         if (entries.size() > 8) throw new IllegalArgumentException("Too many offers");
         Set<Integer> slots = new HashSet<>(), ids = new HashSet<>();
         Entry first = null;
-        int uncertain = 0;
+        int uncertain = 0, collecting = 0, watched = 0;
         for (Entry e : entries) {
             if (first == null) first = e;
             if (!first.account.equals(e.account) || first.world != e.world || !slots.add(e.slot) || !ids.add(e.id)
                     || (e.rawId != e.id && !ids.add(e.rawId)))
                 throw new IllegalArgumentException("Conflicting sale entries");
-            if (e.phase == Phase.WITHDRAW || e.phase == Phase.SUBMIT || e.phase == Phase.COLLECT) uncertain++;
-            if (uncertain > 1) throw new IllegalArgumentException("Multiple unproven actions");
+            if (e.phase == Phase.WITHDRAW || e.phase == Phase.SUBMIT) uncertain++;
+            if (e.phase == Phase.COLLECT) collecting++;
+            if (e.phase == Phase.COLLECT_WATCH) watched++;
         }
+        // Many COLLECT entries belong to exactly one global Collect action.
+        if (uncertain > 1 || (uncertain > 0 && collecting + watched > 0)
+                || (watched > 0 && collecting == 0))
+            throw new IllegalArgumentException("Multiple or incomplete unproven actions");
     }
 
     void saveAll(Collection<Entry> entries) throws IOException {
