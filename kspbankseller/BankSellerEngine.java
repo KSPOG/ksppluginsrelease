@@ -3,6 +3,7 @@ package net.runelite.client.plugins.microbot.kspbankseller;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -28,6 +29,8 @@ final class BankSellerEngine implements AutoCloseable {
     private final SaleJournal journal;
     private final CopilotPriceFeed feed = new CopilotPriceFeed();
     private final Set<Integer> cancelled = new HashSet<>();
+    private final Map<Integer,Integer> submitRetries = new HashMap<>();
+    private boolean lastPopup, lastLowPriceWarning;
     private final SaleRecovery recovery = new SaleRecovery();
     private long nextCollectRetry, nextWarningRetry;
     private volatile boolean running = true;
@@ -79,6 +82,11 @@ final class BankSellerEngine implements AutoCloseable {
             if (v.pin) { status("Unlock bank manually"); return; }
             if (records.values().stream().anyMatch(e -> !v.same(e))) { status("Return to the recorded account and world"); return; }
             if (!v.inventoryReady) { status("Waiting for inventory"); return; }
+            if (lastPopup != v.gePopup || lastLowPriceWarning != v.lowPriceWarning) {
+                LOG.info("KSP Bank Seller: GE popup active={} lowPrice={} setup={} item={} slot={} quantity={} price={}",
+                        v.gePopup, v.lowPriceWarning, v.setup, v.selectedId, v.slot, v.quantity, v.price);
+                lastPopup = v.gePopup; lastLowPriceWarning = v.lowPriceWarning;
+            }
             if (!v.bankOpen) closedBankEpoch = v.bankEpoch;
             if (!v.sameAccount(bankAccount, bankWorld)) {
                 bankAccount = v.account; bankWorld = v.world; closedBankEpoch = v.bankEpoch;
@@ -421,7 +429,7 @@ final class BankSellerEngine implements AutoCloseable {
         Rs2Widget.clickWidget(confirmation);
         BankSellerClient.View result = await(x -> submitted(x,e) || x.gePopup, 10000);
         if (result == null) { if (authorized()) status("Offer not proven; reconciling"); return; }
-        if (submitted(result,e)) save(e.phase(SaleJournal.Phase.LIVE));
+        if (submitted(result,e)) { submitRetries.remove(e.id); save(e.phase(SaleJournal.Phase.LIVE)); }
         else reconcileSubmit(result);
     }
 
@@ -447,7 +455,7 @@ final class BankSellerEngine implements AutoCloseable {
 
     private void reconcileSubmit(BankSellerClient.View v) throws IOException, InterruptedException {
         if (submitted(v,entry)) {
-            recovery.clear(entry.id); save(entry.phase(SaleJournal.Phase.LIVE)); return;
+            recovery.clear(entry.id); submitRetries.remove(entry.id); save(entry.phase(SaleJournal.Phase.LIVE)); return;
         }
         // The original Confirm click may have opened a modal rather than submitted the offer.
         // This branch also handles a pending SUBMIT loaded from v0.0.5.
@@ -460,6 +468,18 @@ final class BankSellerEngine implements AutoCloseable {
         if (v.setup && (v.selectedId == entry.id || v.selectedId == entry.rawId)) {
             if (authorized()) Rs2GrandExchange.closeExchange();
             return;
+        }
+        // The exact full noted stack can still be present after an interrupted Confirm.
+        // Requeue only on a stable, complete snapshot proving its original slot is empty
+        // and no matching item is listed anywhere. Limit retries to prevent a bad widget loop.
+        if (SaleRecovery.canRequeueSubmit(v,entry) && submitRetries.getOrDefault(entry.id,0) < 2
+                && client.stillEligible(entry, SalePolicy.exclusions(config.excludeItems()))) {
+            SaleJournal.Entry pending = entry;
+            submitRetries.merge(pending.id, 1, Integer::sum);
+            recovery.clear(pending.id);
+            save(pending.phase(SaleJournal.Phase.QUEUED).slot(-1));
+            LOG.info("KSP Bank Seller: requeued unsubmitted {} (attempt {})", pending.name, submitRetries.get(pending.id));
+            status("Retrying verified held stack"); return;
         }
         retire(entry, v, "Unproven submission; no duplicate offer");
     }
@@ -488,6 +508,7 @@ final class BankSellerEngine implements AutoCloseable {
         BankSellerClient.View result = await(x -> submitted(x,pending)
                 || (!x.gePopup && !x.prompt && x.draft(pending)), 6000);
         if (submitted(result,pending)) {
+            submitRetries.remove(pending.id);
             save(pending.phase(SaleJournal.Phase.LIVE));
             status("Sell offer confirmed; continuing queue"); return;
         }

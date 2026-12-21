@@ -30,7 +30,7 @@ public final class BankSellerOverlay extends OverlayPanel {
             line("Price each", format(d.price) + " gp");
         }
         line("Queued stacks", format(d.queued));
-        line("Active sell offers", format(d.active));
+        line("Tracked sell offers", format(d.active));
         line("Units sold (session)", format(d.sold));
         line("GP from closed offers", format(d.gp));
         panelComponent.getChildren().add(LineComponent.builder().left(d.status).leftColor(Color.ORANGE).build());

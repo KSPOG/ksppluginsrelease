@@ -1,6 +1,7 @@
 package net.runelite.client.plugins.microbot.kspbankseller;
 
 import java.awt.Rectangle;
+import net.runelite.api.WidgetNode;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.widgets.Widget;
 
@@ -18,13 +19,21 @@ final class GePriceWarning {
 
     static boolean visible(Widget widget) { return widget != null && !widget.isHidden(); }
 
-    static boolean present(Widget popup, Widget universe) {
+    /**
+     * getWidget can return a cached group after its interface has closed. isHidden alone
+     * is insufficient for an orphaned root. The component table records live subinterfaces
+     * by their host's packed widget ID (the inspector shows 289:0 nested under 465:32).
+     */
+    static boolean present(WidgetNode attachment, Widget popup, Widget universe, Widget window) {
+        if (attachment == null || attachment.getHash() != InterfaceID.GeOffers.POPUP
+                || attachment.getId() != (InterfaceID.Popupoverlay.UNIVERSE >>> 16)) return false;
         return visible(popup) && popup.getId() == InterfaceID.GeOffers.POPUP
-                && visible(universe) && universe.getId() == InterfaceID.Popupoverlay.UNIVERSE;
+                && visible(universe) && universe.getId() == InterfaceID.Popupoverlay.UNIVERSE
+                && clickable(window, InterfaceID.Popupoverlay.WINDOW) && hasContent(window,5);
     }
 
-    static Buttons resolve(Widget popup, Widget universe, Widget window, Widget list, Widget a, Widget b) {
-        if (!present(popup, universe) || !visible(window) || window.getId() != InterfaceID.Popupoverlay.WINDOW
+    static Buttons resolve(WidgetNode attachment, Widget popup, Widget universe, Widget window, Widget list, Widget a, Widget b) {
+        if (!present(attachment, popup, universe, window)
                 || !visible(list) || list.getId() != InterfaceID.Popupoverlay.LIST
                 || !hasLabel(list, LOW_PRICE, false, 4)
                 || !clickable(a, InterfaceID.Popupoverlay.BUTTON_0) || !clickable(b, InterfaceID.Popupoverlay.BUTTON_1)
@@ -49,6 +58,25 @@ final class GePriceWarning {
         return text == null ? "" : text.replaceAll("(?i)<br\\s*/?>", " ")
                 .replaceAll("<[^>]*>", "").replace('\u00a0',' ')
                 .replaceAll("\\s+", " ").trim();
+    }
+
+    /** Empty attached popup shells are not modal dialogs. A live window has actual visible
+     * message, title, or control content somewhere below its window node. */
+    private static boolean hasContent(Widget w, int depth) {
+        if (!visible(w)) return false;
+        Rectangle bounds = w.getBounds();
+        if (bounds != null && !bounds.isEmpty()) {
+            if (!normalize(w.getText()).isEmpty()) return true;
+            String[] options = w.getActions();
+            if (options != null) for (String action : options)
+                if (!normalize(action).isEmpty()) return true;
+        }
+        if (depth <= 0) return false;
+        for (Widget[] children : new Widget[][]{w.getChildren(), w.getDynamicChildren(), w.getStaticChildren()}) {
+            if (children != null) for (Widget child : children)
+                if (hasContent(child,depth-1)) return true;
+        }
+        return false;
     }
 
     private static boolean hasLabel(Widget w, String target, boolean actions, int depth) {

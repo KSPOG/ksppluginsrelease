@@ -144,7 +144,35 @@ public final class BankSellerTest {
             view.world = 301; view.account = "Other"; check(!view.draft(e), "account changed");
             view.account = "Example"; view.inventory.put(100,1); check(!view.draft(e), "conflicting unnoted inventory");
             view.inventory.clear(); check(view.absent(e), "both raw IDs absent");
-            // Simulate full inventory trips independently of the GE capacity.
+            // The previous log showed a fully held noted item abandoned after interrupted submit.
+            BankSellerClient.View retry = new BankSellerClient.View();
+            retry.account = e.account; retry.world = e.world; retry.capacity = 3;
+            retry.geOpen = retry.usable = retry.nearGe = retry.inventoryReady = true;
+            retry.inventory.put(e.rawId,e.quantity);
+            SalePolicy.Offer retryEmpty = new SalePolicy.Offer(0,0,0,0,0,GrandExchangeOfferState.EMPTY);
+            for (int i=0;i<3;i++) retry.offers.add(retryEmpty);
+            SaleJournal.Entry submitting = e.phase(SaleJournal.Phase.SUBMIT);
+            check(SaleRecovery.canRequeueSubmit(retry,submitting), "fully held exact stack and empty offer requeues");
+            retry.inventory.put(e.rawId,e.quantity-1);
+            check(!SaleRecovery.canRequeueSubmit(retry,submitting), "partial stack cannot requeue");
+            retry.inventory.put(e.rawId,e.quantity);
+            retry.offers.set(0,new SalePolicy.Offer(e.id,e.quantity,0,e.price,0,GrandExchangeOfferState.SELLING));
+            check(!SaleRecovery.canRequeueSubmit(retry,submitting), "matching item in any slot prevents duplicate");
+            retry.offers.set(0,retryEmpty); retry.offers.set(e.slot,null);
+            check(!SaleRecovery.canRequeueSubmit(retry,submitting), "unknown original offer slot rejected");
+            retry.offers.set(e.slot,retryEmpty); retry.offers.set(2,null);
+            check(!SaleRecovery.canRequeueSubmit(retry,submitting), "unknown other offer slot rejected");
+            retry.offers.set(2,retryEmpty); retry.gePopup = true;
+            check(!SaleRecovery.canRequeueSubmit(retry,submitting), "open GE warning is not an interrupted submission receipt");
+            retry.gePopup = false; retry.setup = true;
+            check(!SaleRecovery.canRequeueSubmit(retry,submitting), "draft must be closed before requeue");
+            retry.setup = false;
+            check(!SaleRecovery.canRequeueSubmit(retry,e), "only durable SUBMIT intent can requeue");
+            retry.account = "Other";
+            check(!SaleRecovery.canRequeueSubmit(retry,submitting), "wrong account cannot requeue");
+            retry.account = e.account; retry.inventory.clear();
+            check(!SaleRecovery.canRequeueSubmit(retry,submitting), "missing inventory cannot requeue");
+                        // Simulate full inventory trips independently of the GE capacity.
             SaleJournal.Entry one = new SaleJournal.Entry("Example","One",301,200,201,500,-1,600,10,SaleJournal.Phase.QUEUED,0,0);
             SaleJournal.Entry two = new SaleJournal.Entry("Example","Two",301,300,301,1000,-1,1000,50,SaleJournal.Phase.QUEUED,0,0);
             SaleJournal.Entry oneLive = one.slot(0).phase(SaleJournal.Phase.LIVE);
