@@ -181,5 +181,45 @@ public final class GlobalCollectionBatchTest {
         v.inventory.clear();
         v.offers.put(boots.slot,new Trade.Offer(boots.item,boots.slot,1,1,boots.buy,boots.buy,"BOUGHT"));
         assert !GlobalCollection.detachedReview(boots,v);
+
+        // One stock-only sibling settled; a cancelled partial sale disappeared
+        // without its cash receipt. Preserve both records, never invent proceeds.
+        Trade partialSale = new Trade(5295, "Seed", 118, 23016, 24000, 4);
+        partialSale.phase = Trade.Phase.SELLING;
+        partialSale.dispatched = true; partialSale.offerWorld = v.world;
+        partialSale.purchased = 118; partialSale.cost = 2715888;
+        partialSale.abortSent = true; partialSale.abortAt = now;
+        Trade.Offer cancelled = new Trade.Offer(5295,4,118,45,24000,1080000,"CANCELLED_SELL");
+        partialSale.observe(cancelled);
+        Trade newShield = new Trade(11284,"Dragonfire shield",1,2553279,2632227,1);
+        newShield.dispatched = true; newShield.offerWorld = v.world;
+        Trade.Offer boughtShield = new Trade.Offer(11284,1,1,1,2553279,2553279,"BOUGHT");
+        newShield.observe(boughtShield);
+        v.offers.clear(); v.occupied.clear(); v.inventory.clear(); v.coins = 8805283;
+        v.capacity = 8; v.spaces = 20;
+        v.offers.put(4,cancelled); v.offers.put(1,boughtShield);
+        List<Trade> stalled = GlobalCollection.prepare(new SlotBook(List.of(partialSale,newShield)),v,now);
+        assert stalled.size()==2;
+        v.offers.clear(); v.inventory.put(11284,1); v.inventory.put(5295,73);
+        List<Trade> subset = GlobalCollection.verifiedSubset(stalled,v);
+        assert subset.size()==1 && subset.get(0).item==11284;
+        Trade settledShield = GlobalCollection.settle(subset.get(0),v,2);
+        Trade pendingSale = stalled.stream().filter(t -> t.item==5295).findFirst().orElseThrow();
+        List<Trade> residual = List.of(settledShield,pendingSale);
+        assert GlobalCollection.detachExpired(residual,v,now+29999)==null;
+        v.offers.put(4,cancelled);
+        assert GlobalCollection.detachExpired(residual,v,now+30000)==null;
+        v.offers.clear();
+        Trade detached = GlobalCollection.detachExpired(residual,v,now+30000);
+        assert detached != null && detached.awaitingReceipt() && detached.detachedBatchReceipt;
+        assert detached.proceeds==0 && detached.cost==2715888;
+        assert detached.collectBatch.equals(pendingSale.collectBatch);
+        assert Trade.read(detached.snapshot()).detachedBatchReceipt;
+        assert GlobalCollection.detachExpired(List.of(settledShield,detached),v,now+31000)==null;
+        Trade nextBuy = new Trade(1775,"Chisel",1,200,220,2);
+        nextBuy.dispatched=true; nextBuy.offerWorld=v.world;
+        Trade.Offer nextOffer = new Trade.Offer(1775,2,1,1,200,200,"BOUGHT");
+        nextBuy.observe(nextOffer); v.offers.put(2,nextOffer);
+        assert GlobalCollection.prepare(new SlotBook(List.of(settledShield,detached,nextBuy)),v,now+31000).size()==1;
     }
 }
