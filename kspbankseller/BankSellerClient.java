@@ -1,5 +1,6 @@
 package net.runelite.client.plugins.microbot.kspbankseller;
 
+import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumSet;
@@ -17,6 +18,7 @@ import net.runelite.api.Item;
 import net.runelite.api.ItemComposition;
 import net.runelite.api.ItemContainer;
 import net.runelite.api.MenuAction;
+import net.runelite.api.Point;
 import net.runelite.api.VarClientInt;
 import net.runelite.api.VarClientStr;
 import net.runelite.api.WorldType;
@@ -50,6 +52,7 @@ final class BankSellerClient {
         long price;
         boolean members, usable, nearGe, bankOpen, geOpen, setup, detail, noteMode, pin, prompt, sell, inventoryReady;
         String promptText;
+        boolean gePopup, lowPriceWarning;
         final Map<Integer,Integer> bank = new HashMap<>(), inventory = new HashMap<>();
         final List<SalePolicy.Stock> stock = new ArrayList<>();
         final Set<Integer> occupied = new HashSet<>();
@@ -58,7 +61,7 @@ final class BankSellerClient {
         int bankCount(int id) { return bank.getOrDefault(id, 0); }
         boolean same(SaleJournal.Entry e) { return account != null && account.equals(e.account) && world == e.world; }
         boolean sameAccount(String name, int worldId) { return account != null && account.equals(name) && world == worldId; }
-        boolean overview() { return geOpen && !setup && !detail && !prompt; }
+        boolean overview() { return geOpen && !setup && !detail && !prompt && !gePopup; }
         SalePolicy.Offer offer(int slot) { return slot >= 0 && slot < offers.size() ? offers.get(slot) : null; }
         int firstFree() {
             if (offers.size() < capacity) return -1;
@@ -108,6 +111,9 @@ final class BankSellerClient {
         Widget title = v.setup ? container.getChild(20) : null;
         v.sell = v.setup && visible(title) && "Sell offer".equals(title.getText())
                 && client.getVarbitValue(SIDE) == 1 && visible(container.getChild(CONFIRM_CHILD));
+        v.gePopup = v.geOpen && GePriceWarning.present(client.getWidget(InterfaceID.GeOffers.POPUP),
+                client.getWidget(InterfaceID.Popupoverlay.UNIVERSE));
+        v.lowPriceWarning = v.gePopup && warningButtons() != null;
         Widget input = client.getWidget(ComponentID.CHATBOX_FULL_INPUT);
         Widget promptTitle = client.getWidget(ComponentID.CHATBOX_TITLE);
         int mode = client.getVarcIntValue(VarClientInt.INPUT_TYPE);
@@ -198,6 +204,37 @@ final class BankSellerClient {
         }, 2500).orElse(CollectDispatch.UNCERTAIN);
     }
 
+    private GePriceWarning.Buttons warningButtons() {
+        return GePriceWarning.resolve(client.getWidget(InterfaceID.GeOffers.POPUP),
+                client.getWidget(InterfaceID.Popupoverlay.UNIVERSE), client.getWidget(InterfaceID.Popupoverlay.WINDOW),
+                client.getWidget(InterfaceID.Popupoverlay.LIST), client.getWidget(InterfaceID.Popupoverlay.BUTTON_0),
+                client.getWidget(InterfaceID.Popupoverlay.BUTTON_1));
+    }
+
+    private Rectangle warningBounds(SaleJournal.Entry e, boolean accept, BooleanSupplier permitted) {
+        View v = snapshot(false);
+        if (!permitted.getAsBoolean() || !GePriceWarning.matches(v,e)) return null;
+        GePriceWarning.Buttons buttons = warningButtons();
+        Widget choice = buttons == null ? null : buttons.select(accept);
+        Rectangle bounds = choice == null ? null : choice.getBounds();
+        return bounds == null || bounds.isEmpty() ? null : new Rectangle(bounds);
+    }
+
+    /** Use the pinned SDK's guarded mouse click. Revalidate on the client thread just before
+     * mouse-down, including the selected button's current bounds; never click a generic Yes. */
+    boolean respondToPriceWarning(SaleJournal.Entry e, boolean accept, BooleanSupplier permitted) {
+        Rectangle bounds = thread.runOnClientThreadOptional(() -> warningBounds(e,accept,permitted),2500).orElse(null);
+        if (bounds == null || !permitted.getAsBoolean()) return false;
+        Point point = new Point(bounds.x + bounds.width/2, bounds.y + bounds.height/2);
+        Microbot.getMouse().click(point, () -> permitted.getAsBoolean()
+                && thread.runOnClientThreadOptional(() -> {
+                    Rectangle current = warningBounds(e,accept,permitted);
+                    return current != null && current.contains(point.getX(),point.getY());
+                },2500).orElse(false));
+        // The worker still requires an observed receipt; the guarded gesture can be refused.
+        return true;
+    }
+
     boolean stillEligible(SaleJournal.Entry e, Set<String> exclusions) {
         return thread.runOnClientThreadOptional(() -> {
             View v = snapshot(false);
@@ -211,7 +248,7 @@ final class BankSellerClient {
     Widget button(SaleJournal.Entry e, int child) {
         return thread.runOnClientThreadOptional(() -> {
             View v = snapshot(false);
-            if (!v.usable || !v.nearGe || !v.draft(e) || v.prompt) return null;
+            if (!v.usable || !v.nearGe || !v.draft(e) || v.prompt || v.gePopup) return null;
             Widget container = client.getWidget(ComponentID.GRAND_EXCHANGE_OFFER_CONTAINER);
             Widget w = container == null ? null : container.getChild(child);
             return visible(w) ? w : null;
@@ -222,7 +259,7 @@ final class BankSellerClient {
         return thread.runOnClientThreadOptional(() -> {
             View v = snapshot(false);
             if (!authorized.getAsBoolean() || !v.usable || !v.nearGe || !v.draft(e)
-                    || !prompt.equals(v.promptText) || value <= 0 || value > Integer.MAX_VALUE) return false;
+                    || v.gePopup || !prompt.equals(v.promptText) || value <= 0 || value > Integer.MAX_VALUE) return false;
             Widget input = client.getWidget(ComponentID.CHATBOX_FULL_INPUT);
             if (!visible(input)) return false;
             String text = Long.toString(value);
