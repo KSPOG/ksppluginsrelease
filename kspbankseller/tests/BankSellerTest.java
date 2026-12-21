@@ -2,7 +2,10 @@ package net.runelite.client.plugins.microbot.kspbankseller;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.lang.reflect.Proxy;
+import java.util.List;
 import java.util.Map;
+import net.runelite.api.ItemComposition;
 import java.util.Set;
 import net.runelite.api.GrandExchangeOfferState;
 
@@ -21,6 +24,23 @@ public final class BankSellerTest {
                                         int keep, int max, long price) {
         return SalePolicy.plan(s, members, exclude, occupied, inv, free, keep, max, price);
     }
+    private static ItemComposition definition(int id, int linked, int note, boolean stackable) {
+        return (ItemComposition) Proxy.newProxyInstance(ItemComposition.class.getClassLoader(),
+                new Class<?>[]{ItemComposition.class}, (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "getId": return id;
+                        case "getLinkedNoteId": return linked;
+                        case "getNote": return note;
+                        case "getPlaceholderTemplateId": return -1;
+                        case "getName": return "Test item";
+                        case "isStackable": return stackable;
+                        case "isTradeable": case "isGeTradeable": return true;
+                        case "isMembers": return false;
+                        default: throw new UnsupportedOperationException(method.getName());
+                    }
+                });
+    }
+
     public static void main(String[] args) throws Exception {
         SalePolicy.Stock normal = stock(100, 101, 1000, true, true, true, false, false, true);
         check(SalePolicy.eligible(normal, false, Set.of()), "F2P GE item accepted");
@@ -35,18 +55,37 @@ public final class BankSellerTest {
         for (String token : new String[]{"100", "101", "  TEST ITEM  "})
             check(!SalePolicy.eligible(normal, true, SalePolicy.exclusions(token)), "protected ID/name " + token);
         check(!SalePolicy.eligible(stock(100,101,0,true,true,true,false,false,true), true, Set.of()), "zero quantity rejected");
-        check(plan(normal,false,Set.of(),Set.of(),Map.of(),1,50,2000,100).quantity == 950, "noted withdrawal and reserve");
-        check(plan(normal,false,Set.of(),Set.of(),Map.of(),1,0,133,100).quantity == 133, "batch limit");
+        check(plan(normal,false,Set.of(),Set.of(),Map.of(),1,50,2000,100) == null, "whole stack protected by reserve");
+        check(plan(normal,false,Set.of(),Set.of(),Map.of(),1,0,2000,100).quantity == 1000, "withdraw entire noted stack");
+        check(plan(normal,false,Set.of(),Set.of(),Map.of(),1,0,133,100) == null, "skip stack above batch safety limit");
         check(plan(normal,false,Set.of(),Set.of(),Map.of(),1,1000,2000,100) == null, "whole stock protected");
         check(plan(normal,false,Set.of(),Set.of(100),Map.of(),1,0,1000,100) == null, "existing GE offer");
         check(plan(normal,false,Set.of(),Set.of(),Map.of(100,1),1,0,1000,100) == null, "existing unnoted inventory");
         check(plan(normal,false,Set.of(),Set.of(),Map.of(101,1),1,0,1000,100) == null, "existing noted inventory");
         check(plan(normal,false,Set.of(),Set.of(),Map.of(),0,0,1000,100) == null, "full inventory");
         check(plan(normal,false,Set.of(),Set.of(),Map.of(),1,0,1000,0) == null, "zero quote");
-        check(plan(normal,false,Set.of(),Set.of(),Map.of(),1,0,1000,Integer.MAX_VALUE).quantity == 1, "offer GP cap");
+        check(plan(normal,false,Set.of(),Set.of(),Map.of(),1,0,1000,Integer.MAX_VALUE) == null, "skip stack above offer GP cap");
+        check(plan(stock(100,101,1,true,true,true,false,false,true),false,Set.of(),Set.of(),Map.of(),1,0,1000,Integer.MAX_VALUE).quantity == 1, "one full stack at exact cap");
+        check(plan(stock(100,101,100000,true,true,true,false,false,true),false,Set.of(),Set.of(),Map.of(),1,0,Integer.MAX_VALUE,100).quantity == 100000, "large complete stack, no artificial 10000 cap");
         check(plan(normal,false,Set.of(),Set.of(),Map.of(),1,0,1000,(long)Integer.MAX_VALUE+1) == null, "unsupported long price");
-        check(plan(stock(100,100,1000,true,true,true,false,false,false),false,Set.of(),Set.of(),Map.of(),5,0,1000,100).quantity == 5, "unnotable nonstackable limited by spaces");
+        check(plan(stock(100,100,1000,true,true,true,false,false,false),false,Set.of(),Set.of(),Map.of(),5,0,1000,100) == null, "unnotable nonstackable skipped");
         check(plan(stock(100,100,1000,true,true,true,false,true,false),false,Set.of(),Set.of(),Map.of(),1,0,1000,100).quantity == 1000, "stackable capacity");
+
+        check(!SalePolicy.eligible(stock(100,100,1,true,true,true,false,true,true), true, Set.of()), "invalid identical noted ID rejected");
+        check(!SalePolicy.eligible(stock(100,101,1,true,true,true,false,true,false), true, Set.of()), "unverified alternate ID rejected");
+        ItemComposition base = definition(100, 101, -1, false);
+        ItemComposition note = definition(101, 100, 799, true);
+        SalePolicy.Stock resolved = BankSellerClient.resolveStock(100, 1200, Map.of(100,base,101,note)::get);
+        check(resolved != null && resolved.noted && resolved.rawId == 101, "reciprocal note selected");
+        ItemComposition stackWithNote = definition(100, 101, -1, true);
+        resolved = BankSellerClient.resolveStock(100, 1200, Map.of(100,stackWithNote,101,note)::get);
+        check(resolved != null && resolved.noted && resolved.rawId == 101, "stackable with valid note still selects note");
+        check(BankSellerClient.resolveStock(100, 1200, Map.of(100,base,101,definition(101,102,799,true))::get) == null, "broken reciprocal link skipped");
+        check(BankSellerClient.resolveStock(100, 1200, Map.of(100,stackWithNote)::get) == null, "missing linked note skipped instead of raw fallback");
+        resolved = BankSellerClient.resolveStock(100, 1200, Map.of(100,definition(100,-1,-1,true))::get);
+        check(resolved != null && !resolved.noted && resolved.rawId == 100 && SalePolicy.eligible(resolved,true,Set.of()), "naturally stackable unnotable goods supported");
+        resolved = BankSellerClient.resolveStock(100, 1200, Map.of(100,definition(100,-1,-1,false))::get);
+        check(!SalePolicy.eligible(resolved,true,Set.of()), "unnotable nonstack cannot be liquidated");
 
         long now = 100000;
         CopilotMarketProtocol.Snapshot snapshot = new CopilotMarketProtocol.Snapshot(
@@ -70,14 +109,14 @@ public final class BankSellerTest {
         try {
             check(journal.acquire(), "journal lock");
             check(!other.acquire(), "second instance excluded");
-            check(journal.load() == null, "empty journal");
+            check(journal.loadAll().isEmpty(), "empty journal");
             SaleJournal.Entry e = new SaleJournal.Entry("Example", "Test item", 301,100,101,10,1,100,100,SaleJournal.Phase.WITHDRAW,0,0);
-            journal.save(e);
-            check(journal.load().phase == SaleJournal.Phase.WITHDRAW && journal.load().quantity == 10, "withdraw intent survives restart");
-            journal.save(e.phase(SaleJournal.Phase.HELD));
-            check(journal.load().phase == SaleJournal.Phase.HELD, "held recovery");
-            journal.save(e.phase(SaleJournal.Phase.SUBMIT));
-            check(journal.load().phase == SaleJournal.Phase.SUBMIT, "submit intent survives restart");
+            journal.saveAll(List.of(e));
+            check(journal.loadAll().get(0).phase == SaleJournal.Phase.WITHDRAW && journal.loadAll().get(0).quantity == 10, "withdraw intent survives restart");
+            journal.saveAll(List.of(e.phase(SaleJournal.Phase.HELD)));
+            check(journal.loadAll().get(0).phase == SaleJournal.Phase.HELD, "held recovery");
+            journal.saveAll(List.of(e.phase(SaleJournal.Phase.SUBMIT)));
+            check(journal.loadAll().get(0).phase == SaleJournal.Phase.SUBMIT, "submit intent survives restart");
             SalePolicy.Offer offer = new SalePolicy.Offer(100,10,4,100,400,GrandExchangeOfferState.SELLING);
             check(offer.owns(e) && !offer.terminal(), "owned live offer");
             check(!new SalePolicy.Offer(100,11,0,100,0,GrandExchangeOfferState.SELLING).owns(e), "wrong quantity");
@@ -88,8 +127,8 @@ public final class BankSellerTest {
             check(sold.owns(e) && sold.terminal(), "terminal owned sale");
             SalePolicy.Offer cancelled = new SalePolicy.Offer(100,10,4,100,396,GrandExchangeOfferState.CANCELLED_SELL);
             check(cancelled.owns(e) && cancelled.terminal(), "partial cancellation");
-            journal.save(e.collect(cancelled));
-            check(journal.load().phase == SaleJournal.Phase.COLLECT && journal.load().sold == 4 && journal.load().spent == 396, "actual collection receipt persisted");
+            journal.saveAll(List.of(e.collect(cancelled)));
+            check(journal.loadAll().get(0).phase == SaleJournal.Phase.COLLECT && journal.loadAll().get(0).sold == 4 && journal.loadAll().get(0).spent == 396, "actual collection receipt persisted");
             BankSellerClient.View view = new BankSellerClient.View();
             view.account = "Example"; view.world = 301; view.slot = 2; view.sell = true; view.setup = true;
             view.selectedId = 100; view.inventoryReady = true; view.inventory.put(101,10);
@@ -104,10 +143,55 @@ public final class BankSellerTest {
             view.world = 301; view.account = "Other"; check(!view.draft(e), "account changed");
             view.account = "Example"; view.inventory.put(100,1); check(!view.draft(e), "conflicting unnoted inventory");
             view.inventory.clear(); check(view.absent(e), "both raw IDs absent");
-            journal.clear(); check(journal.load() == null, "clear after collection");
+            // Simulate a full F2P bank trip with a foreign occupied slot and two held stacks.
+            SaleJournal.Entry one = new SaleJournal.Entry("Example","One",301,200,201,500,0,600,10,SaleJournal.Phase.HELD,0,0);
+            SaleJournal.Entry two = new SaleJournal.Entry("Example","Two",301,300,301,1000,2,1000,50,SaleJournal.Phase.HELD,0,0);
+            view.capacity = 3; view.free = 27; view.offers.clear(); view.occupied.clear();
+            SalePolicy.Offer empty = new SalePolicy.Offer(0,0,0,0,0,GrandExchangeOfferState.EMPTY);
+            view.offers.add(empty);
+            view.offers.add(new SalePolicy.Offer(999,1,0,100,0,GrandExchangeOfferState.BUYING));
+            view.offers.add(empty); view.occupied.add(999);
+            check(SaleBatch.nextSlot(view,List.of(),8) == 0, "first available F2P slot");
+            check(SaleBatch.nextSlot(view,List.of(one),8) == 2, "second item reserves next free slot past foreign offer");
+            check(SaleBatch.nextSlot(view,List.of(one,two),8) == -1, "all available F2P slots reserved");
+            check(SaleBatch.nextSlot(view,List.of(one),1) == -1, "user configured concurrency cap");
+            check(SaleBatch.conflicts(List.of(one),stock(200,201,10,true,true,true,false,false,true)), "same stock cannot reserve twice");
+            check(SaleBatch.occupied(view,List.of(one)).containsAll(Set.of(999,200,201)), "foreign and owned identities protected");
+            view.free = 0; check(SaleBatch.nextSlot(view,List.of(),8) == -1, "no additional stack when inventory full");
+            view.free = 28; view.capacity = 8; view.offers.clear();
+            for (int n=0;n<8;n++) view.offers.add(empty);
+            java.util.ArrayList<SaleJournal.Entry> seven = new java.util.ArrayList<>();
+            for (int n=0;n<7;n++) {
+                check(SaleBatch.nextSlot(view,seven,8) == n, "members slot " + n);
+                seven.add(new SaleJournal.Entry("Example","Stock "+n,301,1000+n*2,1001+n*2,100, n,100,10,SaleJournal.Phase.HELD,0,0));
+            }
+            check(SaleBatch.nextSlot(view,seven,8) == 7, "eighth members slot available");
+            seven.add(new SaleJournal.Entry("Example","Stock 7",301,1014,1015,100,7,100,10,SaleJournal.Phase.HELD,0,0));
+            check(SaleBatch.nextSlot(view,seven,8) == -1, "eight members slots reserved");
+            journal.saveAll(List.of(one,two));
+            check(journal.loadAll().size() == 2 && journal.loadAll().get(1).rawId == 301, "both independently recoverable held stacks");
+            journal.saveAll(List.of(one.phase(SaleJournal.Phase.SUBMIT),two));
+            check(journal.loadAll().get(0).phase == SaleJournal.Phase.SUBMIT && journal.loadAll().get(1).phase == SaleJournal.Phase.HELD, "first submission retains next held stack");
+            journal.saveAll(List.of(one.phase(SaleJournal.Phase.LIVE),two.phase(SaleJournal.Phase.SUBMIT)));
+            check(journal.loadAll().get(0).phase == SaleJournal.Phase.LIVE && journal.loadAll().get(1).phase == SaleJournal.Phase.SUBMIT, "second submission while first waits");
+            journal.saveAll(List.of(one.phase(SaleJournal.Phase.LIVE),two.phase(SaleJournal.Phase.LIVE)));
+            check(journal.loadAll().stream().allMatch(x -> x.phase == SaleJournal.Phase.LIVE), "simultaneous live offers");
+            journal.saveAll(List.of(two.phase(SaleJournal.Phase.LIVE)));
+            check(journal.loadAll().size() == 1 && journal.loadAll().get(0).id == two.id, "collect one without erasing others");
+            check(SaleBatch.nextSlot(view,List.of(two.phase(SaleJournal.Phase.LIVE)),8) == 0, "freed slot reused while other sale remains live");
+            boolean conflict = false;
+            try { journal.saveAll(List.of(one,one)); } catch (IllegalArgumentException expected) { conflict = true; }
+            check(conflict, "duplicate slot prohibited");
+            conflict = false;
+            try { journal.saveAll(List.of(one.phase(SaleJournal.Phase.SUBMIT),two.phase(SaleJournal.Phase.WITHDRAW))); }
+            catch (IllegalArgumentException expected) { conflict = true; }
+            check(conflict, "only one irreversible unproven action");
+            Files.writeString(file, "format=1\naccount=Example\nname=Legacy\nworld=301\nid=100\nrawId=101\nquantity=10\nslot=1\nbefore=100\nprice=100\nphase=HELD\nsold=0\nspent=0\n");
+            check(journal.loadAll().size() == 1 && journal.loadAll().get(0).rawId == 101, "legacy pending sale migration");
+            journal.saveAll(List.of()); check(journal.loadAll().isEmpty(), "clear after collection");
             Files.writeString(file, "format=bad");
             boolean corrupt = false;
-            try { journal.load(); } catch (java.io.IOException expected) { corrupt = true; }
+            try { journal.loadAll(); } catch (java.io.IOException expected) { corrupt = true; }
             check(corrupt, "corrupt record fails closed");
             journal.release(); check(other.acquire(), "lock released after stop");
         } finally {
