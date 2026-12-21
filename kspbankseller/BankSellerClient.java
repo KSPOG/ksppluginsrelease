@@ -181,11 +181,11 @@ final class BankSellerClient {
 
     /** Same overview widget and CC_OP action as the pinned SDK Collect-to-bank helper.
      * Invoke directly after the client-thread ownership check; never deposit the player's inventory. */
-    CollectDispatch collectToBank(Collection<SaleJournal.Entry> intents, BooleanSupplier authorized) {
+    CollectDispatch collectToBank(Collection<SaleJournal.Entry> intents, boolean allowExternal, BooleanSupplier authorized) {
         return thread.runOnClientThreadOptional(() -> {
             View v = snapshot(false);
             if (!authorized.getAsBoolean() || !v.usable || !v.nearGe || v.pin
-                    || !SaleCollection.canDispatch(v, intents)) return CollectDispatch.REFUSED;
+                    || !SaleCollection.canDispatch(v, intents, allowExternal)) return CollectDispatch.REFUSED;
             Widget collect = client.getWidget(InterfaceID.GeOffers.COLLECTALL);
             if (!visible(collect) || collect.getBounds() == null || collect.getBounds().isEmpty())
                 return CollectDispatch.REFUSED;

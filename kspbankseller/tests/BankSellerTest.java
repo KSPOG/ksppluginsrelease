@@ -267,14 +267,60 @@ public final class BankSellerTest {
             check(SaleCollection.prepare(overview,List.of(liveThree)).isEmpty(), "no completed offer avoids premature collect");
             check(SaleCollection.complete(overview,List.of(liveOne.collect(soldOne),liveThree)),
                     "v0.0.2 single-slot collection receipt still recovers");
-            conflict = false;
-            try { journal.saveAll(List.of(liveThree.watchCollection(activeThree))); }
-            catch (IllegalArgumentException expected) { conflict = true; }
-            check(conflict, "watch without terminal intent refused");
+            journal.saveAll(List.of(liveThree.watchCollection(activeThree)));
+            check(journal.loadAll().get(0).phase == SaleJournal.Phase.COLLECT_WATCH, "watch-only collection journal supports external terminal slot");
             conflict = false;
             try { journal.saveAll(List.of(liveOne.collect(soldOne),liveThree.phase(SaleJournal.Phase.SUBMIT))); }
             catch (IllegalArgumentException expected) { conflict = true; }
             check(conflict, "global collection cannot overlap another irreversible action");
+            // A stale journal record must recover without stopping the other slots.
+            SaleRecovery recovery = new SaleRecovery();
+            long start = 10_000_000_000L;
+            overview.offers.set(0,empty);
+            overview.offers.set(1,activeThree);
+            overview.offers.set(2,soldTwo);
+            check(recovery.inspect(overview,liveOne,start) == SaleRecovery.Decision.WAIT, "first empty observation is not a receipt");
+            check(recovery.inspect(overview,liveOne,start+700_000_000L) == SaleRecovery.Decision.WAIT, "two snapshots insufficient");
+            check(recovery.inspect(overview,liveOne,start+1_500_000_000L) == SaleRecovery.Decision.RETIRE, "stable externally cleared offer retires only that record");
+            check(recovery.inspect(overview,liveThree,start+1_500_000_000L) == SaleRecovery.Decision.VALID, "healthy other offer remains owned");
+            check(recovery.inspect(overview,liveTwo,start+1_500_000_000L) == SaleRecovery.Decision.VALID, "healthy completed offer remains collectable");
+            overview.offers.set(0,soldOne);
+            check(recovery.inspect(overview,liveOne,start+2_000_000_000L) == SaleRecovery.Decision.VALID, "transient mismatch does not retire valid returning offer");
+            overview.offers.set(0,new SalePolicy.Offer(999,10,0,50,0,GrandExchangeOfferState.SELLING));
+            check(recovery.inspect(overview,liveOne,start+3_000_000_000L) == SaleRecovery.Decision.WAIT, "fresh different offer mismatch checked");
+            overview.offers.set(0,new SalePolicy.Offer(999,10,1,50,50,GrandExchangeOfferState.SELLING));
+            check(recovery.inspect(overview,liveOne,start+3_700_000_000L) == SaleRecovery.Decision.WAIT, "foreign replacement not adopted");
+            overview.offers.set(0,new SalePolicy.Offer(999,10,2,50,100,GrandExchangeOfferState.SELLING));
+            check(recovery.inspect(overview,liveOne,start+4_500_000_000L) == SaleRecovery.Decision.RETIRE, "stable replacement retires stale record");
+            overview.offers.set(0,null);
+            check(recovery.inspect(overview,liveOne,start+5_000_000_000L) == SaleRecovery.Decision.WAIT, "missing slot not assumed empty");
+            check(recovery.inspect(overview,liveOne,start+5_700_000_000L) == SaleRecovery.Decision.WAIT, "missing slot rechecked");
+            check(recovery.inspect(overview,liveOne,start+6_500_000_000L) == SaleRecovery.Decision.RETIRE, "persistent null slot retires without treating as free");
+            SaleJournal.Entry pendingOne = liveOne.collect(soldOne);
+            check(SaleRecovery.collection(overview,pendingOne) == SaleRecovery.CollectionDecision.RETIRE, "null slot never credits a collection");
+            overview.offers.set(0,empty);
+            check(SaleRecovery.collection(overview,pendingOne) == SaleRecovery.CollectionDecision.CREDIT, "verified terminal receipt credits once");
+            check(SaleRecovery.collection(overview,liveThree.watchCollection(activeThree).slot(0)) == SaleRecovery.CollectionDecision.RETIRE, "vanished active offer not credited");
+            overview.offers.set(0,soldOne);
+            check(SaleRecovery.collection(overview,pendingOne) == SaleRecovery.CollectionDecision.RESUME, "still-owned terminal retries later");
+            overview.offers.set(0,new SalePolicy.Offer(999,1,1,100,100,GrandExchangeOfferState.SOLD));
+            check(SaleRecovery.collection(overview,pendingOne) == SaleRecovery.CollectionDecision.RETIRE, "foreign replacement never credited");
+            overview.offers.set(0,empty);
+            overview.offers.set(1,new SalePolicy.Offer(999,1,1,100,100,GrandExchangeOfferState.BOUGHT));
+            check(SaleCollection.externalTerminalSlots(overview,List.of(liveTwo)).equals(Set.of(1)), "external completed buy visible");
+            List<SaleJournal.Entry> allowed = SaleCollection.prepare(overview,List.of(liveTwo),true);
+            check(allowed.size()==1 && allowed.get(0).phase==SaleJournal.Phase.COLLECT, "global collect allowed with foreign offer enabled");
+            check(!SaleCollection.canDispatch(overview,allowed,false), "strict opt-out preserves external offers");
+            check(SaleCollection.canDispatch(overview,allowed,true), "global collect action allowed by setting");
+            List<SaleJournal.Entry> externalOnly = SaleCollection.prepare(overview,List.of(),true);
+            check(SaleCollection.canDispatch(overview,externalOnly,true), "unmanaged terminal offer can free capacity");
+            overview.offers.set(2,activeThree);
+            SaleJournal.Entry movedThree = liveThree.slot(2);
+            List<SaleJournal.Entry> watchedOnly = SaleCollection.prepare(overview,List.of(movedThree),true);
+            check(watchedOnly.size()==1 && watchedOnly.get(0).phase==SaleJournal.Phase.COLLECT_WATCH, "external-only collection watches live owned sale");
+            check(SaleCollection.canDispatch(overview,watchedOnly,true), "watch-only action can dispatch");
+            overview.offers.set(1,empty);
+            check(SaleCollection.complete(overview,watchedOnly,Set.of(1)), "external receipt preserves owned live sale");
             // Global Collect can run safely with the rest of the inventory batch still queued.
             overview.offers.set(0,soldOne); overview.offers.set(1,activeThree); overview.offers.set(2,soldTwo);
             SaleJournal.Entry queuedFour = new SaleJournal.Entry("Example","Queued",301,500,501,600,-1,600,10,SaleJournal.Phase.QUEUED,0,0);

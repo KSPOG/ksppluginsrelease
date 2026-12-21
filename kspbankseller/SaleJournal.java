@@ -134,9 +134,8 @@ final class SaleJournal {
         if (queued > SaleBatch.INVENTORY_CAPACITY || active > SaleBatch.GE_CAPACITY || assigned > 1
                 || (filling > 0 && draining > 0))
             throw new IllegalArgumentException("Invalid inventory/offer queue capacity or state");
-        // Many COLLECT entries belong to exactly one global Collect action.
-        if (uncertain > 1 || (uncertain > 0 && collecting + watched > 0)
-                || (watched > 0 && collecting == 0))
+        // One global Collect can watch owned active offers even when only external slots are complete.
+        if (uncertain > 1 || (uncertain > 0 && collecting + watched > 0))
             throw new IllegalArgumentException("Multiple or incomplete unproven actions");
     }
 
