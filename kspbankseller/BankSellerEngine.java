@@ -19,7 +19,7 @@ import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** Multiple owned offers; one verified irreversible action at a time. Never touches foreign offers. */
+/** Multiple owned offers; one verified irreversible action at a time. Never edits or cancels unmanaged offers. */
 final class BankSellerEngine implements AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger(BankSellerEngine.class);
     private final BankSellerConfig config;
@@ -27,6 +27,8 @@ final class BankSellerEngine implements AutoCloseable {
     private final SaleJournal journal;
     private final CopilotPriceFeed feed = new CopilotPriceFeed();
     private final Set<Integer> cancelled = new HashSet<>();
+    private final SaleRecovery recovery = new SaleRecovery();
+    private long nextCollectRetry;
     private volatile boolean running = true;
     private boolean loaded, blocked;
     private int closedBankEpoch = -1;
@@ -104,32 +106,34 @@ final class BankSellerEngine implements AutoCloseable {
     private void dispatch(BankSellerClient.View v) throws IOException, InterruptedException {
         // Reconcile any previously dispatched action before authorizing a different one.
         for (SaleJournal.Phase phase : new SaleJournal.Phase[]{
-                SaleJournal.Phase.WITHDRAW, SaleJournal.Phase.SUBMIT, SaleJournal.Phase.COLLECT}) {
+                SaleJournal.Phase.WITHDRAW, SaleJournal.Phase.SUBMIT, SaleJournal.Phase.COLLECT, SaleJournal.Phase.COLLECT_WATCH}) {
             entry = first(phase);
             if (entry == null) continue;
             switch (phase) {
                 case WITHDRAW: reconcileWithdraw(v); break;
                 case SUBMIT: reconcileSubmit(v); break;
-                case COLLECT: reconcileCollect(v); break;
+                case COLLECT: case COLLECT_WATCH: reconcileCollect(v); break;
                 default: throw new IllegalStateException("Unexpected recovery phase");
             }
             return;
         }
 
         SaleJournal.Entry terminal = null;
-        for (SaleJournal.Entry e : records.values()) {
-            if (e.phase == SaleJournal.Phase.HELD || e.phase == SaleJournal.Phase.QUEUED) {
-                if (!v.held(e) || v.occupied.contains(e.id) || v.occupied.contains(e.rawId)) {
-                    entry = e; block("Queued inventory or item ownership changed"); return;
-                }
-            } else if (e.phase == SaleJournal.Phase.LIVE) {
-                SalePolicy.Offer offer = v.offer(e.slot);
-                if (offer == null || !offer.owns(e) || !v.absent(e)) {
-                    entry = e; block("Owned offer changed; no collection attempted"); return;
-                }
-                if (offer.terminal() && terminal == null) terminal = e;
+        for (SaleJournal.Entry e : List.copyOf(records.values())) {
+            if (e.phase != SaleJournal.Phase.HELD && e.phase != SaleJournal.Phase.QUEUED
+                    && e.phase != SaleJournal.Phase.LIVE) continue;
+            SaleRecovery.Decision decision = recovery.inspect(v,e,System.nanoTime());
+            if (decision == SaleRecovery.Decision.RETIRE) {
+                retire(e, v, "Stale " + e.phase + " record");
+                return;
             }
+            if (decision != SaleRecovery.Decision.VALID) {
+                entry = e; status("Rechecking " + e.name + " before continuing"); return;
+            }
+            if (e.phase == SaleJournal.Phase.LIVE && v.offer(e.slot).terminal() && terminal == null) terminal = e;
         }
+        boolean externalTerminal = config.collectUnmanagedOffers()
+                && !SaleCollection.externalTerminalSlots(v, records.values()).isEmpty();
 
         // Fill a whole inventory trip, regardless of how many GE slots are free.
         entry = first(SaleJournal.Phase.HELD);
@@ -153,15 +157,19 @@ final class BankSellerEngine implements AutoCloseable {
                 SaleJournal.Entry draft = records.values().stream().filter(e -> e.phase == SaleJournal.Phase.QUEUED
                         && (v.selectedId == e.id || v.selectedId == e.rawId)).findFirst().orElse(null);
                 if (draft == null || v.slot < 1 || v.slot > v.capacity || !v.draft(draft.slot(v.slot - 1))) {
-                    block("Unexpected GE draft; no queued item submitted"); return;
+                    status("Close unrelated GE draft; queued items preserved"); return;
                 }
                 entry = draft;
                 sell(v);
                 return;
             }
+            if (!v.geOpen) {
+                if (!v.prompt && authorized()) Rs2GrandExchange.openExchange();
+                status("Opening GE to continue inventory queue"); return;
+            }
             int slot = availableSlot(v);
             if (slot < 0) {
-                if (terminal != null) { entry = terminal; observe(v); return; }
+                if (terminal != null || externalTerminal) { entry = terminal; observe(v); return; }
                 status("Inventory queue waiting for free GE slots"); return;
             }
             // Do not let a single temporarily stale quote prevent another queued item selling.
@@ -174,7 +182,7 @@ final class BankSellerEngine implements AutoCloseable {
                 }
             }
             if (candidate == null) {
-                if (terminal != null) { entry = terminal; observe(v); return; }
+                if (terminal != null || externalTerminal) { entry = terminal; observe(v); return; }
                 status("Queued inventory waiting for fresh sell prices"); return;
             }
             entry = candidate;
@@ -182,7 +190,7 @@ final class BankSellerEngine implements AutoCloseable {
             return;
         }
 
-        if (terminal != null) { entry = terminal; observe(v); return; }
+        if (terminal != null || externalTerminal) { entry = terminal; observe(v); return; }
         entry = null;
         if (SaleBatch.canQueue(v, records.values()) && System.nanoTime() >= nextScan) { scan(v); return; }
         if (!records.isEmpty()) status("Waiting for " + records.size() + " active sell offer(s)");
@@ -272,19 +280,19 @@ final class BankSellerEngine implements AutoCloseable {
                 || pending.quantity != pending.before || config.keepEach() > 0
                 || pending.quantity > Math.max(1, config.maxBatch())) {
             // The journal is retained on uncertainty; nothing is dispatched.
-            block("Withdrawal guard changed; no withdrawal dispatched"); return;
+            status("Withdrawal guard changed; rechecking"); return;
         }
         if (!authorized()) return;
         // Verify the exact cached bank row before using the SDK's Withdraw-All action.
         // Do not call Withdraw-All on a linked-ID/name fallback or use Withdraw-X.
         Rs2ItemModel row = Rs2Bank.get(item -> item.getId() == pending.id && item.getQuantity() == pending.quantity);
         if (row == null || !Rs2Bank.hasWithdrawAsNote() || !authorized()) {
-            block("Exact bank stack or note mode changed; no withdrawal dispatched"); return;
+            status("Exact bank stack or note mode changed; rechecking"); return;
         }
         Rs2Bank.withdrawAll(pending.id);
         BankSellerClient.View receipt = await(x -> x.same(pending) && x.bankOpen && x.held(pending)
                 && x.bankCount(pending.id) == 0 && x.bankEpoch > live.bankEpoch, 8000);
-        if (receipt == null) { if (authorized()) block("Withdrawal not proven; inspect inventory and bank"); return; }
+        if (receipt == null) { if (authorized()) status("Withdrawal not proven; reconciling"); return; }
         save(pending.phase(SaleJournal.Phase.HELD).slot(-1));
     }
 
@@ -308,7 +316,19 @@ final class BankSellerEngine implements AutoCloseable {
             if (authorized()) Rs2Bank.closeBank();
             return;
         }
-        block("Pending withdrawal not proven; inspect the recovery record");
+        if (v.prompt || v.geOpen) { status("Close unexpected interface to review withdrawal"); return; }
+        if (!v.bankOpen) {
+            if (authorized()) Rs2Bank.openBank();
+            return;
+        }
+        if (!freshBank(v)) {
+            if (authorized()) Rs2Bank.closeBank();
+            return;
+        }
+        if (recovery.confirm(entry.id, "withdraw:" + SaleRecovery.stableKey(v,entry)
+                + " bank=" + v.bankCount(entry.id), System.nanoTime())) {
+            retire(entry, v, "Unproven withdrawal; leaving remaining stock untouched");
+        } else status("Rechecking interrupted withdrawal");
     }
 
     private void sell(BankSellerClient.View v) throws IOException, InterruptedException {
@@ -391,14 +411,14 @@ final class BankSellerEngine implements AutoCloseable {
         if (!safe(confirmed) || !confirmed.draft(e) || confirmed.prompt || confirmed.quantity != e.quantity
                 || confirmed.price != e.price || liveQuote(e.id) != e.price
                 || !client.stillEligible(e, SalePolicy.exclusions(config.excludeItems()))) {
-            block("Confirmation guard failed; no repeat"); return;
+            status("Confirmation guard changed; reconciling"); return;
         }
         confirmation = client.button(e, BankSellerClient.CONFIRM_CHILD);
-        if (confirmation == null || !authorized()) { block("Confirmation unavailable; inspect draft"); return; }
+        if (confirmation == null || !authorized()) { status("Confirmation unavailable; reconciling"); return; }
         Rs2Widget.clickWidget(confirmation);
         BankSellerClient.View receipt = await(x -> x.same(e) && x.absent(e)
                 && x.offer(e.slot) != null && x.offer(e.slot).owns(e), 10000);
-        if (receipt == null) { if (authorized()) block("Offer not proven; check GE for price warning or pending sale"); return; }
+        if (receipt == null) { if (authorized()) status("Offer not proven; reconciling"); return; }
         save(e.phase(SaleJournal.Phase.LIVE));
     }
 
@@ -420,12 +440,22 @@ final class BankSellerEngine implements AutoCloseable {
 
     private void reconcileSubmit(BankSellerClient.View v) throws IOException {
         if (v.absent(entry) && v.offer(entry.slot) != null && v.offer(entry.slot).owns(entry)) {
-            save(entry.phase(SaleJournal.Phase.LIVE)); return;
+            recovery.clear(entry.id); save(entry.phase(SaleJournal.Phase.LIVE)); return;
         }
-        block("Pending offer not proven; inspect GE and inventory before recovery");
+        if (v.offers.size() < v.capacity || v.prompt) { status("Waiting for interrupted offer state"); return; }
+        if (!recovery.confirm(entry.id, "submit:" + SaleRecovery.stableKey(v,entry), System.nanoTime())) {
+            status("Rechecking interrupted offer"); return;
+        }
+        // Never repeat an unproven submission. Discard only its own draft, if still visible.
+        if (v.setup && (v.selectedId == entry.id || v.selectedId == entry.rawId)) {
+            if (authorized()) Rs2GrandExchange.closeExchange();
+            return;
+        }
+        retire(entry, v, "Unproven submission; no duplicate offer");
     }
 
     private void observe(BankSellerClient.View v) throws IOException, InterruptedException {
+        if (System.nanoTime() < nextCollectRetry) { status("Waiting to retry GE collection"); return; }
         if (v.prompt || v.setup) { status("Close unrelated prompt or offer editor"); return; }
         if (v.bankOpen) { if (authorized()) Rs2Bank.closeBank(); return; }
         if (!v.geOpen) { if (authorized()) Rs2GrandExchange.openExchange(); return; }
@@ -437,64 +467,104 @@ final class BankSellerEngine implements AutoCloseable {
         if (!safe(live) || !live.overview()) return;
 
         List<SaleJournal.Entry> before = List.copyOf(records.values());
-        List<SaleJournal.Entry> collecting = SaleCollection.prepare(live, before);
-        if (collecting.isEmpty()) {
-            status("Collect blocked: clear unrelated GE offers or verify slots");
-            return;
+        boolean allowExternal = config.collectUnmanagedOffers();
+        Set<Integer> external = allowExternal ? SaleCollection.externalTerminalSlots(live,before) : Set.of();
+        List<SaleJournal.Entry> collecting = SaleCollection.prepare(live, before, allowExternal);
+        if (collecting.size() != before.size() || !SaleCollection.canDispatch(live,collecting,allowExternal)) {
+            status("Waiting for verified GE collection state"); return;
         }
         replaceRecords(collecting);
         entry = first(SaleJournal.Phase.COLLECT);
-        status("Collecting completed offers using GE Collect button");
-        BankSellerClient.CollectDispatch result = client.collectToBank(collecting, this::authorized);
+        status("Collecting available offers to bank");
+        BankSellerClient.CollectDispatch result = client.collectToBank(collecting, allowExternal,
+                () -> authorized() && (!allowExternal || config.collectUnmanagedOffers()));
         if (result == BankSellerClient.CollectDispatch.REFUSED) {
             // The client thread explicitly refused before dispatch: restore the verified live records.
             replaceRecords(before);
             entry = null;
+            nextCollectRetry = System.nanoTime() + 2_000_000_000L;
             status("Collect button or offer state changed; waiting");
             return;
         }
         if (result != BankSellerClient.CollectDispatch.SENT) {
-            block("Collect dispatch uncertain; inspect GE overview");
+            nextCollectRetry = System.nanoTime() + 5_000_000_000L;
+            status("Collect dispatch uncertain; reconciling individual records");
             return;
         }
-        BankSellerClient.View receipt = await(x -> SaleCollection.complete(x, collecting), 10000);
+        BankSellerClient.View receipt = await(x -> SaleCollection.complete(x, collecting, external), 10000);
         if (receipt == null) {
-            if (authorized()) block("Collect-all receipt not proven; inspect GE overview");
+            nextCollectRetry = System.nanoTime() + 5_000_000_000L;
+            if (authorized()) status("Rechecking collection receipts");
             return;
         }
-        finishCollection(receipt);
+        finishCollection(receipt, external);
     }
 
     private void reconcileCollect(BankSellerClient.View v) throws IOException {
-        if (SaleCollection.complete(v, records.values())) { finishCollection(v); return; }
-        block("Pending overview collection not proven; inspect GE slots (no automatic retry)");
+        if (SaleCollection.complete(v, records.values())) { finishCollection(v, Set.of()); return; }
+        // A failed/partial/restarted collection must not freeze unrelated inventory.
+        // Confirm a stable snapshot before releasing uncertain ownership.
+        boolean stable = true;
+        for (SaleJournal.Entry e : records.values()) if (SaleCollection.pending(e)) {
+            if (v.offers.size() < v.capacity || !v.inventoryReady) {
+                recovery.clear(e.id); stable = false;
+            } else if (!recovery.confirm(e.id, "collect:" + SaleRecovery.stableKey(v,e), System.nanoTime())) stable = false;
+        }
+        if (!stable) { status("Rechecking collection receipts"); return; }
+
+        Map<Integer, SaleJournal.Entry> next = new TreeMap<>(records);
+        long sold = 0, gp = 0;
+        Set<Integer> skip = new HashSet<>();
+        for (SaleJournal.Entry e : records.values()) if (SaleCollection.pending(e)) {
+            SaleRecovery.CollectionDecision decision = SaleRecovery.collection(v,e);
+            if (decision == SaleRecovery.CollectionDecision.CREDIT) {
+                next.remove(e.id); sold += e.sold; gp += e.spent;
+                if (e.sold < e.quantity) skip.add(e.id);
+            } else if (decision == SaleRecovery.CollectionDecision.RESUME) {
+                // Still exists: return it to LIVE and retry collection after a cooldown.
+                next.put(e.id,e.resumeLive());
+            } else {
+                next.remove(e.id); skip.add(e.id);
+                LOG.warn("KSP Bank Seller: retired ambiguous collection record {} ({})", e.name,
+                        SaleRecovery.fingerprint(v,e));
+            }
+            recovery.clear(e.id);
+        }
+        replaceRecords(next.values());
+        units += sold; proceeds += gp; cancelled.addAll(skip);
+        entry = null; nextScan = 0;
+        nextCollectRetry = System.nanoTime() + 3_000_000_000L;
+        status("Collection reconciled; continuing inventory queue");
     }
 
-    private void finishCollection(BankSellerClient.View receipt) throws IOException {
-        if (!SaleCollection.complete(receipt, records.values())) throw new IllegalStateException("Unproven collection");
+    private void finishCollection(BankSellerClient.View receipt, Set<Integer> external) throws IOException {
+        if (!SaleCollection.complete(receipt, records.values(), external)) throw new IllegalStateException("Unproven collection");
         Map<Integer, SaleJournal.Entry> next = new TreeMap<>(records);
         long sold = 0, gp = 0;
         Set<Integer> cancelledNow = new HashSet<>();
         int count = 0;
         for (SaleJournal.Entry e : records.values()) {
             if (e.phase == SaleJournal.Phase.COLLECT) {
-                next.remove(e.id);
-                sold += e.sold;
-                gp += e.spent;
-                count++;
+                next.remove(e.id); sold += e.sold; gp += e.spent; count++;
                 if (e.sold < e.quantity) cancelledNow.add(e.id);
-            } else if (e.phase == SaleJournal.Phase.COLLECT_WATCH) {
-                // In-progress offers remain owned, even when some proceeds were collected.
-                next.put(e.id, e.resumeLive());
-            }
+            } else if (e.phase == SaleJournal.Phase.COLLECT_WATCH) next.put(e.id, e.resumeLive());
+            recovery.clear(e.id);
         }
         replaceRecords(next.values());
-        units += sold;
-        proceeds += gp;
-        cancelled.addAll(cancelledNow);
+        units += sold; proceeds += gp; cancelled.addAll(cancelledNow);
         entry = null;
-        status("Collected " + count + " completed offer(s) to bank");
+        status("Collected " + (count + external.size()) + " completed offer(s) to bank");
         nextScan = 0;
+    }
+
+    private void retire(SaleJournal.Entry e, BankSellerClient.View view, String reason) throws IOException {
+        Map<Integer, SaleJournal.Entry> next = new TreeMap<>(records);
+        next.remove(e.id);
+        replaceRecords(next.values());
+        cancelled.add(e.id); recovery.clear(e.id);
+        LOG.warn("KSP Bank Seller: {}: {} ({})", reason, e.name, SaleRecovery.fingerprint(view,e));
+        entry = null; nextScan = 0;
+        status("Skipped " + e.name + "; continuing");
     }
 
     private void replaceRecords(java.util.Collection<SaleJournal.Entry> entries) throws IOException {

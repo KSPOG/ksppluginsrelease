@@ -30,6 +30,9 @@ final class SalePolicy {
         }
         boolean empty() { return state == GrandExchangeOfferState.EMPTY; }
         boolean terminal() { return state == GrandExchangeOfferState.SOLD || state == GrandExchangeOfferState.CANCELLED_SELL; }
+        boolean collectableTerminal() {
+            return terminal() || state == GrandExchangeOfferState.BOUGHT || state == GrandExchangeOfferState.CANCELLED_BUY;
+        }
         boolean owns(SaleJournal.Entry e) {
             return e != null && id == e.id && quantity == e.quantity && price == e.price
                     && (state == GrandExchangeOfferState.SELLING || terminal())

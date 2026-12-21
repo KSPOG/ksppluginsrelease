@@ -50,7 +50,11 @@ public interface BankSellerConfig extends Config {
             description = "Limit active offers, not inventory withdrawals. Respects F2P and members slot limits; bank trips fill available inventory spaces.", position = 8)
     default int maxConcurrentOffers() { return 8; }
 
+    @ConfigItem(keyName = "collectUnmanagedOffers", name = "Collect all GE results",
+            description = "Use the global Collect-to-bank action even if other offers are present. Never modifies or cancels them; their proceeds are not counted as seller revenue.", position = 9)
+    default boolean collectUnmanagedOffers() { return true; }
+
     @ConfigItem(keyName = "showOverlay", name = "Show overlay",
-            description = "Show current sale, actual units sold and collected GP.", position = 9)
+            description = "Show current sale, actual units sold and collected GP.", position = 10)
     default boolean showOverlay() { return true; }
 }
