@@ -58,6 +58,7 @@ final class SalePolicy {
     static boolean eligible(Stock s, boolean membersWorld, Set<String> exclusions) {
         return s != null && s.id > 0 && s.rawId > 0 && s.id != 995 && s.id != 13204
                 && s.count > 0 && s.tradeable && s.geTradeable && s.normal
+                && (s.noted ? s.rawId != s.id : s.stackable && s.rawId == s.id)
                 && (!s.members || membersWorld) && s.name != null && !s.name.trim().isEmpty()
                 && !"null".equalsIgnoreCase(s.name)
                 && !exclusions.contains(Integer.toString(s.id))
@@ -73,13 +74,12 @@ final class SalePolicy {
 
     static Plan plan(Stock s, boolean members, Set<String> excluded, Set<Integer> occupied,
                      Map<Integer, Integer> inventory, int free, int keep, int max, long price) {
-        if (!eligible(s, members, excluded) || occupied.contains(s.id) || price <= 0
+        if (!eligible(s, members, excluded) || (occupied.contains(s.id) || occupied.contains(s.rawId)) || price <= 0
                 || price > Integer.MAX_VALUE || inventory.containsKey(s.id)
                 || inventory.containsKey(s.rawId) || free <= 0) return null;
-        long available = (long) s.count - Math.max(0, keep);
-        long capacity = s.stackable || s.noted ? Integer.MAX_VALUE : free;
-        long quantity = Math.min(Math.min(available, capacity),
-                Math.min(Math.max(1, max), Integer.MAX_VALUE / price));
-        return quantity > 0 ? new Plan(s, (int) quantity, price) : null;
+        // Withdraw-All cannot honor a partial reserve or split an oversized stack.
+        // Leave the entire item in the bank rather than silently bypassing safeguards.
+        if (keep > 0 || s.count > Math.max(1, max) || (long) s.count * price > Integer.MAX_VALUE) return null;
+        return new Plan(s, s.count, price);
     }
 }

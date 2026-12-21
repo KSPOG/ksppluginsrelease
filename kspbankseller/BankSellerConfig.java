@@ -32,20 +32,25 @@ public interface BankSellerConfig extends Config {
 
     @Range(min = 0, max = Integer.MAX_VALUE)
     @ConfigItem(keyName = "keepEach", name = "Keep per item",
-            description = "Number of each eligible item to leave in the bank.", position = 5)
+            description = "Withdraw-All cannot leave a partial reserve. If greater than zero, all stacks are skipped; set to 0 to sell entire stacks.", position = 5)
     default int keepEach() { return 0; }
 
-    @Range(min = 1, max = 1000000)
-    @ConfigItem(keyName = "maxBatch", name = "Maximum units per offer",
-            description = "Maximum quantity withdrawn and sold in a single offer.", position = 6)
-    default int maxBatch() { return 10000; }
+    @Range(min = 1, max = Integer.MAX_VALUE)
+    @ConfigItem(keyName = "maxBatch", name = "Maximum units per whole stack",
+            description = "Skip bank stacks larger than this limit; never use Withdraw-X to split them.", position = 6)
+    default int maxBatch() { return Integer.MAX_VALUE; }
 
     @Range(min = 1, max = Integer.MAX_VALUE)
     @ConfigItem(keyName = "minUnitPrice", name = "Minimum unit price (GP)",
             description = "Ignore eligible items with a Copilot sell quote below this threshold.", position = 7)
     default int minUnitPrice() { return 1; }
 
+    @Range(min = 1, max = 8)
+    @ConfigItem(keyName = "maxConcurrentOffers", name = "Maximum concurrent offers",
+            description = "Use up to this many available GE slots; automatically respect F2P and members slot limits.", position = 8)
+    default int maxConcurrentOffers() { return 8; }
+
     @ConfigItem(keyName = "showOverlay", name = "Show overlay",
-            description = "Show current sale, actual units sold and collected GP.", position = 8)
+            description = "Show current sale, actual units sold and collected GP.", position = 9)
     default boolean showOverlay() { return true; }
 }

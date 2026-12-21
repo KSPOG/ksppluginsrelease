@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntFunction;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.GrandExchangeOffer;
@@ -18,6 +19,8 @@ import net.runelite.api.VarClientInt;
 import net.runelite.api.VarClientStr;
 import net.runelite.api.WorldType;
 import net.runelite.api.gameval.InventoryID;
+import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.gameval.VarbitID;
 import net.runelite.api.widgets.ComponentID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.callback.ClientThread;
@@ -90,7 +93,7 @@ final class BankSellerClient {
         v.nearGe = client.getLocalPlayer().getWorldLocation().distanceTo(BankLocation.GRAND_EXCHANGE.getWorldPoint()) <= 14;
         v.bankOpen = Rs2Bank.isOpen();
         v.bankEpoch = Rs2Bank.getBankLiveEpoch();
-        v.noteMode = Rs2Bank.hasWithdrawAsNote();
+        v.noteMode = client.getVarbitValue(VarbitID.BANK_WITHDRAWNOTES) == 1;
         v.pin = Rs2Bank.isBankPinWidgetVisible();
         v.geOpen = Rs2GrandExchange.isOpen();
         Widget container = client.getWidget(ComponentID.GRAND_EXCHANGE_OFFER_CONTAINER);
@@ -137,34 +140,36 @@ final class BankSellerClient {
     }
 
     private SalePolicy.Stock stock(int id, int quantity) {
-        ItemComposition def = client.getItemDefinition(id);
+        return resolveStock(id, quantity, client::getItemDefinition);
+    }
+
+    /** Prefer a verified reciprocal noted item even if the original is already stackable. */
+    static SalePolicy.Stock resolveStock(int id, int quantity, IntFunction<ItemComposition> definitions) {
+        ItemComposition def = definitions.apply(id);
         if (def == null) return null;
         boolean normal = def.getNote() == -1 && def.getPlaceholderTemplateId() == -1;
         int raw = id;
         boolean noted = false;
-        if (normal && !def.isStackable() && def.getLinkedNoteId() > 0) {
-            ItemComposition note = client.getItemDefinition(def.getLinkedNoteId());
-            if (note != null && note.getNote() != -1 && note.getLinkedNoteId() == id
-                    && note.getPlaceholderTemplateId() == -1 && note.isStackable()) {
-                raw = def.getLinkedNoteId(); noted = true;
-            }
+        int linked = def.getLinkedNoteId();
+        if (normal && linked > 0) {
+            ItemComposition note = definitions.apply(linked);
+            if (linked == id || note == null || note.getNote() == -1 || note.getLinkedNoteId() != id
+                    || note.getPlaceholderTemplateId() != -1 || !note.isStackable()) return null;
+            raw = linked; noted = true;
         }
+        // Unnotable non-stackables must stay in the bank. Naturally stackable items with
+        // no noted ID can still be withdrawn in note mode as their original stack.
         return new SalePolicy.Stock(id, raw, quantity, def.getName(), def.isTradeable(), def.isGeTradeable(),
                 normal, def.isMembers(), def.isStackable(), noted);
     }
 
-    Widget withdrawModeButton(boolean note) {
+    Widget withdrawNoteButton() {
         return thread.runOnClientThreadOptional(() -> {
-            if (!Rs2Bank.isOpen()) return null;
-            String name = note ? "Note" : "Item";
-            // Current layouts have moved the toggle; only choose a widget whose label/action agrees.
-            for (int id : new int[]{786458, 786457, 786456}) {
+            if (!Rs2Bank.isOpen() || client.getVarbitValue(VarbitID.BANK_WITHDRAWNOTES) == 1) return null;
+            // Pinned client defines NOTE_GRAPHIC=786458 and NOTE=786457.
+            for (int id : new int[]{InterfaceID.Bankmain.NOTE_GRAPHIC, InterfaceID.Bankmain.NOTE}) {
                 Widget w = client.getWidget(id);
-                if (!visible(w)) continue;
-                if (name.equalsIgnoreCase(w.getText())) return w;
-                String[] actions = w.getActions();
-                if (actions != null) for (String action : actions)
-                    if (name.equalsIgnoreCase(action) || ("Withdraw as " + name).equalsIgnoreCase(action)) return w;
+                if (visible(w) && w.getBounds() != null && !w.getBounds().isEmpty()) return w;
             }
             return null;
         }, 2500).orElse(null);

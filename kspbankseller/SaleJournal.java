@@ -10,7 +10,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Properties;
+import java.util.Set;
 
 /** Durable write-ahead record: a crash never authorizes repeating an unproven withdrawal or submission. */
 final class SaleJournal {
@@ -58,32 +63,68 @@ final class SaleJournal {
         finally { lock = null; if (lockChannel != null) lockChannel.close(); lockChannel = null; }
     }
     SaleJournal(Path file) { this.file = file; }
-    Entry load() throws IOException {
-        if (!Files.exists(file)) return null;
+    List<Entry> loadAll() throws IOException {
+        if (!Files.exists(file)) return List.of();
         Properties p = new Properties();
         try (InputStream in = Files.newInputStream(file)) { p.load(in); }
         try {
-            if (!"1".equals(p.getProperty("format"))) throw new IllegalArgumentException("Unknown format");
-            return new Entry(p.getProperty("account"), p.getProperty("name"), i(p,"world"), i(p,"id"),
-                    i(p,"rawId"), i(p,"quantity"), i(p,"slot"), i(p,"before"), l(p,"price"),
-                    Phase.valueOf(p.getProperty("phase")), i(p,"sold"), l(p,"spent"));
+            List<Entry> entries = new ArrayList<>();
+            String format = p.getProperty("format");
+            if ("1".equals(format)) {
+                // v0.0.1 wrote one unprefixed entry. Never discard an interrupted legacy sale.
+                entries.add(readEntry(p, ""));
+            } else if ("2".equals(format)) {
+                int count = i(p, "count");
+                if (count < 1 || count > 8) throw new IllegalArgumentException("Invalid entry count");
+                for (int n = 0; n < count; n++) entries.add(readEntry(p, n + "."));
+            } else throw new IllegalArgumentException("Unknown format");
+            validate(entries);
+            return List.copyOf(entries);
         } catch (RuntimeException e) { throw new IOException("Invalid bank seller recovery record", e); }
     }
-    void save(Entry e) throws IOException {
+
+    private static Entry readEntry(Properties p, String k) {
+        return new Entry(p.getProperty(k+"account"), p.getProperty(k+"name"), i(p,k+"world"), i(p,k+"id"),
+                i(p,k+"rawId"), i(p,k+"quantity"), i(p,k+"slot"), i(p,k+"before"), l(p,k+"price"),
+                Phase.valueOf(p.getProperty(k+"phase")), i(p,k+"sold"), l(p,k+"spent"));
+    }
+
+    private static void validate(Collection<Entry> entries) {
+        if (entries.size() > 8) throw new IllegalArgumentException("Too many offers");
+        Set<Integer> slots = new HashSet<>(), ids = new HashSet<>();
+        Entry first = null;
+        int uncertain = 0;
+        for (Entry e : entries) {
+            if (first == null) first = e;
+            if (!first.account.equals(e.account) || first.world != e.world || !slots.add(e.slot) || !ids.add(e.id)
+                    || (e.rawId != e.id && !ids.add(e.rawId)))
+                throw new IllegalArgumentException("Conflicting sale entries");
+            if (e.phase == Phase.WITHDRAW || e.phase == Phase.SUBMIT || e.phase == Phase.COLLECT) uncertain++;
+            if (uncertain > 1) throw new IllegalArgumentException("Multiple unproven actions");
+        }
+    }
+
+    void saveAll(Collection<Entry> entries) throws IOException {
+        validate(entries);
+        if (entries.isEmpty()) { Files.deleteIfExists(file); return; }
         Files.createDirectories(file.getParent());
         Properties p = new Properties();
-        p.setProperty("format","1"); p.setProperty("account",e.account); p.setProperty("name",e.name);
-        put(p,"world",e.world); put(p,"id",e.id); put(p,"rawId",e.rawId); put(p,"quantity",e.quantity);
-        put(p,"slot",e.slot); put(p,"before",e.before); put(p,"price",e.price); p.setProperty("phase",e.phase.name());
-        put(p,"sold",e.sold); put(p,"spent",e.spent);
+        p.setProperty("format","2"); put(p,"count",entries.size());
+        int n = 0;
+        for (Entry e : entries) {
+            String k = n++ + ".";
+            p.setProperty(k+"account",e.account); p.setProperty(k+"name",e.name);
+            put(p,k+"world",e.world); put(p,k+"id",e.id); put(p,k+"rawId",e.rawId); put(p,k+"quantity",e.quantity);
+            put(p,k+"slot",e.slot); put(p,k+"before",e.before); put(p,k+"price",e.price); p.setProperty(k+"phase",e.phase.name());
+            put(p,k+"sold",e.sold); put(p,k+"spent",e.spent);
+        }
         Path tmp = Files.createTempFile(file.getParent(), "sale-", ".tmp");
         try {
-            try (OutputStream out = Files.newOutputStream(tmp)) { p.store(out, "KSP Bank Seller pending action"); }
+            try (OutputStream out = Files.newOutputStream(tmp)) { p.store(out, "KSP Bank Seller pending actions"); }
             try (FileChannel channel = FileChannel.open(tmp, StandardOpenOption.WRITE)) { channel.force(true); }
             Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } finally { Files.deleteIfExists(tmp); }
     }
-    void clear() throws IOException { Files.deleteIfExists(file); }
     private static int i(Properties p, String k) { return Integer.parseInt(p.getProperty(k)); }
     private static long l(Properties p, String k) { return Long.parseLong(p.getProperty(k)); }
     private static void put(Properties p, String k, long v) { p.setProperty(k, Long.toString(v)); }
