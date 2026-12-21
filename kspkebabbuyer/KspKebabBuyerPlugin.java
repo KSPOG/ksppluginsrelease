@@ -5,19 +5,20 @@ import com.google.inject.Provides;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.plugins.microbot.PluginConstants;
 import net.runelite.client.ui.overlay.OverlayManager;
 
 import javax.inject.Inject;
 
 @PluginDescriptor(
-        name = "<html>[<font color=#b8f704>KSP</font>] Kebab Buyer",
+        name = PluginConstants.KSP + "Kebab Buyer",
         description = "Buys kebabs from Karim in Al Kharid and banks them automatically.",
         tags = {"ksp", "kebab", "karim", "al kharid", "money making", "f2p"},
         authors = {"KSP"},
         version = KspKebabBuyerPlugin.VERSION,
         minClientVersion = "2.6.19",
-        enabledByDefault = false,
-        isExternal = true
+        enabledByDefault = PluginConstants.DEFAULT_ENABLED,
+        isExternal = PluginConstants.IS_EXTERNAL
 )
 public class KspKebabBuyerPlugin extends Plugin
 {

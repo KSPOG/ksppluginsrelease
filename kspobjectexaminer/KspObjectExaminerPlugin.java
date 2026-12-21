@@ -24,18 +24,20 @@ import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.plugins.microbot.PluginConstants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 @PluginDescriptor(
-        name = "<html>[<font color=#b8f704>KSP</font>] Object Examiner",
+        name = PluginConstants.KSP + "Object Examiner",
         description = "Distinguishes native menu target identifiers, action opcodes, and live scene and active object definition IDs.",
         tags = {"ksp", "object", "examine", "id", "diagnostics"},
         authors = {"KSP"},
         version = KspObjectExaminerPlugin.VERSION,
         minClientVersion = "2.6.48",
-        enabledByDefault = false,
-        isExternal = true)
+        enabledByDefault = PluginConstants.DEFAULT_ENABLED,
+        isExternal = PluginConstants.IS_EXTERNAL
+)
 public final class KspObjectExaminerPlugin extends Plugin {
     public static final String VERSION = "1.0.1";
     private static final String INSPECT_PREFIX = "KSP Inspect target ID: ";

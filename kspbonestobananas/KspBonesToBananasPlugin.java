@@ -7,17 +7,18 @@ import lombok.extern.slf4j.Slf4j;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.plugins.microbot.PluginConstants;
 import net.runelite.client.ui.overlay.OverlayManager;
 
 @PluginDescriptor(
-        name = "<html>[<font color=#b8f704>KSP</font>] Bones to Bananas",
+        name = PluginConstants.KSP + "Bones to Bananas",
         description = "Profit-aware Bones to Bananas with GE restocking, equipped-staff detection and anti-ban.",
         tags = {"bones to bananas", "magic", "grand exchange", "money making", "profit", "antiban"},
         authors = {"KSP"},
         version = KspBonesToBananasPlugin.VERSION,
         minClientVersion = "2.6.19",
-        enabledByDefault = false,
-        isExternal = true
+        enabledByDefault = PluginConstants.DEFAULT_ENABLED,
+        isExternal = PluginConstants.IS_EXTERNAL
 )
 @Slf4j
 public class KspBonesToBananasPlugin extends Plugin

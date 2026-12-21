@@ -83,7 +83,7 @@ final class CopilotPriceFeed implements AutoCloseable {
                     .header("Accept", "application/x-protobuf")
                     .header("Content-Type", "application/x-protobuf")
                     .header("Accept-Encoding", "identity")
-                    .header("User-Agent", "KSP-Copilot-Price-Assistant (github.com/KSPOG/ksppluginsrelease)")
+                    .header("User-Agent", "KSP-Price-Suggestor (github.com/KSPOG/ksppluginsrelease)")
                     // Public ItemStatsStreamRequest: field 1 (slim) = true.
                     .POST(HttpRequest.BodyPublishers.ofByteArray(new byte[]{8, 1}))
                     .build();

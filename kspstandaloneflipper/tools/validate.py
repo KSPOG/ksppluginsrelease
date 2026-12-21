@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import runpy
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
@@ -44,6 +45,19 @@ def validate(args, work):
         run(*compiler, "-proc:none", "-encoding", "UTF-8", "-cp", os.pathsep.join(deps),
             "-d", target, *sorted(directory.glob("*.java")))
 
+    # Source Loader 2.3.3 synthesizes PluginConstants at compile time. Its JAR and
+    # the pinned Microbot JAR do not contain this class, so reproduce that exact
+    # compatibility source outside the release classes instead of packaging a shim.
+    descriptor_tools = runpy.run_path(str(ROOT.parent / "tools" / "check_plugin_descriptors.py"))
+    descriptor_count, descriptor_errors = descriptor_tools["audit"](ROOT.parent)
+    if descriptor_errors:
+        raise ValueError("Invalid plugin descriptors:\n" + "\n".join(descriptor_errors))
+    print(f"PASS: {descriptor_count} production plugin descriptors", flush=True)
+    constants_source = descriptor_tools["write_plugin_constants"](work / "constants-source")
+    constants = work / "constants"
+    constants.mkdir()
+    run(*compiler, "-proc:none", "-encoding", "UTF-8", "-d", constants, constants_source)
+    deps.insert(0, str(constants))
     compile_to(classes, ROOT)
     with ZipFile(jar, "w") as archive:
         put(archive, "META-INF/MANIFEST.MF", "Manifest-Version: 1.0\r\n"

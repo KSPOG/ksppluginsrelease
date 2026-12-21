@@ -26,7 +26,8 @@ import net.runelite.client.ui.overlay.OverlayManager;
         version = KspSeasonalEventsPlugin.VERSION,
         minClientVersion = "2.6.48",
         enabledByDefault = PluginConstants.DEFAULT_ENABLED,
-        isExternal = PluginConstants.IS_EXTERNAL)
+        isExternal = PluginConstants.IS_EXTERNAL
+)
 public final class KspSeasonalEventsPlugin extends Plugin {
     public static final String VERSION = "0.3.15";
     @Inject private ClientToolbar toolbar;
