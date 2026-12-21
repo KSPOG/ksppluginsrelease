@@ -14,6 +14,8 @@ import java.util.function.IntFunction;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.GrandExchangeOffer;
+import net.runelite.api.HashTable;
+import net.runelite.api.WidgetNode;
 import net.runelite.api.Item;
 import net.runelite.api.ItemComposition;
 import net.runelite.api.ItemContainer;
@@ -111,8 +113,8 @@ final class BankSellerClient {
         Widget title = v.setup ? container.getChild(20) : null;
         v.sell = v.setup && visible(title) && "Sell offer".equals(title.getText())
                 && client.getVarbitValue(SIDE) == 1 && visible(container.getChild(CONFIRM_CHILD));
-        v.gePopup = v.geOpen && GePriceWarning.present(client.getWidget(InterfaceID.GeOffers.POPUP),
-                client.getWidget(InterfaceID.Popupoverlay.UNIVERSE));
+        v.gePopup = v.geOpen && GePriceWarning.present(popupAttachment(), client.getWidget(InterfaceID.GeOffers.POPUP),
+                client.getWidget(InterfaceID.Popupoverlay.UNIVERSE), client.getWidget(InterfaceID.Popupoverlay.WINDOW));
         v.lowPriceWarning = v.gePopup && warningButtons() != null;
         Widget input = client.getWidget(ComponentID.CHATBOX_FULL_INPUT);
         Widget promptTitle = client.getWidget(ComponentID.CHATBOX_TITLE);
@@ -204,8 +206,13 @@ final class BankSellerClient {
         }, 2500).orElse(CollectDispatch.UNCERTAIN);
     }
 
+    private WidgetNode popupAttachment() {
+        HashTable<WidgetNode> components = client.getComponentTable();
+        return components == null ? null : components.get(InterfaceID.GeOffers.POPUP);
+    }
+
     private GePriceWarning.Buttons warningButtons() {
-        return GePriceWarning.resolve(client.getWidget(InterfaceID.GeOffers.POPUP),
+        return GePriceWarning.resolve(popupAttachment(), client.getWidget(InterfaceID.GeOffers.POPUP),
                 client.getWidget(InterfaceID.Popupoverlay.UNIVERSE), client.getWidget(InterfaceID.Popupoverlay.WINDOW),
                 client.getWidget(InterfaceID.Popupoverlay.LIST), client.getWidget(InterfaceID.Popupoverlay.BUTTON_0),
                 client.getWidget(InterfaceID.Popupoverlay.BUTTON_1));

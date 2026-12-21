@@ -16,6 +16,23 @@ final class SaleRecovery {
         if (offer.owns(e)) return CollectionDecision.RESUME;
         return CollectionDecision.RETIRE;
     }
+    /** After stable observations, a failed submit with the entire exact stack still held
+     * and no matching open order can safely return to the queue. Do not retry partial/unknown stock. */
+    static boolean canRequeueSubmit(BankSellerClient.View view, SaleJournal.Entry e) {
+        if (view == null || e == null || e.phase != SaleJournal.Phase.SUBMIT
+                || !view.same(e) || !view.usable || !view.nearGe || view.pin
+                || !view.inventoryReady || !view.held(e) || view.setup || view.prompt || view.gePopup
+                || view.capacity <= 0 || view.offers.size() < view.capacity
+                || e.slot < 0 || e.slot >= view.capacity || view.offer(e.slot) == null
+                || !view.offer(e.slot).empty()
+                || view.occupied.contains(e.id) || view.occupied.contains(e.rawId)) return false;
+        for (int i = 0; i < view.capacity; i++) {
+            SalePolicy.Offer offer = view.offer(i);
+            if (offer == null || (!offer.empty() && (offer.id == e.id || offer.id == e.rawId))) return false;
+        }
+        return true;
+    }
+
     private static final long MIN_STABLE_NANOS = 1_200_000_000L;
     private static final class Observation {
         final String key;
