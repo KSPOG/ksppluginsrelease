@@ -1,0 +1,209 @@
+package net.runelite.client.plugins.microbot.kspbankseller;
+
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.BooleanSupplier;
+import net.runelite.api.Client;
+import net.runelite.api.GameState;
+import net.runelite.api.GrandExchangeOffer;
+import net.runelite.api.Item;
+import net.runelite.api.ItemComposition;
+import net.runelite.api.ItemContainer;
+import net.runelite.api.VarClientInt;
+import net.runelite.api.VarClientStr;
+import net.runelite.api.WorldType;
+import net.runelite.api.gameval.InventoryID;
+import net.runelite.api.widgets.ComponentID;
+import net.runelite.api.widgets.Widget;
+import net.runelite.client.callback.ClientThread;
+import net.runelite.client.plugins.microbot.Microbot;
+import net.runelite.client.plugins.microbot.util.bank.Rs2Bank;
+import net.runelite.client.plugins.microbot.util.bank.enums.BankLocation;
+import net.runelite.client.plugins.microbot.util.grandexchange.Rs2GrandExchange;
+import net.runelite.client.plugins.microbot.util.player.Rs2Player;
+import net.runelite.client.plugins.microbot.util.player.Rs2Pvp;
+import net.runelite.client.plugins.microbot.util.widget.Rs2Widget;
+
+/** All raw client reads occur on the client thread; the engine owns the worker and its actions. */
+final class BankSellerClient {
+    static final int QUANTITY = 4396, SIDE = 4397, SLOT = 4439, ITEM = 1151, PRICE = 5753;
+    static final int QUANTITY_CHILD = 51, PRICE_CHILD = 54, CONFIRM_CHILD = 58;
+    static final String QUANTITY_PROMPT = "How many do you wish to sell?", PRICE_PROMPT = "Set a price for each item:";
+    private final Client client;
+    private final ClientThread thread;
+
+    BankSellerClient(Client client, ClientThread thread) { this.client = client; this.thread = thread; }
+
+    static final class View {
+        String account;
+        int world, free, bankEpoch, slot, selectedId, quantity, capacity;
+        long price;
+        boolean members, usable, nearGe, bankOpen, geOpen, setup, detail, noteMode, pin, prompt, sell, inventoryReady;
+        String promptText;
+        final Map<Integer,Integer> bank = new HashMap<>(), inventory = new HashMap<>();
+        final List<SalePolicy.Stock> stock = new ArrayList<>();
+        final Set<Integer> occupied = new HashSet<>();
+        final List<SalePolicy.Offer> offers = new ArrayList<>();
+        int count(int id) { return inventory.getOrDefault(id, 0); }
+        int bankCount(int id) { return bank.getOrDefault(id, 0); }
+        boolean same(SaleJournal.Entry e) { return account != null && account.equals(e.account) && world == e.world; }
+        boolean sameAccount(String name, int worldId) { return account != null && account.equals(name) && world == worldId; }
+        boolean overview() { return geOpen && !setup && !detail && !prompt; }
+        SalePolicy.Offer offer(int slot) { return slot >= 0 && slot < offers.size() ? offers.get(slot) : null; }
+        int firstFree() {
+            if (offers.size() < capacity) return -1;
+            for (int i = 0; i < capacity; i++) if (offer(i) != null && offer(i).empty()) return i;
+            return -1;
+        }
+        boolean held(SaleJournal.Entry e) {
+            return inventoryReady && count(e.rawId) == e.quantity && (e.rawId == e.id || count(e.id) == 0);
+        }
+        boolean absent(SaleJournal.Entry e) { return inventoryReady && count(e.rawId) == 0 && count(e.id) == 0; }
+        boolean draft(SaleJournal.Entry e) {
+            return same(e) && setup && sell && slot == e.slot + 1
+                    && (selectedId == e.id || selectedId == e.rawId) && held(e)
+                    && offer(e.slot) != null && offer(e.slot).empty();
+        }
+    }
+
+    View read(boolean scanBank) {
+        return thread.runOnClientThreadOptional(() -> snapshot(scanBank), 2500).orElse(null);
+    }
+
+    private View snapshot(boolean scanBank) {
+        View v = new View();
+        if (client.getGameState() != GameState.LOGGED_IN || client.getLocalPlayer() == null) return v;
+        v.account = client.getLocalPlayer().getName();
+        v.world = client.getWorld();
+        EnumSet<WorldType> types = client.getWorldType();
+        if (types == null || v.account == null) return v;
+        v.members = types.contains(WorldType.MEMBERS);
+        v.capacity = v.members ? 8 : 3;
+        EnumSet<WorldType> allowed = EnumSet.of(WorldType.MEMBERS, WorldType.SKILL_TOTAL);
+        v.usable = allowed.containsAll(types) && !Rs2Pvp.isInWilderness() && !Rs2Player.IsInInstance()
+                && !Rs2Player.isInCombat() && !Microbot.pauseAllScripts.get();
+        v.nearGe = client.getLocalPlayer().getWorldLocation().distanceTo(BankLocation.GRAND_EXCHANGE.getWorldPoint()) <= 14;
+        v.bankOpen = Rs2Bank.isOpen();
+        v.bankEpoch = Rs2Bank.getBankLiveEpoch();
+        v.noteMode = Rs2Bank.hasWithdrawAsNote();
+        v.pin = Rs2Bank.isBankPinWidgetVisible();
+        v.geOpen = Rs2GrandExchange.isOpen();
+        Widget container = client.getWidget(ComponentID.GRAND_EXCHANGE_OFFER_CONTAINER);
+        v.setup = v.geOpen && visible(container);
+        v.detail = v.geOpen && Rs2GrandExchange.isOfferScreenOpen();
+        v.slot = client.getVarbitValue(SLOT);
+        v.selectedId = client.getVarpValue(ITEM);
+        v.quantity = client.getVarbitValue(QUANTITY);
+        v.price = client.getVarpLongValue(PRICE);
+        Widget title = v.setup ? container.getChild(20) : null;
+        v.sell = v.setup && visible(title) && "Sell offer".equals(title.getText())
+                && client.getVarbitValue(SIDE) == 1 && visible(container.getChild(CONFIRM_CHILD));
+        Widget input = client.getWidget(ComponentID.CHATBOX_FULL_INPUT);
+        Widget promptTitle = client.getWidget(ComponentID.CHATBOX_TITLE);
+        int mode = client.getVarcIntValue(VarClientInt.INPUT_TYPE);
+        // Any visible chatbox prompt prevents navigating or confirming; only exact prompts can be filled.
+        v.prompt = visible(input);
+        v.promptText = v.prompt && visible(promptTitle) && (mode == 7 || mode == 30) ? promptTitle.getText() : null;
+        ItemContainer inv = client.getItemContainer(InventoryID.INV);
+        if (inv != null && inv.getItems() != null) {
+            v.inventoryReady = true; v.free = 28;
+            for (Item item : inv.getItems()) if (item != null && item.getId() > 0 && item.getQuantity() > 0) {
+                v.free--; v.inventory.merge(item.getId(), item.getQuantity(), BankSellerClient::safeAdd);
+            }
+            v.free = Math.max(0, v.free);
+        }
+        GrandExchangeOffer[] offers = client.getGrandExchangeOffers();
+        if (offers != null) for (GrandExchangeOffer o : offers) {
+            SalePolicy.Offer offer = o == null || o.getState() == null ? null :
+                    new SalePolicy.Offer(o.getItemId(), o.getTotalQuantity(), o.getQuantitySold(), o.getPrice(), o.getSpent(), o.getState());
+            v.offers.add(offer);
+            if (offer != null && !offer.empty()) v.occupied.add(offer.id);
+        }
+        ItemContainer bank = v.bankOpen ? client.getItemContainer(InventoryID.BANK) : null;
+        if (bank != null && bank.getItems() != null) {
+            for (Item item : bank.getItems()) if (item != null && item.getId() > 0 && item.getQuantity() > 0)
+                v.bank.merge(item.getId(), item.getQuantity(), BankSellerClient::safeAdd);
+            if (scanBank) for (Map.Entry<Integer,Integer> row : v.bank.entrySet()) {
+                SalePolicy.Stock stock = stock(row.getKey(), row.getValue());
+                if (stock != null) v.stock.add(stock);
+            }
+        }
+        return v;
+    }
+
+    private SalePolicy.Stock stock(int id, int quantity) {
+        ItemComposition def = client.getItemDefinition(id);
+        if (def == null) return null;
+        boolean normal = def.getNote() == -1 && def.getPlaceholderTemplateId() == -1;
+        int raw = id;
+        boolean noted = false;
+        if (normal && !def.isStackable() && def.getLinkedNoteId() > 0) {
+            ItemComposition note = client.getItemDefinition(def.getLinkedNoteId());
+            if (note != null && note.getNote() != -1 && note.getLinkedNoteId() == id
+                    && note.getPlaceholderTemplateId() == -1 && note.isStackable()) {
+                raw = def.getLinkedNoteId(); noted = true;
+            }
+        }
+        return new SalePolicy.Stock(id, raw, quantity, def.getName(), def.isTradeable(), def.isGeTradeable(),
+                normal, def.isMembers(), def.isStackable(), noted);
+    }
+
+    Widget withdrawModeButton(boolean note) {
+        return thread.runOnClientThreadOptional(() -> {
+            if (!Rs2Bank.isOpen()) return null;
+            String name = note ? "Note" : "Item";
+            // Current layouts have moved the toggle; only choose a widget whose label/action agrees.
+            for (int id : new int[]{786458, 786457, 786456}) {
+                Widget w = client.getWidget(id);
+                if (!visible(w)) continue;
+                if (name.equalsIgnoreCase(w.getText())) return w;
+                String[] actions = w.getActions();
+                if (actions != null) for (String action : actions)
+                    if (name.equalsIgnoreCase(action) || ("Withdraw as " + name).equalsIgnoreCase(action)) return w;
+            }
+            return null;
+        }, 2500).orElse(null);
+    }
+
+    boolean stillEligible(SaleJournal.Entry e, Set<String> exclusions) {
+        return thread.runOnClientThreadOptional(() -> {
+            View v = snapshot(false);
+            SalePolicy.Stock s = stock(e.id, e.quantity);
+            return v.usable && v.nearGe && v.same(e) && SalePolicy.eligible(s, v.members, exclusions)
+                    && s.rawId == e.rawId;
+        }, 2500).orElse(false);
+    }
+
+    /** Return a verified live widget only while the intended offer and slot remain selected. */
+    Widget button(SaleJournal.Entry e, int child) {
+        return thread.runOnClientThreadOptional(() -> {
+            View v = snapshot(false);
+            if (!v.usable || !v.nearGe || !v.draft(e) || v.prompt) return null;
+            Widget container = client.getWidget(ComponentID.GRAND_EXCHANGE_OFFER_CONTAINER);
+            Widget w = container == null ? null : container.getChild(child);
+            return visible(w) ? w : null;
+        }, 2500).orElse(null);
+    }
+
+    boolean fill(SaleJournal.Entry e, String prompt, long value, BooleanSupplier authorized) {
+        return thread.runOnClientThreadOptional(() -> {
+            View v = snapshot(false);
+            if (!authorized.getAsBoolean() || !v.usable || !v.nearGe || !v.draft(e)
+                    || !prompt.equals(v.promptText) || value <= 0 || value > Integer.MAX_VALUE) return false;
+            Widget input = client.getWidget(ComponentID.CHATBOX_FULL_INPUT);
+            if (!visible(input)) return false;
+            String text = Long.toString(value);
+            client.setVarcStrValue(VarClientStr.INPUT_TEXT, text);
+            input.setText(text + "*");
+            return true;
+        }, 2500).orElse(false);
+    }
+
+    private static boolean visible(Widget w) { return w != null && !w.isHidden(); }
+    private static int safeAdd(int a, int b) { return (int) Math.min(Integer.MAX_VALUE, (long) a + b); }
+}
