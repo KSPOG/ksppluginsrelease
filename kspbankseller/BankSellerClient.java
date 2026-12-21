@@ -1,6 +1,7 @@
 package net.runelite.client.plugins.microbot.kspbankseller;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -15,6 +16,7 @@ import net.runelite.api.GrandExchangeOffer;
 import net.runelite.api.Item;
 import net.runelite.api.ItemComposition;
 import net.runelite.api.ItemContainer;
+import net.runelite.api.MenuAction;
 import net.runelite.api.VarClientInt;
 import net.runelite.api.VarClientStr;
 import net.runelite.api.WorldType;
@@ -173,6 +175,27 @@ final class BankSellerClient {
             }
             return null;
         }, 2500).orElse(null);
+    }
+
+    enum CollectDispatch { SENT, REFUSED, UNCERTAIN }
+
+    /** Same overview widget and CC_OP action as the pinned SDK Collect-to-bank helper.
+     * Invoke directly after the client-thread ownership check; never deposit the player's inventory. */
+    CollectDispatch collectToBank(Collection<SaleJournal.Entry> intents, BooleanSupplier authorized) {
+        return thread.runOnClientThreadOptional(() -> {
+            View v = snapshot(false);
+            if (!authorized.getAsBoolean() || !v.usable || !v.nearGe || v.pin
+                    || !SaleCollection.canDispatch(v, intents)) return CollectDispatch.REFUSED;
+            Widget collect = client.getWidget(InterfaceID.GeOffers.COLLECTALL);
+            if (!visible(collect) || collect.getBounds() == null || collect.getBounds().isEmpty())
+                return CollectDispatch.REFUSED;
+            // Pinned Microbot: Collect to bank is CC_OP identifier 2 on COLLECTALL (30474246).
+            String[] actions = collect.getActions();
+            if (actions != null && actions.length > 1 && actions[1] != null
+                    && !"Collect to bank".equalsIgnoreCase(actions[1].trim())) return CollectDispatch.REFUSED;
+            client.menuAction(0, collect.getId(), MenuAction.CC_OP, 2, -1, "Collect to bank", "");
+            return CollectDispatch.SENT;
+        }, 2500).orElse(CollectDispatch.UNCERTAIN);
     }
 
     boolean stillEligible(SaleJournal.Entry e, Set<String> exclusions) {

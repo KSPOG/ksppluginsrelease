@@ -25,7 +25,7 @@ import net.runelite.client.ui.overlay.OverlayManager;
         isExternal = PluginConstants.IS_EXTERNAL
 )
 public final class KspBankSellerPlugin extends Plugin {
-    public static final String VERSION = "0.0.2";
+    public static final String VERSION = "0.0.3";
 
     @Inject private Client client;
     @Inject private ClientThread clientThread;
