@@ -35,6 +35,36 @@ public final class KspGePrices {
 
     public enum Source { COPILOT, WIKI }
 
+    /** Per-consumer selection. FLIPPING_COPILOT preserves the historical automatic mode. */
+    public enum PriceSource {
+        FLIPPING_COPILOT("CoPilot + Wiki fallback", true, true),
+        COPILOT_ONLY("CoPilot only", true, false),
+        OSRS_WIKI("OSRS Wiki only", false, true);
+
+        private final String label;
+        private final boolean copilot, wiki;
+        PriceSource(String label, boolean copilot, boolean wiki) {
+            this.label=label; this.copilot=copilot; this.wiki=wiki;
+        }
+        public boolean usesCopilot() { return copilot; }
+        public boolean usesWiki() { return wiki; }
+        @Override public String toString() { return label; }
+    }
+
+    /** Null from an older/dynamic config proxy means the recommended default. */
+    public static PriceSource selected(PriceSource source) {
+        return source == null ? PriceSource.FLIPPING_COPILOT : source;
+    }
+
+    /** Pure provider dispatch. A strict source never calls the other provider. */
+    static Quote choose(PriceSource source, java.util.function.Supplier<Quote> copilot,
+                        java.util.function.Supplier<Quote> wiki) {
+        PriceSource choice=selected(source);
+        Quote quote=choice.usesCopilot()?copilot.get():null;
+        return quote!=null?quote:choice.usesWiki()?wiki.get():null;
+    }
+
+
     public static final class Quote {
         public final int buy, sell;
         public final long buyTime, sellTime;
@@ -146,9 +176,27 @@ public final class KspGePrices {
     }
 
     public static Quote marketQuote(int itemId,long maxAge) {
-        Quote c=copilotQuote(itemId,maxAge);
-        if (c!=null) return c;
-        return wikiQuote(itemId,maxAge);
+        return marketQuote(itemId,maxAge,PriceSource.FLIPPING_COPILOT);
+    }
+
+    public static Quote marketQuote(int itemId,long maxAge,PriceSource source) {
+        return choose(source, () -> copilotQuote(itemId,maxAge), () -> wikiQuote(itemId,maxAge));
+    }
+
+    public static Quote marketQuote(int itemId,PriceSource source) {
+        return marketQuote(itemId,DEFAULT_MAX_AGE_SECONDS,source);
+    }
+
+    /** Start only selected price providers; no network request runs on the caller. */
+    public static boolean available(PriceSource source) {
+        PriceSource choice=selected(source);
+        boolean copilot=choice.usesCopilot() && copilotAvailable();
+        if (choice.usesWiki()) {
+            demand(true);
+            long now=System.currentTimeMillis();
+            return copilot || wikiRefreshed>0 && now-wikiRefreshed<=120_000L && !wiki.isEmpty();
+        }
+        return copilot;
     }
 
     public static Quote wikiQuote(int itemId,long maxAge) {
@@ -162,11 +210,15 @@ public final class KspGePrices {
 
     /** Exact item-name lookup for quest offers; never price a different search result. */
     public static Quote marketQuote(String exactName) {
+        return marketQuote(exactName,PriceSource.FLIPPING_COPILOT);
+    }
+
+    public static Quote marketQuote(String exactName,PriceSource source) {
         if (exactName==null || exactName.isBlank() || Microbot.getItemManager()==null) return null;
         try {
             java.util.List<ItemPrice> matches=Microbot.getItemManager().search(exactName);
             if (matches!=null) for (ItemPrice item:matches)
-                if (item!=null && exactName.equalsIgnoreCase(item.getName())) return marketQuote(item.getId());
+                if (item!=null && exactName.equalsIgnoreCase(item.getName())) return marketQuote(item.getId(),source);
         } catch (RuntimeException ignored) { }
         return null;
     }
@@ -202,6 +254,16 @@ public final class KspGePrices {
         WikiPrice market = realTimePrices(itemId);
         if (market == null || market.sellPrice <= 0 || market.buyPrice < market.sellPrice) return null;
         return new WikiPrice(market.sellPrice, market.buyPrice, 0);
+    }
+
+    public static WikiPrice realTimePrices(int itemId,PriceSource source) {
+        Quote quote=marketQuote(itemId,source);
+        return quote==null?null:new WikiPrice(quote.buy,quote.sell,0);
+    }
+
+    public static WikiPrice passiveRealTimePrices(int itemId,PriceSource source) {
+        Quote quote=marketQuote(itemId,source);
+        return quote==null?null:new WikiPrice(quote.sell,quote.buy,0);
     }
 
     /** Preserve Microbot's existing fallback for callers that already use it. */

@@ -84,6 +84,11 @@ public class KSPGELooterScript extends KspBreakAwareScript
     private int natureRunePrice;
     private int fireRunePrice;
     private long lastRunePriceRefresh;
+    private KSPGELooterConfig pricingConfig;
+    private KspGePrices.PriceSource lastRunePriceSource;
+    private KspGePrices.PriceSource priceSource() {
+        return KspGePrices.selected(pricingConfig==null?null:pricingConfig.priceSource());
+    }
     private long lastAlchAt;
     private long priorityReleaseAt;
     private long priorityHandoffReadyAt;
@@ -113,6 +118,7 @@ public class KSPGELooterScript extends KspBreakAwareScript
 
     public boolean run(KSPGELooterConfig config)
     {
+        pricingConfig = config;
         resetSessionState();
         log.info("GE Looter started | version={} waitingAreaOrigin={} waitingAreaWidth={} waitingAreaHeight={} minGe={} returnDelaySeconds={} clicksPerItem={} clickDelayMs={} priority={} highAlch={} doBreaks={}",
                 KSPGELooterPlugin.VERSION, KSPGELooterArea.WAITING_AREA.toWorldPoint(),
@@ -1025,8 +1031,9 @@ public class KSPGELooterScript extends KspBreakAwareScript
     private void refreshRunePricesIfNeeded()
     {
         long now = System.currentTimeMillis();
-        if (now - lastRunePriceRefresh < RUNE_PRICE_REFRESH_MS && natureRunePrice > 0 && fireRunePrice > 0) return;
+        if (lastRunePriceSource==priceSource() && now - lastRunePriceRefresh < RUNE_PRICE_REFRESH_MS && natureRunePrice > 0 && fireRunePrice > 0) return;
 
+        lastRunePriceSource=priceSource();
         natureRunePrice = getRuneBuyPrice(NATURE_RUNE_ID);
         fireRunePrice = getRuneBuyPrice(FIRE_RUNE_ID);
         natureRuneGePrice = natureRunePrice;
@@ -1053,18 +1060,15 @@ public class KSPGELooterScript extends KspBreakAwareScript
     }
 
     private int getRuneBuyPrice(int itemId) {
-        KspGePrices.Quote quote=KspGePrices.marketQuote(itemId);
-        return quote!=null?quote.buy:getGePrice(itemId);
+        KspGePrices.Quote quote=KspGePrices.marketQuote(itemId, priceSource());
+        return quote!=null?quote.buy:0;
     }
 
     private int getGePrice(int itemId)
     {
-        KspGePrices.Quote quote=KspGePrices.marketQuote(itemId);
+        KspGePrices.Quote quote=KspGePrices.marketQuote(itemId, priceSource());
         if (quote!=null) return quote.sell;
-        long price = Microbot.getClientThread()
-                .runOnClientThreadOptional(() -> (long) Microbot.getItemManager().getItemPrice(itemId))
-                .orElse(0L);
-        return price <= 0L ? 0 : (int) Math.min(Integer.MAX_VALUE, price);
+        return 0;
     }
 
     private long getGroundStackGeValue(Rs2TileItemModel item)

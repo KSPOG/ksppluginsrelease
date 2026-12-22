@@ -197,7 +197,7 @@ public class KspSmartSuperheatScript extends KspBreakAwareScript
         if (level(Skill.MAGIC) < 43) { state = SmartSuperheatState.ERROR; status = "43 Magic required"; return; }
         state = SmartSuperheatState.SCANNING_MARKET;
         status = "Requesting live market prices";
-        prices.warmUp();
+        prices.warmUp(config.priceSource());
     }
 
     private void scan()
@@ -510,7 +510,7 @@ public class KspSmartSuperheatScript extends KspBreakAwareScript
 
         // Wait for the output price before moving any stock. The shared feed may still
         // be warming up, and missing prices must not cause a withdraw/deposit loop.
-        int price = prices.sellOfferPrice(selling.getOutputId(), config.sellDiscountPercent(), 0);
+        int price = prices.sellOfferPrice(selling.getOutputId(), config.sellDiscountPercent(), 0, config.priceSource());
         if (price <= 0) { status = "Waiting for sell price: " + selling.getOutputName(); return; }
 
         if (!ensureBank()) return;
@@ -670,8 +670,8 @@ public class KspSmartSuperheatScript extends KspBreakAwareScript
         }
         int next = o.retry + 1;
         int price = o.action == GrandExchangeAction.BUY
-            ? prices.buyOfferPrice(o.itemId, config.buyMarkupPercent(), next)
-            : prices.sellOfferPrice(o.itemId, config.sellDiscountPercent(), next);
+            ? prices.buyOfferPrice(o.itemId, config.buyMarkupPercent(), next, config.priceSource())
+            : prices.sellOfferPrice(o.itemId, config.sellDiscountPercent(), next, config.priceSource());
         // Never move the wrong way or increase a new commitment beyond the
         // live retry-adjusted recipe's profitability or remaining cash.
         if (o.action == GrandExchangeAction.BUY)

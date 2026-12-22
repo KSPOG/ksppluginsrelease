@@ -275,7 +275,29 @@ public final class KspGePricesRegression {
         assert KspGePrices.parseWiki(valid.replace("125","null"),now).isEmpty() : "missing side";
     }
 
+    private static void sourceSelection() {
+        long now = System.currentTimeMillis() / 1000;
+        var copilot = new KspGePrices.Quote(120, 100, now, now, KspGePrices.Source.COPILOT);
+        var wiki = new KspGePrices.Quote(130, 110, now, now, KspGePrices.Source.WIKI);
+        var auto = KspGePrices.PriceSource.FLIPPING_COPILOT;
+        var onlyCopilot = KspGePrices.PriceSource.COPILOT_ONLY;
+        var onlyWiki = KspGePrices.PriceSource.OSRS_WIKI;
+        java.util.function.Supplier<KspGePrices.Quote> forbidden = () -> {
+            throw new AssertionError("Unselected market provider called");
+        };
+        assert KspGePrices.selected(null) == auto;
+        assert KspGePrices.choose(auto, () -> copilot, forbidden) == copilot;
+        assert KspGePrices.choose(null, () -> copilot, forbidden) == copilot;
+        assert KspGePrices.choose(auto, () -> null, () -> wiki) == wiki;
+        assert KspGePrices.choose(auto, () -> null, () -> null) == null;
+        assert KspGePrices.choose(onlyCopilot, () -> copilot, forbidden) == copilot;
+        assert KspGePrices.choose(onlyCopilot, () -> null, forbidden) == null;
+        assert KspGePrices.choose(onlyWiki, forbidden, () -> wiki) == wiki;
+        assert KspGePrices.choose(onlyWiki, forbidden, () -> null) == null;
+    }
+
     public static void main(String[] args) throws Exception {
+        sourceSelection();
         quotePolicy();
         protocol();
         transport();

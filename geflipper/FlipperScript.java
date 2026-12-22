@@ -1,5 +1,7 @@
 package net.runelite.client.plugins.microbot.geflipper;
 
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
+
 import com.google.inject.Inject;
 import java.awt.Rectangle;
 import java.util.ArrayList;
@@ -932,7 +934,7 @@ public final class FlipperScript extends Script
         if (!actionReady()) return true;
         Microbot.status = "Applying Copilot " + value.kind;
         traceDecision("COPILOT_PROMPT_" + value.kind + "_" + value.value);
-        if (prompt == GeInputPrompt.QUANTITY)
+        if (prompt == GeInputPrompt.QUANTITY || selectedPriceSource()!=FlipperConfig.PriceSource.RECOMMENDATION)
         {
             // Restore the numeric entry path demonstrated working in the client logs.
             applyCopilotPrompt(value);
@@ -997,6 +999,49 @@ public final class FlipperScript extends Script
         }, false);
     }
 
+    private FlipperConfig.PriceSource selectedPriceSource()
+    {
+        FlipperConfig.PriceSource source=config.priceSource();
+        return source==null?FlipperConfig.PriceSource.RECOMMENDATION:source;
+    }
+
+    private PriceContext verifiedPriceContext()
+    {
+        return onClientThread(() -> {
+            Widget setup=client.getWidget(ComponentID.GRAND_EXCHANGE_OFFER_CONTAINER);
+            Widget window=client.getWidget(ComponentID.GRAND_EXCHANGE_WINDOW_CONTAINER);
+            Widget title=client.getWidget(ComponentID.CHATBOX_TITLE);
+            Widget input=client.getWidget(ComponentID.CHATBOX_FULL_INPUT);
+            if (client.getGameState()!=GameState.LOGGED_IN || !visiblePriceWidget(window)
+                    || !visiblePriceWidget(setup) || !visiblePriceWidget(title) || !visiblePriceWidget(input)
+                    || !"Set a price for each item:".equals(title.getText())
+                    || client.getVarcIntValue(VarClientID.MESLAYERMODE)!=INPUT_OPEN_MODE
+                    || !visiblePriceWidget(setup.getChild(58))) return null;
+            int id=client.getVarpValue(1151), side=client.getVarbitValue(4397), slot=client.getVarbitValue(4439);
+            Widget offerTitle=setup.getChild(20);
+            if (id<=0 || (side!=0 && side!=1) || slot<1 || slot>8 || !visiblePriceWidget(offerTitle)
+                    || !(side==1?"Sell offer":"Buy offer").equals(offerTitle.getText())) return null;
+            int canonical=Microbot.getItemManager().canonicalize(id);
+            return canonical>0?new PriceContext(client.getWorld(),slot,canonical,side==1):null;
+        },null);
+    }
+
+    private static boolean visiblePriceWidget(Widget widget) { return widget!=null && !widget.isHidden(); }
+
+    private static final class PriceContext {
+        final int world,slot,id;
+        final boolean sell;
+        PriceContext(int world,int slot,int id,boolean sell) { this.world=world; this.slot=slot; this.id=id; this.sell=sell; }
+        boolean matches(PriceContext other) { return other!=null && world==other.world && slot==other.slot && id==other.id && sell==other.sell; }
+    }
+
+    /** Source prices must never increase the suggested buy or decrease the suggested sale. */
+    static int safeAlternatePrice(KspGePrices.Quote quote,boolean sell,int recommendation) {
+        if (quote==null || recommendation<=0) return 0;
+        int target=sell?KspGePrices.passiveSell(quote):KspGePrices.passiveBuy(quote);
+        return target>0 && (sell?target>=recommendation:target<=recommendation)?target:0;
+    }
+
     private void applyCopilotPrompt(CopilotPrompt prompt)
     {
         if (!actionReady())
@@ -1004,22 +1049,46 @@ public final class FlipperScript extends Script
             return;
         }
 
-        LOG.info("GE Flipper price/quantity entry | kind={} requested={} method=setChatboxValue",
-            prompt.kind, prompt.value);
-        Rs2GrandExchange.setChatboxValue(prompt.value);
+        int value=prompt.value;
+        PriceContext verified=null;
+        FlipperConfig.PriceSource source=selectedPriceSource();
+        if ("price".equals(prompt.kind) && source!=FlipperConfig.PriceSource.RECOMMENDATION)
+        {
+            verified=verifiedPriceContext();
+            if (verified==null)
+            {
+                Microbot.status="Waiting for verified GE price prompt";
+                scheduleNextAction();
+                return;
+            }
+            KspGePrices.Quote quote=KspGePrices.marketQuote(verified.id,source.market);
+            value=safeAlternatePrice(quote,verified.sell,prompt.value);
+            if (value<=0)
+            {
+                Microbot.status=quote==null?"Waiting for selected market price":"Selected price worsens CoPilot recommendation";
+                scheduleNextAction();
+                return;
+            }
+            if (!verified.matches(verifiedPriceContext()) || selectedPriceSource()!=source) return;
+        }
+
+        LOG.info("GE Flipper price/quantity entry | kind={} requested={} source={} method=setChatboxValue",
+            prompt.kind, value, source);
+        Rs2GrandExchange.setChatboxValue(value);
         sleep(90, 160);
+        if (verified!=null && (!verified.matches(verifiedPriceContext()) || selectedPriceSource()!=source)) return;
         LOG.info("GE Flipper price/quantity confirm | kind={} requested={} enter=dispatch",
-            prompt.kind, prompt.value);
+            prompt.kind, value);
         Rs2Keyboard.enter();
         boolean closed = sleepUntil(() -> !isChatboxInputOpen(), INPUT_CLOSE_TIMEOUT_MS);
         if (closed)
         {
-            LOG.info("GE Flipper price/quantity confirmed | kind={} requested={}", prompt.kind, prompt.value);
+            LOG.info("GE Flipper price/quantity confirmed | kind={} requested={}", prompt.kind, value);
         }
         else
         {
             LOG.warn("GE Flipper price/quantity input stayed open after Enter | kind={} requested={}",
-                prompt.kind, prompt.value);
+                prompt.kind, value);
         }
         attemptedHighlights.clear();
         scheduleNextAction();

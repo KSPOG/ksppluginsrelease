@@ -23,7 +23,7 @@ import javax.inject.Inject;
     isExternal = PluginConstants.IS_EXTERNAL
 )
 public class KspSmartEnchantPlugin extends Plugin {
-    public static final String VERSION="0.0.5";
+    public static final String VERSION="0.0.6";
     private static final Logger LOG=LoggerFactory.getLogger(KspSmartEnchantPlugin.class);
     private final KspBreakService breaks=new KspBreakService();
     @Inject private KspSmartEnchantConfig config;

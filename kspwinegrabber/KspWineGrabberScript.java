@@ -1,5 +1,7 @@
 package net.runelite.client.plugins.microbot.kspwinegrabber;
 
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
+
 import java.awt.Polygon;
 import java.awt.Rectangle;
 import java.util.concurrent.TimeUnit;
@@ -66,6 +68,7 @@ public class KspWineGrabberScript extends KspBreakAwareScript
 
     private long nextActionAt;
     private long lastPriceRefreshAt;
+    private KspGePrices.PriceSource lastPriceSource;
     private long pendingCastAt;
     private int beforeCastCount;
     private int ladderFailures;
@@ -727,18 +730,19 @@ public class KspWineGrabberScript extends KspBreakAwareScript
     }
 
     /**
-     * Retrieve RuneLite's live GE guide prices no more than once every 30 seconds.
+     * Retrieve selected public market estimates; retry missing quotes promptly.
      * Price lookup does not block collection when market data is unavailable.
      */
     private void refreshPricesIfNeeded()
     {
         long now = System.currentTimeMillis();
-        if (lastPriceRefreshAt > 0 && now - lastPriceRefreshAt < PRICE_REFRESH_MS)
+        if (lastPriceSource==KspGePrices.selected(config.priceSource()) && lastPriceRefreshAt > 0 && now - lastPriceRefreshAt < (wineGePrice>0 && lawRuneGePrice>0?PRICE_REFRESH_MS:3_000L))
         {
             return;
         }
 
         lastPriceRefreshAt = now;
+        lastPriceSource=KspGePrices.selected(config.priceSource());
         wineGePrice = readGePrice(WINE_ID);
         lawRuneGePrice = readGePrice(LAW_RUNE_ID);
     }
@@ -747,10 +751,8 @@ public class KspWineGrabberScript extends KspBreakAwareScript
     {
         try
         {
-            long price = Microbot.getClientThread()
-                    .runOnClientThreadOptional(() -> (long) Microbot.getItemManager().getItemPrice(id))
-                    .orElse(0L);
-            return (int) Math.max(0L, Math.min(Integer.MAX_VALUE, price));
+            KspGePrices.Quote quote=KspGePrices.marketQuote(id,lastPriceSource);
+            return quote==null?0:id==LAW_RUNE_ID?quote.buy:quote.sell;
         }
         catch (RuntimeException ex)
         {

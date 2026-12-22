@@ -120,11 +120,11 @@ final class StandaloneFlipperMarket implements AutoCloseable {
 
     private StandaloneFlipperConfig.PriceSource requestedProvider() {
         StandaloneFlipperConfig.PriceSource requested = priceSource.get();
-        return requested == null ? StandaloneFlipperConfig.PriceSource.OSRS_WIKI : requested;
+        return requested == null ? StandaloneFlipperConfig.PriceSource.FLIPPING_COPILOT : requested;
     }
 
     private static boolean isCopilot(StandaloneFlipperConfig.PriceSource provider) {
-        return provider == StandaloneFlipperConfig.PriceSource.FLIPPING_COPILOT;
+        return provider != StandaloneFlipperConfig.PriceSource.OSRS_WIKI;
     }
 
     private synchronized boolean selectProvider(StandaloneFlipperConfig.PriceSource provider) {
@@ -142,7 +142,7 @@ final class StandaloneFlipperMarket implements AutoCloseable {
 
     private boolean usable() {
         StandaloneFlipperConfig.PriceSource provider = requestedProvider();
-        if (publishedSource != provider) return false;
+        if (publishedSource != provider || provider==StandaloneFlipperConfig.PriceSource.COPILOT_ONLY && publishedConnection==0) return false;
         long now = clock.getAsLong();
         if (isCopilot(provider) && publishedConnection>0 && !copilot.ready(publishedConnection, now / 1000)) return false;
         return updated > 0
@@ -621,6 +621,10 @@ final class StandaloneFlipperMarket implements AutoCloseable {
         CopilotPriceFeed.View view = wantsCopilot ? copilot.current(clock.getAsLong() / 1000) : null;
         JsonObject copilotData=view==null?null:copilotLatest(view.snapshot,clock.getAsLong()/1000);
         boolean fromCopilot=copilotData!=null && copilotData.size()>0;
+        if (provider==StandaloneFlipperConfig.PriceSource.COPILOT_ONLY && !fromCopilot) {
+            marketStatus = "Waiting for CoPilot prices";
+            return;
+        }
         attempts++;
         long started = System.nanoTime();
         JsonObject previousHour = cachedHour;

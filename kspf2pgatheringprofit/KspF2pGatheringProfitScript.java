@@ -137,6 +137,7 @@ public class KspF2pGatheringProfitScript extends KspBreakAwareScript
         hitpointsStartXp = skillXp(Skill.HITPOINTS);
         prayerStartXp = skillXp(Skill.PRAYER);
         KspF2pProfitBank.reset();
+        geController.configurePrices(config);
         geController.start();
         combatController.start(config, geController);
         processingController.start(geController);

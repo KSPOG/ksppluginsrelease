@@ -1021,7 +1021,7 @@ public class F2PProcessingFactoryScript extends KspBreakAwareScript
                 config.maxPriceRetries(),
                 buyPriceRetryByItem.getOrDefault(itemId, 0)));
             ProfitQuote retryQuote=activeRecipe==null?null:priceService.quote(activeRecipe,config,retry);
-            int price = retryQuote!=null && retryQuote.meets(config)?priceService.getBuyOfferPrice(itemId,config.buyMarkupPercent(),retry):-1;
+            int price = retryQuote!=null && retryQuote.meets(config)?priceService.getBuyOfferPrice(itemId,config.buyMarkupPercent(),retry, config.priceSource()):-1;
             if (price <= 0)
             {
                 continue;
@@ -1288,7 +1288,7 @@ public class F2PProcessingFactoryScript extends KspBreakAwareScript
             config.maxPriceRetries(),
             buyPriceRetryByItem.getOrDefault(itemId, 0)));
         ProfitQuote retryQuote=activeRecipe==null?null:priceService.quote(activeRecipe,config,retry);
-            int price = retryQuote!=null && retryQuote.meets(config)?priceService.getBuyOfferPrice(itemId,config.buyMarkupPercent(),retry):-1;
+            int price = retryQuote!=null && retryQuote.meets(config)?priceService.getBuyOfferPrice(itemId,config.buyMarkupPercent(),retry, config.priceSource()):-1;
         if (price <= 0)
         {
             log.warn("Unable to determine a buy price for {}", itemName);
@@ -2710,7 +2710,7 @@ public class F2PProcessingFactoryScript extends KspBreakAwareScript
 
             int soldThisOffer = Math.max(0, result.filledQuantity);
             int offerPrice = factorySellOfferPrices.getOrDefault(existingOffer,
-                offer == null ? priceService.getSellOfferPrice(itemId, config.sellDiscountPercent(), 0) : safeIntPrice(offer.getPrice()));
+                offer == null ? priceService.getSellOfferPrice(itemId, config.sellDiscountPercent(), 0, config.priceSource()) : safeIntPrice(offer.getPrice()));
 
             if (result.completed || result.cancelled)
             {
@@ -2836,7 +2836,7 @@ public class F2PProcessingFactoryScript extends KspBreakAwareScript
         }
 
         int retry = Math.max(0, sellPriceRetryByItem.getOrDefault(itemId, 0));
-        int price = priceService.getSellOfferPrice(itemId, config.sellDiscountPercent(), retry);
+        int price = priceService.getSellOfferPrice(itemId, config.sellDiscountPercent(), retry, config.priceSource());
         if (price <= 0)
         {
             return 0;
@@ -3145,7 +3145,7 @@ public class F2PProcessingFactoryScript extends KspBreakAwareScript
             }
 
             int itemId = priceService.getItemId(input.getItemName());
-            int price = priceService.getBuyOfferPrice(itemId, config.buyMarkupPercent(), 0);
+            int price = priceService.getBuyOfferPrice(itemId, config.buyMarkupPercent(), 0, config.priceSource());
             if (price <= 0)
             {
                 return Long.MAX_VALUE;
@@ -3379,7 +3379,7 @@ public class F2PProcessingFactoryScript extends KspBreakAwareScript
 
             int pendingCredit = Math.max(0, pendingCollectedBuyCredits.getOrDefault(itemId, 0));
             int stillNeeded = Math.max(0, entry.getValue() - pendingCredit);
-            int price = priceService.getBuyOfferPrice(itemId, config.buyMarkupPercent(), 0);
+            int price = priceService.getBuyOfferPrice(itemId, config.buyMarkupPercent(), 0, config.priceSource());
             required += (long) stillNeeded * Math.max(0, price);
         }
         required = applyPurchaseSafetyBuffer(required);
@@ -3704,7 +3704,7 @@ public class F2PProcessingFactoryScript extends KspBreakAwareScript
     {
         ProfitQuote retryQuote=activeRecipe==null?null:priceService.quote(activeRecipe,config,retryAttempt);
         if (retryQuote==null || !retryQuote.isValid() || retryQuote.getProfitPerUnit()<=0 || !retryQuote.meets(config)) return -1;
-        int calculated = priceService.getBuyOfferPrice(itemId, config.buyMarkupPercent(), retryAttempt);
+        int calculated = priceService.getBuyOfferPrice(itemId, config.buyMarkupPercent(), retryAttempt, config.priceSource());
         GrandExchangeOffer live = getOffer(slot);
         int current = live == null
             ? factoryBuyOfferPrices.getOrDefault(slot, -1)
@@ -3722,7 +3722,7 @@ public class F2PProcessingFactoryScript extends KspBreakAwareScript
 
     private int calculateSellReprice(int itemId, GrandExchangeSlots slot, int retryAttempt)
     {
-        int calculated = priceService.getSellOfferPrice(itemId, config.sellDiscountPercent(), retryAttempt);
+        int calculated = priceService.getSellOfferPrice(itemId, config.sellDiscountPercent(), retryAttempt, config.priceSource());
         GrandExchangeOffer live = getOffer(slot);
         int current = live == null
             ? factorySellOfferPrices.getOrDefault(slot, -1)

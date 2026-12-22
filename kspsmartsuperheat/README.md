@@ -2,6 +2,10 @@
 
 A Microbot plugin that checks the bank before selecting a Superheat Item route, consumes complete input batches you already own, liquidates supported bar stock before committing fresh cash, and auto-restocks profitable recipes through the Grand Exchange.
 
+## v0.2.7 — selectable market prices
+
+Choose CoPilot + Wiki fallback (default), CoPilot only, or OSRS Wiki only. Missing quotes from a strict source do not trigger trades using another provider. Restart after changing source.
+
 ## v0.2.6 — non-blocking market scans
 
 Smart Superheat no longer downloads the Wiki snapshot directly in its processing
@@ -100,7 +104,7 @@ by Microbot's `Rs2Bank.isOpen()`.
 
 ### Confirm the updated plugin is loaded
 
-The startup log must show **`KSP Smart Superheat v0.2.6 started`**. A log
+The startup log must show **`KSP Smart Superheat v0.2.7 started`**. A log
 showing `v0.1.8` means the old compiled/plugin-loader version is still running:
 the new GE-only fixes cannot affect that process. Update the installed Smart
 Superheat source/JAR from the `dev` branch, reload/recompile the plugin using

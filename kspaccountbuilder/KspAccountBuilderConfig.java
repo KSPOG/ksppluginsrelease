@@ -1,5 +1,7 @@
 package net.runelite.client.plugins.microbot.kspaccountbuilder;
 
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
+
 import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigInformation;
@@ -16,6 +18,12 @@ import net.runelite.client.config.Range;
 )
 public interface KspAccountBuilderConfig extends Config
 {
+
+    @ConfigItem(keyName = "priceSource", name = "Price Source",
+            description = "Choose public GE quotes: CoPilot with Wiki fallback, CoPilot only, or OSRS Wiki only. Re-start the plugin after changing the source to rebuild any in-progress plan; existing GE offers are not automatically cancelled.",
+            position = -100)
+    default KspGePrices.PriceSource priceSource() { return KspGePrices.PriceSource.FLIPPING_COPILOT; }
+
     String CONFIG_GROUP = "kspaccountbuilder";
 
     @ConfigItem(keyName = "orderedTaskQueue", name = "Ordered task queue",

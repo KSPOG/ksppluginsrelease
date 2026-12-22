@@ -63,8 +63,10 @@ final class BankSellerEngine implements AutoCloseable {
 
     Display display() { return display; }
 
+    private KspGePrices.PriceSource priceSource() { return KspGePrices.selected(config.priceSource()); }
+    private boolean priceAuthorized() { return priceSource()==KspGePrices.PriceSource.OSRS_WIKI || config.publicFeedEnabled(); }
     private boolean authorized() { return running && !Thread.currentThread().isInterrupted()
-            && config.publicFeedEnabled() && config.executeSales(); }
+            && priceAuthorized() && config.executeSales(); }
 
     void tick() {
         if (!running) return;
@@ -76,7 +78,7 @@ final class BankSellerEngine implements AutoCloseable {
                 loaded = true;
             }
             BankSellerClient.View v = client.read(false);
-            feed.tick(authorized() && !blocked && v != null && v.usable && v.nearGe);
+            feed.tick(authorized() && priceSource().usesCopilot() && !blocked && v != null && v.usable && v.nearGe);
             if (blocked) return;
             if (!authorized()) { status("Enable public data and automatic selling"); return; }
             if (v == null || !v.usable) { status("Waiting for a safe, supported world"); return; }
@@ -152,7 +154,7 @@ final class BankSellerEngine implements AutoCloseable {
         entry = first(SaleJournal.Phase.HELD);
         if (entry != null) {
             if (v.bankOpen && freshBank(v) && SaleBatch.canQueue(v, records.values()) && !v.prompt
-                    && feed.current(now()) != null) scan(v);
+                    && (priceSource().usesWiki() || feed.current(now()) != null)) scan(v);
             else beginDrain();
             return;
         }
@@ -664,11 +666,12 @@ final class BankSellerEngine implements AutoCloseable {
     }
     private long liveQuote(int id) { long time = now(); return quote(feed.current(time), id, time); }
     private long quote(CopilotPriceFeed.View data, int id, long time) {
-        if (data!=null) {
+        if (priceSource().usesCopilot() && data!=null) {
             CopilotMarketProtocol.Price observed=data.snapshot.prices.get(id);
             if (PriceQuote.from(observed,time,config.maxPriceAgeMinutes(),config.quickSell())!=null)
                 return SalePolicy.price(data.snapshot,id,time,config.maxPriceAgeMinutes(),config.quickSell(),config.minUnitPrice());
         }
+        if (!priceSource().usesWiki()) return 0;
         KspGePrices.Quote fallback=KspGePrices.wikiQuote(id,60L*config.maxPriceAgeMinutes());
         if (fallback==null) return 0;
         long price=config.quickSell()?fallback.sell:fallback.buy;

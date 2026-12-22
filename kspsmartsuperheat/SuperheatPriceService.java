@@ -6,28 +6,34 @@ import net.runelite.api.gameval.ItemID;
 
 import java.util.EnumSet;
 import java.util.Objects;
+import java.util.function.BiFunction;
 import java.util.function.IntFunction;
 
 /** Non-blocking, timestamp-validated quotes from the shared GE market service. */
 public final class SuperheatPriceService
 {
-    private final IntFunction<KspGePrices.Quote> market;
+    private final BiFunction<Integer,KspGePrices.PriceSource,KspGePrices.Quote> market;
 
     public SuperheatPriceService()
     {
-        this(KspGePrices::marketQuote);
+        this((id,source) -> KspGePrices.marketQuote(id,source));
     }
 
     // Package-private seam for deterministic market and fallback regression tests.
     SuperheatPriceService(IntFunction<KspGePrices.Quote> market)
     {
+        this((id,source) -> market.apply(id));
+    }
+
+    SuperheatPriceService(BiFunction<Integer,KspGePrices.PriceSource,KspGePrices.Quote> market)
+    {
         this.market = Objects.requireNonNull(market);
     }
 
     /** Starts the shared Copilot/Wiki worker before the bank is opened. */
-    void warmUp()
+    void warmUp(KspGePrices.PriceSource source)
     {
-        get(ItemID.NATURERUNE);
+        get(ItemID.NATURERUNE, source);
     }
 
     public SuperheatQuote quote(
@@ -40,12 +46,12 @@ public final class SuperheatPriceService
 
     SuperheatQuote quote(SuperheatRecipe recipe, KspSmartSuperheatConfig config, boolean freeFireRunes, int retry)
     {
-        KspGePrices.Quote primary = get(recipe.getPrimaryOreId());
-        KspGePrices.Quote output = get(recipe.getOutputId());
-        KspGePrices.Quote nature = get(ItemID.NATURERUNE);
-        KspGePrices.Quote secondary = recipe.hasSecondaryOre() ? get(recipe.getSecondaryOreId()) : null;
-        KspGePrices.Quote coal = recipe.getCoalPerBar() > 0 ? get(ItemID.COAL) : null;
-        KspGePrices.Quote fire = freeFireRunes ? null : get(ItemID.FIRERUNE);
+        KspGePrices.Quote primary = get(recipe.getPrimaryOreId(), config.priceSource());
+        KspGePrices.Quote output = get(recipe.getOutputId(), config.priceSource());
+        KspGePrices.Quote nature = get(ItemID.NATURERUNE, config.priceSource());
+        KspGePrices.Quote secondary = recipe.hasSecondaryOre() ? get(recipe.getSecondaryOreId(), config.priceSource()) : null;
+        KspGePrices.Quote coal = recipe.getCoalPerBar() > 0 ? get(ItemID.COAL, config.priceSource()) : null;
+        KspGePrices.Quote fire = freeFireRunes ? null : get(ItemID.FIRERUNE, config.priceSource());
 
         if (primary == null) return SuperheatQuote.invalid(recipe, "No live price for " + recipe.getPrimaryOreName(), freeFireRunes);
         if (output == null) return SuperheatQuote.invalid(recipe, "No live price for " + recipe.getOutputName(), freeFireRunes);
@@ -117,22 +123,24 @@ public final class SuperheatPriceService
         return (int) Math.min(5_000_000L, tax);
     }
 
-    public int buyOfferPrice(int itemId, int markupPercent, int retry)
+    public int buyOfferPrice(int itemId, int markupPercent, int retry, KspGePrices.PriceSource source)
     {
-        KspGePrices.Quote p = get(itemId);
+        KspGePrices.Quote p = get(itemId, source);
         return p == null ? -1 : KspGePrices.passiveBuy(p.sell, p.buy, markupPercent, retry);
     }
 
-    public int sellOfferPrice(int itemId, int discountPercent, int retry)
+    public int sellOfferPrice(int itemId, int discountPercent, int retry, KspGePrices.PriceSource source)
     {
-        KspGePrices.Quote p = get(itemId);
+        KspGePrices.Quote p = get(itemId, source);
         return p == null ? -1 : KspGePrices.passiveSell(p.sell, p.buy, discountPercent, retry);
     }
 
-    private KspGePrices.Quote get(int itemId)
+    private KspGePrices.Quote get(int itemId, KspGePrices.PriceSource source)
     {
-        KspGePrices.Quote quote = market.apply(itemId);
-        return quote != null && quote.source != null
+        KspGePrices.PriceSource choice=KspGePrices.selected(source);
+        KspGePrices.Quote quote = market.apply(itemId, choice);
+        return quote != null && (quote.source==KspGePrices.Source.COPILOT && choice.usesCopilot()
+                || quote.source==KspGePrices.Source.WIKI && choice.usesWiki())
                 && quote.fresh(System.currentTimeMillis() / 1000, KspGePrices.DEFAULT_MAX_AGE_SECONDS)
                 ? quote : null;
     }

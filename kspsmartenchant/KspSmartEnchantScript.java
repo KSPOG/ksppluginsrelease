@@ -158,9 +158,9 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
 
     private void scan() {
         if (!ensureBank() || !cleanInventory()) return;
-        prices.refresh();
+        prices.refresh(config);
         coins=total(COINS); batch=bankCraftable=0; quote=null;
-        if (!prices.available()) { waitFor("Live market data unavailable"); return; }
+        if (!prices.available(config)) { waitFor("Live market data unavailable"); return; }
         EnchantRecipe fixed=config.recipeSelection();
         boolean mem=members();
         if (fixed!=EnchantRecipe.AUTOMATIC && !fixed.available(magicLevel,mem)) {
@@ -225,7 +225,7 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
         if (batch==0) {
             if (!ensureStaff()) return;
             if (config.bankWholeInventory() && !cleanInventory()) return;
-            prices.refresh();
+            prices.refresh(config);
             EnchantQuote live=prices.quote(quote.recipe,weapon(),config);
             if (live==null || (!permitted(live) && !config.useLossMakingBankStock())) { state=SmartEnchantState.SCANNING_MARKET; return; }
             quote=live;
@@ -343,7 +343,7 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
     private void sell() {
         if (saleRecipe==null || !config.autoSellOutput()) { state=SmartEnchantState.SCANNING_MARKET; return; }
         if (!ensureBank()) return;
-        prices.refresh();
+        prices.refresh(config);
         int price=prices.sell(saleRecipe.outputId,config);
         if (price<=0) { saleRecipe=null; waitFor("Sale quote unavailable"); return; }
         int noted=Rs2ItemModel.getNotedId(saleRecipe.outputId);
@@ -367,7 +367,7 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
         if (quote==null || !config.buyMissingInputs()) { buys.clear(); state=SmartEnchantState.SCANNING_MARKET; return; }
         if (buys.isEmpty()) {
             if (!ensureBank() || !bankMode(true) || !ensureStaff()) return;
-            prices.refresh();
+            prices.refresh(config);
             EnchantQuote live=prices.quote(quote.recipe,weapon(),config);
             if (live==null || !permitted(live) || !live.recipe.available(magicLevel,members())) {
                 state=SmartEnchantState.SCANNING_MARKET; return;
@@ -473,7 +473,7 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
     }
 
     private void submitOrder(EnchantGeOrder o,GrandExchangeSlots intended) {
-        prices.refresh();
+        prices.refresh(config);
         if (o.buy) {
             EnchantQuote live=quote==null?null:prices.quote(quote.recipe,weapon(),config);
             if (!config.buyMissingInputs() || live==null || !permitted(live)
@@ -675,7 +675,7 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
     }
 
     private int modificationPrice(EnchantGeOrder o) {
-        prices.refresh();
+        prices.refresh(config);
         if (!o.buy) {
             if (!config.autoSellOutput() || (config.recipeSelection()!=EnchantRecipe.AUTOMATIC
                     && config.recipeSelection()!=o.saleRecipe)) return -1;

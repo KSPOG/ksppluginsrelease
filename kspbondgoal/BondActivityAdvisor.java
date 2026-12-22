@@ -1,5 +1,7 @@
 package net.runelite.client.plugins.microbot.kspbondgoal;
 
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -147,7 +149,7 @@ final class BondActivityAdvisor
             return;
         }
 
-        int naturePrice = price(NATURE_RUNE);
+        int naturePrice = price(NATURE_RUNE, true);
         int natureLimit4h = limit4h(NATURE_RUNE);
         if (naturePrice <= 0 || natureLimit4h <= 0)
         {
@@ -157,7 +159,7 @@ final class BondActivityAdvisor
         List<AlchOption> options = new ArrayList<>();
         for (int itemId : HIGH_ALCH_CANDIDATES)
         {
-            int buyPrice = price(itemId);
+            int buyPrice = price(itemId, true);
             int itemLimit4h = limit4h(itemId);
             if (buyPrice <= 0 || itemLimit4h <= 0)
             {
@@ -224,8 +226,8 @@ final class BondActivityAdvisor
             return;
         }
 
-        int winePrice = price(WINE_OF_ZAMORAK);
-        int lawPrice = price(LAW_RUNE);
+        int winePrice = price(WINE_OF_ZAMORAK, false);
+        int lawPrice = price(LAW_RUNE, true);
         if (winePrice <= 0 || lawPrice <= 0)
         {
             return;
@@ -265,7 +267,7 @@ final class BondActivityAdvisor
             return;
         }
 
-        int outputPrice = price(outputItemId);
+        int outputPrice = price(outputItemId, false);
         if (outputPrice <= 0)
         {
             return;
@@ -294,7 +296,7 @@ final class BondActivityAdvisor
             return;
         }
 
-        int outputPrice = price(outputItemId);
+        int outputPrice = price(outputItemId, false);
         if (outputPrice <= 0)
         {
             return;
@@ -310,7 +312,7 @@ final class BondActivityAdvisor
                 continue;
             }
 
-            int inputPrice = price(input.itemId);
+            int inputPrice = price(input.itemId, true);
             if (inputPrice <= 0)
             {
                 return;
@@ -367,10 +369,10 @@ final class BondActivityAdvisor
 
     private int level(Skill skill) { return skill == null ? 99 : client.getRealSkillLevel(skill); }
 
-    private int price(int itemId)
+    private int price(int itemId, boolean buying)
     {
-        long value = itemManager.getItemPrice(itemId);
-        return value <= 0L ? 0 : (int) Math.min(Integer.MAX_VALUE, value);
+        KspGePrices.Quote quote=KspGePrices.marketQuote(itemId,config.priceSource());
+        return quote==null?0:buying?quote.buy:quote.sell;
     }
 
     private long realizedSellPrice(int marketPrice) { return (long) marketPrice * config.saleRealizationPercent() / 100L; }

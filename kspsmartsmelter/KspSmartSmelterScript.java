@@ -935,7 +935,7 @@ public class KspSmartSmelterScript extends KspBreakAwareScript {
 
             String inputName = itemName(ids[i]);
             Microbot.status = "Placing GE buy: " + inputName;
-            if (!SmartSmelterGeTrader.placeBuy(ids[i], inputName, wanted)) {
+            if (!SmartSmelterGeTrader.placeBuy(ids[i], inputName, wanted, config.priceSource())) {
                 Microbot.status = "GE buy placement/verification failed: " + inputName;
                 lastPriceScan = 0L;
                 return;
@@ -1002,7 +1002,7 @@ public class KspSmartSmelterScript extends KspBreakAwareScript {
         }
 
         if (SmartSmelterGeTrader.placeSell(
-                route.getOutputId(), outputName, quantity)) {
+                route.getOutputId(), outputName, quantity, config.priceSource())) {
             state = SmartSmelterState.WAITING_FOR_OFFERS;
             Microbot.status = "Selling " + route.getOutputName();
             antiban.onGeWaitStart();

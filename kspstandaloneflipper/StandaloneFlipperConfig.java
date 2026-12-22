@@ -104,8 +104,9 @@ public interface StandaloneFlipperConfig extends Config {
     }
 
     enum PriceSource {
-        OSRS_WIKI("OSRS Wiki"),
-        FLIPPING_COPILOT("Flipping Copilot");
+        OSRS_WIKI("OSRS Wiki only"),
+        FLIPPING_COPILOT("CoPilot + Wiki fallback"),
+        COPILOT_ONLY("CoPilot only");
 
         private final String label;
         PriceSource(String label) { this.label = label; }
@@ -113,7 +114,7 @@ public interface StandaloneFlipperConfig extends Config {
     }
 
     @ConfigItem(keyName = "priceSource", name = "Price Source",
-            description = "Choose live prices from OSRS Wiki or the public Flipping Copilot feed (no account required). Wiki provides item metadata and historical volumes; if Copilot is unavailable, the entire validated market snapshot falls back to Wiki; missing individual Copilot rows are not mixed.",
+            description = "Choose the public CoPilot feed with optional Wiki fallback, or Wiki only. All modes still use Wiki item metadata and historical volume data. Strict CoPilot waits instead of falling back.",
             position = -1, section = marketSection)
     default PriceSource priceSource() {
         return PriceSource.FLIPPING_COPILOT;

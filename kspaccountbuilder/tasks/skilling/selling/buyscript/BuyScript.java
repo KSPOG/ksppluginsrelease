@@ -1946,7 +1946,9 @@ public class BuyScript extends KspManagedScript {
         Microbot.status = "Selling " + item.getName();
 
         int slotsBefore = Rs2GrandExchange.getAvailableSlotsCount();
-        boolean offered = Rs2GrandExchange.sellItem(item.getName(), item.getQuantity(), (int) Math.min(Integer.MAX_VALUE, (long) (this.getAdjustedSellPrice(item))));
+        int price = this.getAdjustedSellPrice(item);
+        if (price <= 0) { Microbot.status = "Waiting for selected market price"; return false; }
+        boolean offered = Rs2GrandExchange.sellItem(item.getName(), item.getQuantity(), price);
         if (offered && !waitForOfferCommit(slotsBefore)) offered = false;
 
         if (offered) {
@@ -2022,7 +2024,10 @@ public class BuyScript extends KspManagedScript {
             int oldPrice = (int) Math.min(Integer.MAX_VALUE, offer.getPrice());
             int newPrice = buyRepricing.candidate(itemId, oldPrice,
                     offer.getQuantitySold(), System.currentTimeMillis(), true);
-            if (newPrice <= 0) continue;
+            KspGePrices.Quote market=KspGePrices.marketQuote(itemId,gePriceSource());
+            if (market==null) continue;
+            newPrice=Math.min(newPrice,market.buy);
+            if (newPrice <= oldPrice) continue;
 
             String name = offer.getItemName();
             if (name == null || name.isBlank()) continue;
@@ -2571,34 +2576,15 @@ public class BuyScript extends KspManagedScript {
     private int getAdjustedSellPrice(Rs2ItemModel item) {
         if (item != null) {
             int id = item.getUnNotedId() > 0 ? item.getUnNotedId() : item.getId();
-            KspGePrices.Quote live=KspGePrices.marketQuote(id);
+            KspGePrices.Quote live=KspGePrices.marketQuote(id, gePriceSource());
             if (live!=null) return KspGePrices.passiveSell(live);
         }
-        int guidePrice = this.getGuidePrice(item);
-
-        if (guidePrice <= 0) {
-            return 1;
-        }
-
-        return Math.max(1, (int) ((long) guidePrice * 90L / 100L));
+        return 0;
     }
 
     private int getAdjustedBuyPrice(String itemName) {
-        KspGePrices.Quote market=KspGePrices.marketQuote(itemName);
-        if (market!=null) return KspGePrices.passiveBuy(market);
-        int base;
-        if (HAMMER_NAME.equalsIgnoreCase(itemName)) {
-            base = HAMMER_BUY_PRICE;
-        } else if (HARPOON_NAME.equalsIgnoreCase(itemName)) {
-            base = HARPOON_BUY_PRICE;
-        } else {
-            int guidePrice = this.getGuidePrice(itemName);
-            base = guidePrice <= 0
-                    ? 1
-                    : Math.max(1, (int) (((long) guidePrice * 110L + 99L) / 100L));
-        }
-
-        return base;
+        KspGePrices.Quote market=KspGePrices.marketQuote(itemName, gePriceSource());
+        return market==null?0:KspGePrices.passiveBuy(market);
     }
 
     private int getGuidePrice(String itemName) {
@@ -2619,7 +2605,7 @@ public class BuyScript extends KspManagedScript {
                 }
             }
 
-            return this.getGuidePrice(matches.get(0));
+            return 0; // Exact item names only.
         } catch (Exception ex) {
             this.debug("Unable to resolve guide price for {}: {}", itemName, ex.getMessage());
             return 1;
@@ -2627,13 +2613,13 @@ public class BuyScript extends KspManagedScript {
     }
 
     private int marketBuyPrice(int id) {
-        KspGePrices.Quote q=KspGePrices.marketQuote(id);
-        return q==null?Rs2GrandExchange.getPrice(id):q.buy;
+        KspGePrices.Quote q=KspGePrices.marketQuote(id, gePriceSource());
+        return q==null?0:q.buy;
     }
 
     private int marketSellPrice(int id) {
-        KspGePrices.Quote q=KspGePrices.marketQuote(id);
-        return q==null?Rs2GrandExchange.getPrice(id):q.sell;
+        KspGePrices.Quote q=KspGePrices.marketQuote(id, gePriceSource());
+        return q==null?0:q.sell;
     }
 
     private int getGuidePrice(ItemPrice itemPrice) {
@@ -2647,8 +2633,7 @@ public class BuyScript extends KspManagedScript {
             return gePrice;
         }
 
-        long guidePrice = itemPrice.getPrice();
-        return guidePrice <= 0L ? 1 : (int) Math.min(Integer.MAX_VALUE, guidePrice);
+        return 0;
     }
 
     private int getGuidePrice(Rs2ItemModel item) {
@@ -2676,13 +2661,7 @@ public class BuyScript extends KspManagedScript {
             return gePrice;
         }
 
-        long itemModelPrice = item.getPrice();
-
-        if (itemModelPrice > 0L) {
-            return (int) Math.min(Integer.MAX_VALUE, itemModelPrice);
-        }
-
-        return this.getGuidePrice(item.getName());
+        return 0;
     }
 
     private WorldPoint getAreaCenter() {

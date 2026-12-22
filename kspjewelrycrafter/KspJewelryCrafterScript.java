@@ -1148,7 +1148,7 @@ public class KspJewelryCrafterScript extends KspBreakAwareScript
         if (hasCompletedGeOffers() && !collectAllCompletedOffers(false)) return;
         qty = Rs2Inventory.itemQuantity(output, true);
         int itemId = prices.getItemId(output);
-        int price = prices.sellOfferPrice(output, config.sellDiscountPercent(), geRetry);
+        int price = prices.sellOfferPrice(output, config.sellDiscountPercent(), geRetry, config.priceSource());
         if (qty <= 0 || itemId <= 0 || price <= 0) { status = "Unable to price/prepare output sale"; return; }
         if (!placeSellOfferSafely(output, qty, price)) return;
         GrandExchangeSlots slot = findOfferSlot(itemId, GrandExchangeAction.SELL);
@@ -1217,7 +1217,7 @@ public class KspJewelryCrafterScript extends KspBreakAwareScript
     {
         if (order.retry >= config.maxOfferRetries()) { order.placedAt = System.currentTimeMillis(); status = "Waiting at final buy price: " + order.itemName; return true; }
         int nextRetry = order.retry + 1;
-        int price = prices.buyOfferPrice(order.itemName, config.buyMarkupPercent(), nextRetry);
+        int price = prices.buyOfferPrice(order.itemName, config.buyMarkupPercent(), nextRetry, config.priceSource());
         OfferSnapshot observed = getOfferSnapshot(order.slot);
         JewelryQuote retryQuote = activeRecipe == null ? null : prices.quote(activeRecipe, config, nextRetry);
         long cash = Math.max(0L,(long)Rs2Inventory.itemQuantity("Coins",true)-config.reserveCoins());
@@ -1225,7 +1225,7 @@ public class KspJewelryCrafterScript extends KspBreakAwareScript
         for (BuyOrder other : buyQueue)
         {
             if (other == order || other.completed || other.failed || other.slot != null) continue;
-            int unit = prices.buyOfferPrice(other.itemName, config.buyMarkupPercent(), other.retry);
+            int unit = prices.buyOfferPrice(other.itemName, config.buyMarkupPercent(), other.retry, config.priceSource());
             if (unit <= 0) { queued = Long.MAX_VALUE; break; }
             queued += (long) other.remaining * unit;
         }
@@ -1252,7 +1252,7 @@ public class KspJewelryCrafterScript extends KspBreakAwareScript
             if (order.completed || order.failed || order.slot != null || order.remaining <= 0) continue;
             GrandExchangeSlots slot = freeSlots.get(slotIndex++);
             int itemId = prices.getItemId(order.itemName);
-            int price = prices.buyOfferPrice(order.itemName, config.buyMarkupPercent(), order.retry);
+            int price = prices.buyOfferPrice(order.itemName, config.buyMarkupPercent(), order.retry, config.priceSource());
             JewelryQuote plan=prices.quote(activeRecipe,config,order.retry);
             if (!plan.meets(config)) { order.failed=true; status="Input offer blocked by profit gate"; continue; }
             if (itemId <= 0 || price <= 0) { order.failed = true; status = "No reliable buy price for " + order.itemName; continue; }
@@ -1526,7 +1526,7 @@ public class KspJewelryCrafterScript extends KspBreakAwareScript
                 return true;
             }
             int nextRetry = geRetry + 1;
-            int price = prices.sellOfferPrice(pendingOffer.itemName, config.sellDiscountPercent(), nextRetry);
+            int price = prices.sellOfferPrice(pendingOffer.itemName, config.sellDiscountPercent(), nextRetry, config.priceSource());
             if (price >= offer.price) price = -1;
             if (price <= 0) { pendingOffer.placedAt = System.currentTimeMillis(); status = "No updated sell price - keeping offer"; return true; }
             if (!modifyGeOffer(slot, price)) return true;

@@ -1,5 +1,7 @@
 package net.runelite.client.plugins.microbot.kspkebabbuyer;
 
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
+
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.GameObject;
 import net.runelite.api.coords.WorldPoint;
@@ -78,7 +80,9 @@ public class KspKebabBuyerScript extends KspBreakAwareScript
     private long nextWithdrawAttemptAt;
     private long nextBankCloseAttemptAt;
     private boolean bankTripHadKebabs;
+    @javax.inject.Inject private KspKebabBuyerConfig config;
     private long lastPriceRefreshAt;
+    private KspGePrices.PriceSource lastPriceSource;
     private long nextTalkAttemptAt;
     private long nextDialogueActionAt;
     private long purchaseOptionSelectedAt;
@@ -781,15 +785,14 @@ public class KspKebabBuyerScript extends KspBreakAwareScript
     private void refreshPriceIfNeeded()
     {
         long now = System.currentTimeMillis();
-        if (now - lastPriceRefreshAt < PRICE_REFRESH_MS)
+        if (lastPriceSource==KspGePrices.selected(config.priceSource()) && now - lastPriceRefreshAt < (kebabGePrice>0?PRICE_REFRESH_MS:3_000L))
         {
             return;
         }
 
-        long livePrice = Microbot.getClientThread()
-                .runOnClientThreadOptional(() -> (long) Microbot.getItemManager().getItemPrice(KEBAB_ID))
-                .orElse(0L);
-        kebabGePrice = livePrice <= 0L ? 0 : (int) Math.min(Integer.MAX_VALUE, livePrice);
+        lastPriceSource=KspGePrices.selected(config.priceSource());
+        KspGePrices.Quote quote=KspGePrices.marketQuote(KEBAB_ID,lastPriceSource);
+        kebabGePrice=quote==null?0:quote.sell;
         lastPriceRefreshAt = now;
     }
 

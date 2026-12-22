@@ -49,7 +49,7 @@ public final class SmartRouteSelector {
                 }
             }
 
-            RouteQuote quote = quote(route);
+            RouteQuote quote = quote(route, config.priceSource());
             if (quote == null) {
                 continue;
             }
@@ -76,7 +76,7 @@ public final class SmartRouteSelector {
         return quotes;
     }
 
-    private static RouteQuote quote(SmeltRoute route) {
+    private static RouteQuote quote(SmeltRoute route, KspGePrices.PriceSource source) {
         double inputCost = 0;
         int liquidity = Integer.MAX_VALUE;
 
@@ -84,7 +84,7 @@ public final class SmartRouteSelector {
         int[] quantities = route.getInputQuantities();
 
         for (int i = 0; i < ids.length; i++) {
-            WikiPrice price = KspGePrices.passiveRealTimePrices(ids[i]);
+            WikiPrice price = KspGePrices.passiveRealTimePrices(ids[i], source);
             if (price == null || price.buyPrice <= 0) {
                 return null;
             }
@@ -94,7 +94,7 @@ public final class SmartRouteSelector {
             }
         }
 
-        WikiPrice output = KspGePrices.passiveRealTimePrices(route.getOutputId());
+        WikiPrice output = KspGePrices.passiveRealTimePrices(route.getOutputId(), source);
         if (output == null || output.sellPrice <= 0 || inputCost <= 0) {
             return null;
         }

@@ -37,7 +37,7 @@ import org.slf4j.LoggerFactory;
         isExternal = PluginConstants.IS_EXTERNAL
 )
 public final class CopilotPricePlugin extends Plugin {
-    public static final String VERSION = "0.0.3";
+    public static final String VERSION = "0.0.4";
     private static final Logger LOG = LoggerFactory.getLogger(CopilotPricePlugin.class);
 
     @Inject private Client client;
@@ -149,8 +149,9 @@ public final class CopilotPricePlugin extends Plugin {
     private Display getDisplay(Session current) {
         boolean open = current.reader.geOpen();
         boolean supported = open && current.reader.supportedWorld();
-        boolean enabled = config.publicFeedEnabled();
-        current.feedWanted = supported && enabled;
+        KspGePrices.PriceSource selected=KspGePrices.selected(config.priceSource());
+        boolean enabled = selected==KspGePrices.PriceSource.OSRS_WIKI || config.publicFeedEnabled();
+        current.feedWanted = supported && enabled && selected.usesCopilot();
         if (!open) return Display.EMPTY;
         if (!supported) return new Display(null, null, -1, "Unsupported market", true);
         OfferContext context = current.reader.read();
@@ -158,27 +159,27 @@ public final class CopilotPricePlugin extends Plugin {
         if (!context.eligible()) return new Display(context, null, -1, "Members item on F2P world", true);
         if (!enabled) return new Display(context, null, -1, "Enable public data in settings", true);
         long now = Instant.now().getEpochSecond();
-        CopilotPriceFeed.View view = current.feed.current(now);
+        CopilotPriceFeed.View view = selected.usesCopilot()?current.feed.current(now):null;
         CopilotMarketProtocol.Price price = view==null?null:view.snapshot.prices.get(context.itemId);
         PriceQuote quote = PriceQuote.from(price, now, config.maxPriceAgeMinutes(),
                 config.pricingMode() == CopilotPriceConfig.PricingMode.QUICK_TRADE);
         long connection=view==null?-2:view.connection;
         String source="Live public market data";
-        if (quote==null) {
+        if (quote==null && selected.usesWiki()) {
             KspGePrices.Quote fallback=KspGePrices.wikiQuote(context.itemId,60L*config.maxPriceAgeMinutes());
             if (fallback!=null) {
                 quote=PriceQuote.from(new CopilotMarketProtocol.Price(fallback.sell,fallback.buy,fallback.sellTime,fallback.buyTime),
                     now,config.maxPriceAgeMinutes(),config.pricingMode()==CopilotPriceConfig.PricingMode.QUICK_TRADE);
-                connection=-2; source="OSRS Wiki fallback";
+                connection=-2; source=selected==KspGePrices.PriceSource.OSRS_WIKI?"OSRS Wiki":"OSRS Wiki fallback";
             }
         }
-        if (quote==null) return new Display(context,null,connection,"Waiting for fresh Copilot / Wiki quote",true);
+        if (quote==null) return new Display(context,null,connection,"Waiting for " + selected + " quote",true);
         boolean fits = !context.pricePrompt || current.reader.supportsCurrentPrice(quote.forSide(context.sell));
         return new Display(context, quote, connection, fits ? source : "Price exceeds prompt range", true, fits);
     }
 
     private void fill(Session expectedSession, Display requested) {
-        if (session != expectedSession || !config.publicFeedEnabled() || !requested.canFill()) return;
+        if (session != expectedSession || !(KspGePrices.selected(config.priceSource())==KspGePrices.PriceSource.OSRS_WIKI || config.publicFeedEnabled()) || !requested.canFill()) return;
         Display live = getDisplay(expectedSession);
         if (!live.canFill() || live.connection != requested.connection || !requested.context.canFill(live.context)) return;
         long requestedPrice = requested.quote.forSide(requested.context.sell);

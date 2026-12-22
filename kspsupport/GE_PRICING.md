@@ -46,3 +46,43 @@ and is unchanged.
 These calculations use observed low/high trades, not Copilot's personalised
 per-item price API. Passive orders may fill slowly or not at all. Existing
 saved quick-trade settings and configured initial offsets remain intact.
+
+
+## Per-plugin Price Source
+
+Every GE-price consumer now exposes its own `Price Source` dropdown:
+
+- **CoPilot + Wiki fallback** (recommended/default): validated public CoPilot prices first, fresh Wiki prices otherwise.
+- **CoPilot only**: no Wiki live-price fallback; unpriced items cannot be traded.
+- **OSRS Wiki only**: no CoPilot price lookup for that consumer; waits if Wiki cannot supply a valid quote.
+
+Existing Standalone Flipper values `FLIPPING_COPILOT` and `OSRS_WIKI` retain their meaning.
+Standalone uses one coherent provider snapshot at a time; the other processing
+plugins may use a complete CoPilot or Wiki pair per item. Wiki item mappings,
+trade limits and historical volumes are metadata and may remain necessary
+even in CoPilot-only mode. Price Suggestor and Bank Seller keep their existing
+CoPilot public-data permission switch; Wiki-only does not need that permission.
+Automatic selling still requires separate explicit opt-in.
+
+The original GE Flipper (recommendation follower) additionally retains **CoPilot
+recommendation** as its default. Selecting an alternative price source changes
+only a verified numeric price prompt; it never changes the suggested item or
+quantity, and refuses a price that worsens the recommended buy/sell price.
+It still requires the installed Copilot recommendation plugin.
+
+Switch source between cycles with the plugin stopped/restarted to rebuild
+any uncommitted recipe/order plan. Existing live GE orders and collection
+journals are preserved; changing a source is not an instruction to cancel
+them. Strict modes refuse missing quotes rather than substitute RuneLite
+guide prices. Existing valuation-only Kebab Buyer, Mug Filler, Wine Grabber,
+GE Looter and Bond Goal use the selected market for their GP estimates;
+their actual collection/shop behavior is unchanged. For conservative estimates,
+inputs use recent high and outputs recent low, rather than projected passive
+offer prices.
+
+Included: Smart Enchant, Smart Superheat, Smart Smelter, Jewelry Crafter,
+AIO Factory, Bones to Bananas, F2P Gathering Profit, F2P High Alch Trader,
+Account Builder, F2P Clue Solver, Bank Seller, Price Suggestor, Standalone
+GE Flipper, the original GE Flipper, Bond Goal, GE Looter, Kebab Buyer,
+Mug Filler and Wine Grabber. Movement/banking-only users of the GE area
+(Autorun, Verified Bank and Local Mule) do not consume market prices.

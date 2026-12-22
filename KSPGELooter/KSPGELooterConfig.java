@@ -1,5 +1,7 @@
 package net.runelite.client.plugins.microbot.KSPGELooter;
 
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
+
 
 import net.runelite.client.plugins.microbot.kspsupport.KspBreakConfig;
 import net.runelite.client.config.Config;
@@ -11,6 +13,12 @@ import net.runelite.client.plugins.microbot.kspmule.KspMuleConfig;
 
 @ConfigGroup("KSPGELooter")
 public interface KSPGELooterConfig extends Config, KspMuleConfig, KspBreakConfig {
+
+    @ConfigItem(keyName = "priceSource", name = "Price Source",
+            description = "Choose public GE quotes: CoPilot with Wiki fallback, CoPilot only, or OSRS Wiki only. Re-start the plugin after changing the source to rebuild any in-progress plan; existing GE offers are not automatically cancelled.",
+            position = -100)
+    default KspGePrices.PriceSource priceSource() { return KspGePrices.PriceSource.FLIPPING_COPILOT; }
+
     int MIN_CLICK_DELAY_MS = 1;
     int MAX_CLICK_DELAY_MS = 250;
     int MAX_RETURN_DELAY_SECONDS = 300;
