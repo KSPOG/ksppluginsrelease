@@ -2,36 +2,33 @@ package net.runelite.client.plugins.microbot.kspsmartsuperheat;
 
 import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
 
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
-import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.gameval.ItemID;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.time.Duration;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.Map;
+import java.util.EnumSet;
+import java.util.Objects;
+import java.util.function.IntFunction;
 
-@Slf4j
+/** Non-blocking, timestamp-validated quotes from the shared GE market service. */
 public final class SuperheatPriceService
 {
-    private static final String LATEST_URL = "https://prices.runescape.wiki/api/v1/osrs/latest";
-    private static final long REFRESH_MS = 60_000L;
-    private static final long FAILURE_RETRY_MS = 10_000L;
-    private static final long MAX_STALE_MS = 120_000L;
+    private final IntFunction<KspGePrices.Quote> market;
 
-    private static final HttpClient HTTP = HttpClient.newBuilder()
-        .connectTimeout(Duration.ofSeconds(4))
-        .build();
+    public SuperheatPriceService()
+    {
+        this(KspGePrices::marketQuote);
+    }
 
-    private static volatile Map<Integer, MarketPrice> snapshot = Collections.emptyMap();
-    private static volatile long lastSuccessAt;
-    private static volatile long nextRefreshAt;
+    // Package-private seam for deterministic market and fallback regression tests.
+    SuperheatPriceService(IntFunction<KspGePrices.Quote> market)
+    {
+        this.market = Objects.requireNonNull(market);
+    }
+
+    /** Starts the shared Copilot/Wiki worker before the bank is opened. */
+    void warmUp()
+    {
+        get(ItemID.NATURERUNE);
+    }
 
     public SuperheatQuote quote(
         SuperheatRecipe recipe,
@@ -43,18 +40,16 @@ public final class SuperheatPriceService
 
     SuperheatQuote quote(SuperheatRecipe recipe, KspSmartSuperheatConfig config, boolean freeFireRunes, int retry)
     {
-        MarketPrice primary = get(recipe.getPrimaryOreId());
-        MarketPrice output = get(recipe.getOutputId());
-        MarketPrice nature = get(ItemID.NATURERUNE);
+        KspGePrices.Quote primary = get(recipe.getPrimaryOreId());
+        KspGePrices.Quote output = get(recipe.getOutputId());
+        KspGePrices.Quote nature = get(ItemID.NATURERUNE);
+        KspGePrices.Quote secondary = recipe.hasSecondaryOre() ? get(recipe.getSecondaryOreId()) : null;
+        KspGePrices.Quote coal = recipe.getCoalPerBar() > 0 ? get(ItemID.COAL) : null;
+        KspGePrices.Quote fire = freeFireRunes ? null : get(ItemID.FIRERUNE);
 
         if (primary == null) return SuperheatQuote.invalid(recipe, "No live price for " + recipe.getPrimaryOreName(), freeFireRunes);
         if (output == null) return SuperheatQuote.invalid(recipe, "No live price for " + recipe.getOutputName(), freeFireRunes);
         if (nature == null) return SuperheatQuote.invalid(recipe, "No live price for Nature rune", freeFireRunes);
-
-        MarketPrice secondary = recipe.hasSecondaryOre() ? get(recipe.getSecondaryOreId()) : null;
-        MarketPrice coal = recipe.getCoalPerBar() > 0 ? get(ItemID.COAL) : null;
-        MarketPrice fire = freeFireRunes ? null : get(ItemID.FIRERUNE);
-
         if (recipe.hasSecondaryOre() && secondary == null)
             return SuperheatQuote.invalid(recipe, "No live price for " + recipe.getSecondaryOreName(), freeFireRunes);
         if (recipe.getCoalPerBar() > 0 && coal == null)
@@ -62,12 +57,12 @@ public final class SuperheatPriceService
         if (!freeFireRunes && fire == null)
             return SuperheatQuote.invalid(recipe, "No live price for Fire rune", false);
 
-        int primaryBuy = KspGePrices.passiveBuy(primary.low, primary.high, config.buyMarkupPercent(), retry);
-        int secondaryBuy = secondary == null ? 0 : KspGePrices.passiveBuy(secondary.low, secondary.high, config.buyMarkupPercent(), retry);
-        int coalBuy = coal == null ? 0 : KspGePrices.passiveBuy(coal.low, coal.high, config.buyMarkupPercent(), retry);
-        int natureBuy = KspGePrices.passiveBuy(nature.low, nature.high, config.buyMarkupPercent(), retry);
-        int fireBuy = fire == null ? 0 : KspGePrices.passiveBuy(fire.low, fire.high, config.buyMarkupPercent(), retry);
-        int outputSell = KspGePrices.passiveSell(output.low, output.high, config.sellDiscountPercent(), retry);
+        int primaryBuy = KspGePrices.passiveBuy(primary.sell, primary.buy, config.buyMarkupPercent(), retry);
+        int secondaryBuy = secondary == null ? 0 : KspGePrices.passiveBuy(secondary.sell, secondary.buy, config.buyMarkupPercent(), retry);
+        int coalBuy = coal == null ? 0 : KspGePrices.passiveBuy(coal.sell, coal.buy, config.buyMarkupPercent(), retry);
+        int natureBuy = KspGePrices.passiveBuy(nature.sell, nature.buy, config.buyMarkupPercent(), retry);
+        int fireBuy = fire == null ? 0 : KspGePrices.passiveBuy(fire.sell, fire.buy, config.buyMarkupPercent(), retry);
+        int outputSell = KspGePrices.passiveSell(output.sell, output.buy, config.sellDiscountPercent(), retry);
 
         long inputCostLong = (long) primaryBuy * recipe.getPrimaryOrePerBar();
         inputCostLong += (long) secondaryBuy * recipe.getSecondaryOrePerBar();
@@ -103,11 +98,10 @@ public final class SuperheatPriceService
             profit,
             roi,
             batchSize,
-            projectedGpHour
+            projectedGpHour,
+            sources(primary, output, nature, secondary, coal, fire)
         );
     }
-
-    public long getLastSuccessAt() { return lastSuccessAt; }
 
     private static int calculateBatchSize(SuperheatRecipe recipe, boolean freeFireRunes)
     {
@@ -125,97 +119,31 @@ public final class SuperheatPriceService
 
     public int buyOfferPrice(int itemId, int markupPercent, int retry)
     {
-        MarketPrice p = get(itemId);
-        return p == null ? -1 : KspGePrices.passiveBuy(p.low, p.high, markupPercent, retry);
+        KspGePrices.Quote p = get(itemId);
+        return p == null ? -1 : KspGePrices.passiveBuy(p.sell, p.buy, markupPercent, retry);
     }
 
     public int sellOfferPrice(int itemId, int discountPercent, int retry)
     {
-        MarketPrice p = get(itemId);
-        return p == null ? -1 : KspGePrices.passiveSell(p.low, p.high, discountPercent, retry);
+        KspGePrices.Quote p = get(itemId);
+        return p == null ? -1 : KspGePrices.passiveSell(p.sell, p.buy, discountPercent, retry);
     }
 
-    private static MarketPrice get(int itemId)
+    private KspGePrices.Quote get(int itemId)
     {
-        KspGePrices.Quote live=KspGePrices.copilotQuote(itemId);
-        if (live!=null) return new MarketPrice(live.buy,live.sell);
-        long now = System.currentTimeMillis();
-        if (now >= nextRefreshAt)
-        {
-            refresh(now);
-        }
-
-        if (lastSuccessAt <= 0 || now - lastSuccessAt > MAX_STALE_MS)
-        {
-            return null;
-        }
-
-        return snapshot.get(itemId);
+        KspGePrices.Quote quote = market.apply(itemId);
+        return quote != null && quote.source != null
+                && quote.fresh(System.currentTimeMillis() / 1000, KspGePrices.DEFAULT_MAX_AGE_SECONDS)
+                ? quote : null;
     }
 
-    private static synchronized void refresh(long now)
+    private static String sources(KspGePrices.Quote... quotes)
     {
-        if (now < nextRefreshAt) return;
-        nextRefreshAt = now + FAILURE_RETRY_MS;
-
-        try
-        {
-            HttpRequest request = HttpRequest.newBuilder(URI.create(LATEST_URL))
-                .timeout(Duration.ofSeconds(5))
-                .header("User-Agent", "KSP-Smart-Superheat/1.0.0 (KSPOG)")
-                .GET()
-                .build();
-
-            HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() != 200)
-            {
-                throw new IllegalStateException("HTTP " + response.statusCode());
-            }
-
-            JsonObject root = new JsonParser().parse(response.body()).getAsJsonObject();
-            JsonObject data = root.getAsJsonObject("data");
-            if (data == null || data.entrySet().isEmpty())
-            {
-                throw new IllegalStateException("empty price response");
-            }
-
-            Map<Integer, MarketPrice> fresh = new HashMap<>();
-            for (Map.Entry<String, JsonElement> entry : data.entrySet())
-            {
-                try
-                {
-                    JsonObject item = entry.getValue().getAsJsonObject();
-                    int high = positive(item, "high");
-                    int low = positive(item, "low");
-                    if (low > 0 && high >= low)
-                    {
-                        fresh.put(Integer.parseInt(entry.getKey()), new MarketPrice(high, low));
-                    }
-                }
-                catch (RuntimeException ignored)
-                {
-                }
-            }
-
-            if (fresh.isEmpty())
-            {
-                throw new IllegalStateException("no two-sided prices");
-            }
-
-            snapshot = Collections.unmodifiableMap(fresh);
-            lastSuccessAt = System.currentTimeMillis();
-            nextRefreshAt = lastSuccessAt + REFRESH_MS;
-        }
-        catch (Exception ex)
-        {
-            log.warn("KSP Smart Superheat price refresh failed: {}", ex.getMessage());
-        }
-    }
-
-    private static int positive(JsonObject object, String key)
-    {
-        JsonElement value = object.get(key);
-        return value == null || value.isJsonNull() ? -1 : value.getAsInt();
+        EnumSet<KspGePrices.Source> sources = EnumSet.noneOf(KspGePrices.Source.class);
+        for (KspGePrices.Quote quote : quotes)
+            if (quote != null) sources.add(quote.source);
+        if (sources.size() > 1) return "CoPilot + Wiki";
+        return sources.contains(KspGePrices.Source.COPILOT) ? "CoPilot" : "Wiki";
     }
 
     private static int clampInt(long value)
@@ -223,17 +151,5 @@ public final class SuperheatPriceService
         if (value > Integer.MAX_VALUE) return Integer.MAX_VALUE;
         if (value < Integer.MIN_VALUE) return Integer.MIN_VALUE;
         return (int) value;
-    }
-
-    private static final class MarketPrice
-    {
-        private final int high;
-        private final int low;
-
-        private MarketPrice(int high, int low)
-        {
-            this.high = high;
-            this.low = low;
-        }
     }
 }

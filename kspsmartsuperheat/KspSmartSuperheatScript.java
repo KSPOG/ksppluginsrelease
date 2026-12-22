@@ -50,6 +50,8 @@ public class KspSmartSuperheatScript extends KspBreakAwareScript
     private volatile SuperheatRecipe activeRecipe;
     private volatile SuperheatQuote activeQuote;
     private volatile SuperheatQuote marketPreview;
+    private volatile String marketIssue = "";
+    private volatile int validMarketQuotes, unavailableMarketQuotes;
     private volatile boolean freeFireRunes;
     private volatile long startedAt, nextScanAt, barsMade, estimatedProfit, magicXp;
     private volatile double smithingXp;
@@ -62,6 +64,8 @@ public class KspSmartSuperheatScript extends KspBreakAwareScript
     private int castFailures;
     private long lastGeWalkAttemptAt;
     private boolean geWalkOwned;
+    private long lastMarketWaitLogAt;
+    private String lastMarketWaitSummary;
 
     public boolean run(KspSmartSuperheatConfig config)
     {
@@ -71,6 +75,8 @@ public class KspSmartSuperheatScript extends KspBreakAwareScript
         activeRecipe = null;
         activeQuote = null;
         marketPreview = null;
+        marketIssue = "";
+        validMarketQuotes = unavailableMarketQuotes = 0;
         saleRecipe = null;
         freeFireRunes = false;
         startedAt = System.currentTimeMillis();
@@ -83,6 +89,8 @@ public class KspSmartSuperheatScript extends KspBreakAwareScript
         geOrder = null;
         lastGeWalkAttemptAt = 0L;
         geWalkOwned = false;
+        lastMarketWaitLogAt = 0L;
+        lastMarketWaitSummary = null;
         mainScheduledFuture = scheduledExecutorService.scheduleWithFixedDelay(() -> {
             try { if (super.run() && Microbot.isLoggedIn()) tick(); }
             catch (Exception e)
@@ -148,6 +156,7 @@ public class KspSmartSuperheatScript extends KspBreakAwareScript
             case CASTING: cast(); break;
             case SELLING_OUTPUT: sell(); break;
             case RESTOCKING: restock(); break;
+            case WAITING_FOR_MARKET:
             case WAITING_FOR_PROFIT: if (System.currentTimeMillis() >= nextScanAt) state = SmartSuperheatState.SCANNING_MARKET; break;
             default: break;
         }
@@ -187,7 +196,8 @@ public class KspSmartSuperheatScript extends KspBreakAwareScript
     {
         if (level(Skill.MAGIC) < 43) { state = SmartSuperheatState.ERROR; status = "43 Magic required"; return; }
         state = SmartSuperheatState.SCANNING_MARKET;
-        status = "Checking bank and market";
+        status = "Requesting live market prices";
+        prices.warmUp();
     }
 
     private void scan()
@@ -196,6 +206,7 @@ public class KspSmartSuperheatScript extends KspBreakAwareScript
         // declaring "No profitable recipe" before Rs2Bank has a current view of existing inputs.
         if (!ensureBank()) return;
 
+        status = "Reading bank and skill levels";
         int smithing = level(Skill.SMITHING);
         freeFireRunes = freeFire();
         refreshOutputStock();
@@ -204,10 +215,12 @@ public class KspSmartSuperheatScript extends KspBreakAwareScript
         currentBatchTarget = 0;
         craftableBarsInBank = 0;
         marketPreview = null;
+        marketIssue = "";
+        validMarketQuotes = unavailableMarketQuotes = 0;
+        status = "Evaluating live market prices";
 
         SuperheatQuote bestMarket = null;
         SuperheatQuote bestObserved = null;
-        int validQuotes = 0, unavailableQuotes = 0;
         SuperheatQuote bestBanked = null;
         int bestBankedCount = 0;
         String firstInvalidReason = null;
@@ -230,17 +243,25 @@ public class KspSmartSuperheatScript extends KspBreakAwareScript
             if (selected != null && selected != r) continue;
             if (r.getSmithingLevel() > smithing || (r.isMembersOnly() && !members())) continue;
 
+            status = "Evaluating " + r.getOutputName();
             SuperheatQuote q = prices.quote(r, config, freeFireRunes);
             if (!q.isValid())
             {
-                unavailableQuotes++;
-                if (firstInvalidReason == null || firstInvalidReason.isEmpty()) firstInvalidReason = q.getReason();
+                unavailableMarketQuotes++;
+                if (firstInvalidReason == null)
+                {
+                    firstInvalidReason = q.getReason();
+                    marketIssue = firstInvalidReason;
+                }
                 continue;
             }
 
-            validQuotes++;
+            validMarketQuotes++;
             if (bestObserved == null || q.getProjectedGpHour() > bestObserved.getProjectedGpHour())
+            {
                 bestObserved = q;
+                marketPreview = q;
+            }
             log.debug("Smart Superheat market | bar={} profit={} roi={} projectedGpHour={} meetsGate={} freeFire={}",
                     r.getOutputName(), q.getProfitPerBar(), q.getRoiPercent(), q.getProjectedGpHour(), q.meets(config), freeFireRunes);
 
@@ -293,20 +314,27 @@ public class KspSmartSuperheatScript extends KspBreakAwareScript
 
             activeRecipe = null;
             activeQuote = null;
-            state = SmartSuperheatState.WAITING_FOR_PROFIT;
+            state = unavailableMarketQuotes > 0 ? SmartSuperheatState.WAITING_FOR_MARKET : SmartSuperheatState.WAITING_FOR_PROFIT;
             marketPreview = bestObserved;
             status = bestObserved != null
-                ? "Best route below profit gate"
-                : firstInvalidReason != null ? "Price data unavailable: " + firstInvalidReason
-                : "No eligible recipe";
-            log.info("Smart Superheat waiting | validQuotes={} unavailableQuotes={} bestBar={} profit={} roi={} projectedGpHour={} minProfit={} minRoi={} minGpHour={} coins={} spendable={} maxSpendPct={} freeFire={} unavailableReason={}",
-                    validQuotes, unavailableQuotes, bestObserved == null ? "-" : bestObserved.getRecipe().getOutputName(),
-                    bestObserved == null ? "-" : bestObserved.getProfitPerBar(),
-                    bestObserved == null ? "-" : bestObserved.getRoiPercent(),
-                    bestObserved == null ? "-" : bestObserved.getProjectedGpHour(),
-                    config.minProfitPerBar(), config.minRoiPercent(), config.minProjectedGpHour(),
-                    coins, spendableCoins, config.maxSpendPercent(), freeFireRunes, firstInvalidReason);
-            nextScanAt = System.currentTimeMillis() + Math.max(15, config.priceRefreshSeconds()) * 1000L;
+                ? unavailableMarketQuotes > 0 ? "Below gate; some prices missing" : "Best route below profit gate"
+                : firstInvalidReason != null ? "Waiting for live market prices"
+                : "No eligible recipe (Smithing " + smithing + ")";
+            long now = System.currentTimeMillis();
+            String summary = status + "|" + validMarketQuotes + "|" + unavailableMarketQuotes + "|" + firstInvalidReason;
+            if (!summary.equals(lastMarketWaitSummary) || now - lastMarketWaitLogAt >= 60_000L)
+            {
+                lastMarketWaitLogAt = now;
+                lastMarketWaitSummary = summary;
+                log.info("Smart Superheat waiting | validQuotes={} unavailableQuotes={} bestBar={} profit={} roi={} projectedGpHour={} minProfit={} minRoi={} minGpHour={} coins={} spendable={} maxSpendPct={} freeFire={} unavailableReason={}",
+                        validMarketQuotes, unavailableMarketQuotes, bestObserved == null ? "-" : bestObserved.getRecipe().getOutputName(),
+                        bestObserved == null ? "-" : bestObserved.getProfitPerBar(),
+                        bestObserved == null ? "-" : bestObserved.getRoiPercent(),
+                        bestObserved == null ? "-" : bestObserved.getProjectedGpHour(),
+                        config.minProfitPerBar(), config.minRoiPercent(), config.minProjectedGpHour(),
+                        coins, spendableCoins, config.maxSpendPercent(), freeFireRunes, firstInvalidReason);
+            }
+            nextScanAt = System.currentTimeMillis() + marketScanDelayMillis(config, unavailableMarketQuotes);
             return;
         }
 
@@ -321,6 +349,13 @@ public class KspSmartSuperheatScript extends KspBreakAwareScript
                 selected == null ? "AUTO" : "FIXED", activeRecipe.getOutputName(),
                 activeQuote.isValid(), activeQuote.getProfitPerBar(),
                 activeQuote.getRoiPercent(), activeQuote.getProjectedGpHour());
+    }
+
+    static long marketScanDelayMillis(KspSmartSuperheatConfig config, int unavailableQuotes)
+    {
+        // Retry cold or partially populated snapshots promptly. When all eligible
+        // routes have real prices but fail the profit gate, respect the configured interval.
+        return unavailableQuotes > 0 ? 3_000L : Math.max(15, config.priceRefreshSeconds()) * 1000L;
     }
 
     private void prepare()
@@ -473,6 +508,11 @@ public class KspSmartSuperheatScript extends KspBreakAwareScript
             return;
         }
 
+        // Wait for the output price before moving any stock. The shared feed may still
+        // be warming up, and missing prices must not cause a withdraw/deposit loop.
+        int price = prices.sellOfferPrice(selling.getOutputId(), config.sellDiscountPercent(), 0);
+        if (price <= 0) { status = "Waiting for sell price: " + selling.getOutputName(); return; }
+
         if (!ensureBank()) return;
         if (Rs2Inventory.itemQuantity(selling.getOutputName(), true) > 0)
         {
@@ -507,11 +547,6 @@ public class KspSmartSuperheatScript extends KspBreakAwareScript
         if (qty <= 0) { status = "Noted output withdrawal failed"; return; }
         Rs2Bank.closeBank();
         if (!sleepUntil(() -> !Rs2Bank.isOpen(), 3000)) return;
-
-        // Selling an existing bar only requires that bar's live sell price; do not block liquidation
-        // because an unrelated ore/rune quote needed for a full recipe is unavailable.
-        int price = prices.sellOfferPrice(selling.getOutputId(), config.sellDiscountPercent(), 0);
-        if (price <= 0) { status = "No live sell price for " + selling.getOutputName(); return; }
 
         geOrder = new GeOrder(GrandExchangeAction.SELL, selling.getOutputId(), selling.getOutputName(), qty, price);
         tickGeOrder();
@@ -1074,6 +1109,9 @@ public class KspSmartSuperheatScript extends KspBreakAwareScript
     public SuperheatRecipe getActiveRecipe() { return activeRecipe; }
     public SuperheatQuote getActiveQuote() { return activeQuote; }
     public SuperheatQuote getMarketPreview() { return marketPreview; }
+    public String getMarketIssue() { return marketIssue; }
+    public int getValidMarketQuotes() { return validMarketQuotes; }
+    public int getUnavailableMarketQuotes() { return unavailableMarketQuotes; }
     public boolean hasFreeFireRunes() { return freeFireRunes; }
     public long getBarsMade() { return barsMade; }
     public long getBarsPerHour() { long r = getRuntimeMillis(); return r <= 0 ? 0 : barsMade * 3_600_000L / r; }

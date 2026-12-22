@@ -19,6 +19,7 @@ public final class SuperheatQuote
     private final int batchSize;
     private final long projectedGpHour;
     private final long quotedAt;
+    private final String marketSources;
 
     private SuperheatQuote(
         SuperheatRecipe recipe,
@@ -37,7 +38,8 @@ public final class SuperheatQuote
         double roiPercent,
         int batchSize,
         long projectedGpHour,
-        long quotedAt)
+        long quotedAt,
+        String marketSources)
     {
         this.recipe = recipe;
         this.valid = valid;
@@ -56,6 +58,7 @@ public final class SuperheatQuote
         this.batchSize = batchSize;
         this.projectedGpHour = projectedGpHour;
         this.quotedAt = quotedAt;
+        this.marketSources = marketSources;
     }
 
     public static SuperheatQuote invalid(SuperheatRecipe recipe, String reason, boolean freeFireRunes)
@@ -63,7 +66,7 @@ public final class SuperheatQuote
         return new SuperheatQuote(
             recipe, false, reason, freeFireRunes,
             -1, -1, -1, -1, -1, -1,
-            0, 0, 0, 0.0, 0, 0L, System.currentTimeMillis()
+            0, 0, 0, 0.0, 0, 0L, System.currentTimeMillis(), ""
         );
     }
 
@@ -81,14 +84,15 @@ public final class SuperheatQuote
         int profitPerBar,
         double roiPercent,
         int batchSize,
-        long projectedGpHour)
+        long projectedGpHour,
+        String marketSources)
     {
         return new SuperheatQuote(
             recipe, true, "", freeFireRunes,
             primaryBuyPrice, secondaryBuyPrice, coalBuyPrice,
             natureBuyPrice, fireBuyPrice, outputSellPrice,
             inputCostPerBar, taxPerBar, profitPerBar, roiPercent,
-            batchSize, projectedGpHour, System.currentTimeMillis()
+            batchSize, projectedGpHour, System.currentTimeMillis(), marketSources
         );
     }
 
@@ -116,5 +120,6 @@ public final class SuperheatQuote
     public double getRoiPercent() { return roiPercent; }
     public int getBatchSize() { return batchSize; }
     public long getProjectedGpHour() { return projectedGpHour; }
+    public String getMarketSources() { return marketSources; }
     public long getQuotedAt() { return quotedAt; }
 }
