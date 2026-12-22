@@ -834,11 +834,14 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
         ).orElse("unavailable");
         EnchantGeOrder.Snapshot observed=offers().get(o.slot);
         LOG.info("GE edit check | stage={} setup={} input={} {} expectedItem={} expectedSlot={} quantity={} expectedQuantity={} price={} oldPrice={} targetPrice={} slotState={} originalFilled={} originalSpent={}",
-            stage,geSetupOpen(),gePriceInputOpen(),identity,o.id,o.slot.ordinal(),
+            stage,geSetupOpen(),gePriceInputOpen(),identity,o.id,editorSlotIndex(o),
             Microbot.getVarbitValue(GE_SETUP_QUANTITY_VARBIT),o.quantity,setupOfferPrice(),o.price,o.pendingPrice,
             observed==null?null:observed.state,o.beforeModify==null?-1:o.beforeModify.filled,
             o.beforeModify==null?-1:o.beforeModify.spent);
     }
+
+    // GE_SELECTEDSLOT is one-based; the offer array and widget offsets remain zero-based.
+    private int editorSlotIndex(EnchantGeOrder o) { return o.slot.ordinal() + 1; }
 
     /** An empty slot is permitted only inside the verified editor of an unfilled owned offer. */
     private boolean verifiedEdit(EnchantGeOrder o, int expectedPrice) {
@@ -847,7 +850,7 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
                 || Microbot.getVarbitValue(GE_SETUP_QUANTITY_VARBIT)!=o.quantity) return false;
         boolean identity=Microbot.getClientThread().runOnClientThreadOptional(() ->
             Microbot.getClient().getVarpValue(net.runelite.api.VarPlayer.CURRENT_GE_ITEM)==o.id
-            && Microbot.getClient().getVarbitValue(net.runelite.api.gameval.VarbitID.GE_SELECTEDSLOT)==o.slot.ordinal()
+            && Microbot.getClient().getVarbitValue(net.runelite.api.gameval.VarbitID.GE_SELECTEDSLOT)==editorSlotIndex(o)
         ).orElse(false);
         if (!identity) return false;
         EnchantGeOrder.Snapshot observed=offers().get(o.slot);
