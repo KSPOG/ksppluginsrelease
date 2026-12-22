@@ -523,6 +523,7 @@ public class SellScript extends KspManagedScript
         }
 
         int price = getAdjustedSellPrice(item);
+        if (price <= 0) { Microbot.status = "Waiting for selected market price"; return; }
         Microbot.status = "Selling " + quantity + " x " + item.getName() + " @ " + price;
         GrandExchangeRequest request = GrandExchangeRequest.builder()
                 .action(GrandExchangeAction.SELL)
@@ -622,7 +623,10 @@ public class SellScript extends KspManagedScript
             int oldPrice = (int) Math.min(Integer.MAX_VALUE, offer.getPrice());
             int newPrice = sellRepricing.candidate(id, oldPrice,
                     offer.getQuantitySold(), System.currentTimeMillis(), false);
-            if (newPrice <= 0) continue;
+            KspGePrices.Quote market=KspGePrices.marketQuote(id,gePriceSource());
+            if (market==null || newPrice<=0) continue;
+            newPrice=Math.max(newPrice,market.sell);
+            if (newPrice >= oldPrice) continue;
 
             Microbot.status = "Modifying GE sell " + id + " to " + newPrice + " gp";
             // Unlike aborting/reposting, in-place Modify preserves the
@@ -798,14 +802,11 @@ public class SellScript extends KspManagedScript
 
     private int getAdjustedSellPrice(Rs2ItemModel item)
     {
-        if (item == null) return 1;
+        if (item == null) return 0;
         int id = canonicalItemId(item);
-        KspGePrices.Quote live=KspGePrices.marketQuote(id);
+        KspGePrices.Quote live=KspGePrices.marketQuote(id, gePriceSource());
         if (live!=null) return KspGePrices.passiveSell(live);
-        int guide = Rs2GrandExchange.getPrice(id);
-        if (guide <= 0 && item.getPrice() > 0L)
-            guide = (int) Math.min(Integer.MAX_VALUE, item.getPrice());
-        return Math.max(1, (int) ((long) Math.max(1, guide) * 90L / 100L));
+        return 0;
     }
 
     /**

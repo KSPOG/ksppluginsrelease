@@ -36,7 +36,7 @@ final class SmartSmelterGeTrader
 
     private SmartSmelterGeTrader() {}
 
-    static boolean placeBuy(int itemId, String itemName, int quantity)
+    static boolean placeBuy(int itemId, String itemName, int quantity, KspGePrices.PriceSource source)
     {
         if (itemId <= 0 || itemName == null || itemName.isBlank() || quantity <= 0)
         {
@@ -67,7 +67,7 @@ final class SmartSmelterGeTrader
             return false;
         }
 
-        int price = offerPrice(itemId, GrandExchangeAction.BUY);
+        int price = offerPrice(itemId, GrandExchangeAction.BUY, source);
         if (price <= 0)
         {
             Microbot.status = "No reliable GE buy price: " + itemName;
@@ -113,7 +113,7 @@ final class SmartSmelterGeTrader
         return findOfferSlot(itemId, GrandExchangeAction.BUY) != null;
     }
 
-    static boolean placeSell(int itemId, String itemName, int quantity)
+    static boolean placeSell(int itemId, String itemName, int quantity, KspGePrices.PriceSource source)
     {
         if (itemId <= 0 || itemName == null || itemName.isBlank() || quantity <= 0)
         {
@@ -143,7 +143,7 @@ final class SmartSmelterGeTrader
             return false;
         }
 
-        int price = offerPrice(itemId, GrandExchangeAction.SELL);
+        int price = offerPrice(itemId, GrandExchangeAction.SELL, source);
         if (price <= 0)
         {
             Microbot.status = "No reliable GE sell price: " + itemName;
@@ -444,11 +444,11 @@ final class SmartSmelterGeTrader
         }).orElse(false);
     }
 
-    private static int offerPrice(int itemId, GrandExchangeAction action)
+    private static int offerPrice(int itemId, GrandExchangeAction action, KspGePrices.PriceSource source)
     {
         try
         {
-            WikiPrice market = KspGePrices.passiveRealTimePrices(itemId);
+            WikiPrice market = KspGePrices.passiveRealTimePrices(itemId, source);
             if (market == null)
             {
                 return 0;

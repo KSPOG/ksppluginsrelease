@@ -1,5 +1,7 @@
 package net.runelite.client.plugins.microbot.kspcopilotpriceassistant;
 
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
+
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import net.runelite.client.config.Config;
@@ -10,6 +12,12 @@ import net.runelite.client.config.Range;
 
 @ConfigGroup(CopilotPriceConfig.GROUP)
 public interface CopilotPriceConfig extends Config {
+
+    @ConfigItem(keyName = "priceSource", name = "Price Source",
+            description = "Choose public GE quotes: CoPilot with Wiki fallback, CoPilot only, or OSRS Wiki only. Re-start the plugin after changing the source to rebuild any in-progress plan; existing GE offers are not automatically cancelled.",
+            position = -100)
+    default KspGePrices.PriceSource priceSource() { return KspGePrices.PriceSource.FLIPPING_COPILOT; }
+
     String GROUP = "kspcopilotpriceassistant";
 
     @ConfigItem(keyName = "publicFeedEnabled", name = "Enable Copilot public data",

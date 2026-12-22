@@ -68,6 +68,14 @@ public final class MarketRecoveryTest {
             assert fallback.status().contains("OSRS Wiki fallback") : fallback.status();
             assert fallback.ageSeconds()>=0;
         }
+        try (StandaloneFlipperMarket strict = new StandaloneFlipperMarket(path -> {
+            if ("latest".equals(path)) throw new AssertionError("Strict Copilot mode requested Wiki prices");
+            return fixture.fetch(path);
+        }, System::currentTimeMillis, new CopilotPriceFeed(java.net.URI.create("http://127.0.0.1:1/")))) {
+            strict.priceSource=()->StandaloneFlipperConfig.PriceSource.COPILOT_ONLY;
+            strict.refresh();
+            assert strict.quote(42)==null : "Strict Copilot mode must not publish Wiki fallback";
+        }
         System.out.println("Market interruption, invalid data, recovery, Copilot fallback and shutdown passed");
     }
 }

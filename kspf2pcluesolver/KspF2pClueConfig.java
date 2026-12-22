@@ -1,5 +1,7 @@
 package net.runelite.client.plugins.microbot.kspf2pcluesolver;
 
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
+
 import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
@@ -8,6 +10,12 @@ import net.runelite.client.config.Range;
 @ConfigGroup("KspF2pClueSolver")
 public interface KspF2pClueConfig extends Config
 {
+
+    @ConfigItem(keyName = "priceSource", name = "Price Source",
+            description = "Choose public GE quotes: CoPilot with Wiki fallback, CoPilot only, or OSRS Wiki only. Re-start the plugin after changing the source to rebuild any in-progress plan; existing GE offers are not automatically cancelled.",
+            position = -100)
+    default KspGePrices.PriceSource priceSource() { return KspGePrices.PriceSource.FLIPPING_COPILOT; }
+
     @ConfigItem(keyName = "autoBuy", name = "Buy missing items", description = "Buy required tradeable F2P items at the Grand Exchange", position = 0)
     default boolean autoBuy() { return true; }
 

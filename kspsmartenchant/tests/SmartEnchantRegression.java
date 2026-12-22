@@ -43,7 +43,7 @@ public final class SmartEnchantRegression {
         check(defaults.equipBankedStaff(),"default equip staff");
         check(defaults.activeCasting(),"default active casting");
         check(defaults.bankOverhead()==5,"default bank overhead");
-        check("0.0.5".equals(KspSmartEnchantPlugin.VERSION),"release version");
+        check("0.0.6".equals(KspSmartEnchantPlugin.VERSION),"release version");
         Set<Integer> input=new HashSet<>(),output=new HashSet<>();
         int count=0,f2p=0,level41=0;
         for (EnchantRecipe r:EnchantRecipe.values()) {

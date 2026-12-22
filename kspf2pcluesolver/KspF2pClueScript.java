@@ -666,7 +666,7 @@ public final class KspF2pClueScript extends Script
         }
 
         int remaining = config.maxSessionSpend() - (int) Math.min(Integer.MAX_VALUE, committedGp);
-        WikiPrice wiki = KspGePrices.realTimePrices(id);
+        WikiPrice wiki = KspGePrices.realTimePrices(id, config.priceSource());
         if (wiki == null || wiki.buyPrice <= 0)
         {
             status = "No verified market quote: " + name;

@@ -82,6 +82,7 @@ final class SuperheatDefaults
     {
         Map<String, String> values = new LinkedHashMap<>();
         values.put("barSelection", DEFAULTS.barSelection().name());
+        values.put("priceSource", DEFAULTS.priceSource().name());
         put(values, "minProfitPerBar", DEFAULTS.minProfitPerBar());
         put(values, "minRoiPercent", DEFAULTS.minRoiPercent());
         put(values, "minProjectedGpHour", DEFAULTS.minProjectedGpHour());

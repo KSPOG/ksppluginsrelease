@@ -385,7 +385,7 @@ public class GobScript extends KspManagedScript {
 
         status = "Buying " + buyRequest.quantity + "x " + buyRequest.itemName;
         int offerPrice = getQuestBuyOfferPrice(buyRequest);
-        if (offerPrice <= 0) return false;
+        if (offerPrice <= 0) { status = "Waiting for market price or quest buy budget"; return false; }
 
         int slotsBefore = Rs2GrandExchange.getAvailableSlotsCount();
         boolean offered = Rs2GrandExchange.buyItem(buyRequest.itemName, (int) Math.min(Integer.MAX_VALUE, (long) (offerPrice)), buyRequest.quantity);
@@ -426,9 +426,9 @@ public class GobScript extends KspManagedScript {
 
         int affordablePerItem = (int) Math.min(Integer.MAX_VALUE, spendableCoins / Math.max(1, buyRequest.quantity));
         int upperBound = Math.min(MAX_QUEST_BUY_PRICE, affordablePerItem);
-        KspGePrices.Quote market=KspGePrices.marketQuote(buyRequest.itemName);
+        KspGePrices.Quote market=KspGePrices.marketQuote(buyRequest.itemName, gePriceSource());
         if (market!=null) return (int)Math.min(upperBound,Math.max(MIN_QUEST_BUY_PRICE,KspGePrices.passiveBuy(market)));
-        return ThreadLocalRandom.current().nextInt(MIN_QUEST_BUY_PRICE, upperBound + 1);
+        return 0; // No fresh selected-provider price; do not submit a fallback offer.
     }
 
     private QuestBuyBudget calculateQuestBuyBudget() {

@@ -12,7 +12,7 @@ public final class SuperheatDefaultsRegression
     {
         Map<String, String> fresh = new HashMap<>();
         SuperheatDefaults.Result initialized = apply(fresh);
-        check(initialized.initialized == 26 && !initialized.repaired, "fresh defaults");
+        check(initialized.initialized == 27 && !initialized.repaired, "fresh defaults");
         recommended(fresh);
         check(apply(fresh).initialized == 0, "idempotent");
 
@@ -25,9 +25,11 @@ public final class SuperheatDefaultsRegression
         Map<String, String> custom = minima();
         custom.put("maxSpendPercent", "40");
         custom.put("barSelection", "IRON");
+        custom.put("priceSource", "COPILOT_ONLY");
         check(!apply(custom).repaired, "custom settings not migrated");
         check("40".equals(custom.get("maxSpendPercent")), "preserve spend");
         check("IRON".equals(custom.get("barSelection")), "preserve fixed route");
+        check("COPILOT_ONLY".equals(custom.get("priceSource")), "preserve explicit source");
         check("false".equals(custom.get("autoSellOutput")), "preserve explicit false");
         check("0".equals(custom.get("minProfitPerBar")), "preserve explicit zero");
 
@@ -68,7 +70,7 @@ public final class SuperheatDefaultsRegression
     private static void recommended(Map<String, String> m)
     {
         String[][] expected = {
-                {"barSelection","AUTOMATIC"}, {"minProfitPerBar","10"}, {"minRoiPercent","1"},
+                {"barSelection","AUTOMATIC"}, {"priceSource","FLIPPING_COPILOT"}, {"minProfitPerBar","10"}, {"minRoiPercent","1"},
                 {"minProjectedGpHour","0"}, {"buyMarkupPercent","0"}, {"sellDiscountPercent","0"},
                 {"cashReserve","10000"}, {"maxSpendPercent","85"}, {"priceRefreshSeconds","60"},
                 {"geOfferTimeoutSeconds","60"}, {"bankOverheadSeconds","5"}, {"castDelayMinMs","150"},

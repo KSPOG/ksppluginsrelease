@@ -1,5 +1,7 @@
 package net.runelite.client.plugins.microbot.kspmugfiller;
 
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
+
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.plugins.microbot.Microbot;
@@ -55,7 +57,9 @@ public class KspMugFillerScript extends KspBreakAwareScript
     private int pendingGlassCount;
     private long pendingInteractionAt;
     private long nextInventoryInteractionAt;
+    @javax.inject.Inject private KspMugFillerConfig config;
     private long lastPriceRefreshAt;
+    private KspGePrices.PriceSource lastPriceSource;
 
     public boolean run()
     {
@@ -418,11 +422,12 @@ public class KspMugFillerScript extends KspBreakAwareScript
     private void refreshPricesIfNeeded()
     {
         long now = System.currentTimeMillis();
-        if (now - lastPriceRefreshAt < PRICE_REFRESH_MS)
+        if (lastPriceSource==KspGePrices.selected(config.priceSource()) && now - lastPriceRefreshAt < (beerGePrice>0 && beerGlassGePrice>0?PRICE_REFRESH_MS:3_000L))
         {
             return;
         }
 
+        lastPriceSource=KspGePrices.selected(config.priceSource());
         beerGePrice = getGePrice(BEER_ID);
         beerGlassGePrice = getGePrice(BEER_GLASS_ID);
         lastPriceRefreshAt = now;
@@ -430,10 +435,8 @@ public class KspMugFillerScript extends KspBreakAwareScript
 
     private int getGePrice(int itemId)
     {
-        long price = Microbot.getClientThread()
-                .runOnClientThreadOptional(() -> (long) Microbot.getItemManager().getItemPrice(itemId))
-                .orElse(0L);
-        return price <= 0L ? 0 : (int) Math.min(Integer.MAX_VALUE, price);
+        KspGePrices.Quote quote=KspGePrices.marketQuote(itemId,lastPriceSource);
+        return quote==null?0:itemId==BEER_GLASS_ID?quote.buy:quote.sell;
     }
 
     private void resetSession()

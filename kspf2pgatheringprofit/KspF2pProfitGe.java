@@ -56,11 +56,22 @@ final class KspF2pProfitGe
     private long blockedCapitalRetryAt;
     private int blockedCapitalRecipeId;
     private long blockedCapitalBudget = -1L;
+    private KspF2pGatheringProfitConfig pricingConfig;
+    private KspGePrices.PriceSource cachedSource;
+    private KspGePrices.PriceSource priceSource() {
+        KspGePrices.PriceSource choice=KspGePrices.selected(pricingConfig==null?null:pricingConfig.priceSource());
+        if (cachedSource!=choice) { market.clear(); cachedSource=choice; }
+        return choice;
+    }
     private final MarketQuoteCache market = new MarketQuoteCache(id ->
     {
-        WikiPrice price = Rs2GrandExchange.getRealTimePrices(id);
-        return price == null ? null : new MarketQuoteCache.Quote(price.buyPrice, price.sellPrice);
+        KspGePrices.Quote price = KspGePrices.marketQuote(id, cachedSource);
+        return price == null ? null : new MarketQuoteCache.Quote(price.buy, price.sell);
     }, () -> System.nanoTime() / 1_000_000L);
+    void configurePrices(KspF2pGatheringProfitConfig config) {
+        pricingConfig=config;
+        priceSource();
+    }
     private ProcessingProfitMethod restockRecipe;
     private int restockUnits;
     private final Deque<Trade> recipePurchases = new ArrayDeque<>();
@@ -284,16 +295,15 @@ final class KspF2pProfitGe
 
     int quote(int itemId, boolean buying)
     {
-        KspGePrices.Quote live=KspGePrices.marketQuote(itemId);
+        KspGePrices.Quote live=KspGePrices.marketQuote(itemId,priceSource());
         if (live!=null) return buying?KspGePrices.passiveBuy(live):KspGePrices.passiveSell(live);
-        var quote = market.quote(itemId);
-        return Math.max(0,buying ? KspGePrices.passiveBuy(quote.sell(),quote.buy(),0,0) : KspGePrices.passiveSell(quote.sell(),quote.buy(),0,0));
+        return 0;
     }
 
     int conservativeValue(int itemId)
     {
-        KspGePrices.Quote live=KspGePrices.marketQuote(itemId);
-        return live!=null?Math.min(live.buy,live.sell):market.quote(itemId).conservativeValue();
+        KspGePrices.Quote live=KspGePrices.marketQuote(itemId,priceSource());
+        return live!=null?Math.min(live.buy,live.sell):0;
     }
 
     int bankCount(int id)
@@ -495,6 +505,7 @@ final class KspF2pProfitGe
      */
     boolean tick(KspF2pGatheringProfitConfig config, ProcessingProfitMethod activeRecipe, boolean processingAction)
     {
+        priceSource(); // invalidate valuation cache immediately on source change
         GeCollectionJournal journal = history.journal();
         if (journal != null && config.showBasis() && config.showFinance())
             journal.revalue(market, System.currentTimeMillis());
@@ -1319,9 +1330,9 @@ final class KspF2pProfitGe
             KspF2pGatheringProfitConfig config)
     {
         if (remaining <= 0) return 0;
-        KspGePrices.Quote live=KspGePrices.marketQuote(trade.itemId);
-        MarketQuoteCache.Quote cached=live==null?market.quote(trade.itemId):null;
-        int high=live!=null?live.buy:cached.buy(), low=live!=null?live.sell:cached.sell();
+        KspGePrices.Quote live=KspGePrices.marketQuote(trade.itemId,priceSource());
+        if (live==null) return 0;
+        int high=live.buy, low=live.sell;
         if (low<=0 || high<low) return 0;
         int previous = trade.price;
         int percent = Math.max(1, Math.min(50, config.geRepricePercent()));

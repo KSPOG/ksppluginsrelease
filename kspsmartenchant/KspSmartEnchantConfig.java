@@ -1,5 +1,7 @@
 package net.runelite.client.plugins.microbot.kspsmartenchant;
 
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
+
 import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
@@ -9,6 +11,12 @@ import net.runelite.client.plugins.microbot.kspsupport.KspBreakConfig;
 
 @ConfigGroup("kspSmartEnchant")
 public interface KspSmartEnchantConfig extends Config, KspBreakConfig {
+
+    @ConfigItem(keyName = "priceSource", name = "Price Source",
+            description = "Choose public GE quotes: CoPilot with Wiki fallback, CoPilot only, or OSRS Wiki only. Re-start the plugin after changing the source to rebuild any in-progress plan; existing GE offers are not automatically cancelled.",
+            position = -100)
+    default KspGePrices.PriceSource priceSource() { return KspGePrices.PriceSource.FLIPPING_COPILOT; }
+
     @ConfigSection(name = "Recipe", description = "Choose what to enchant", position = 0)
     String RECIPE = "recipe";
     @ConfigSection(name = "Market & budget", description = "Grand Exchange safeguards", position = 1)

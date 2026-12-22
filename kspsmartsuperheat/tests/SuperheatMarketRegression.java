@@ -16,11 +16,11 @@ public final class SuperheatMarketRegression
     public static void main(String[] args)
     {
         SuperheatPriceService prices = new SuperheatPriceService(MARKET::get);
-        prices.warmUp(); // No data is available yet; still returns.
+        prices.warmUp(CONFIG.priceSource()); // No data is available yet; still returns.
         SuperheatQuote cold = prices.quote(SuperheatRecipe.IRON, CONFIG, true);
         check(!cold.isValid() && cold.getReason().contains("Iron ore"), "cold snapshot reports missing item");
-        equal(-1, prices.buyOfferPrice(ItemID.IRON_ORE, 0, 0), "no buy without quote");
-        equal(-1, prices.sellOfferPrice(ItemID.IRON_BAR, 0, 0), "no sale without quote");
+        equal(-1, prices.buyOfferPrice(ItemID.IRON_ORE, 0, 0, CONFIG.priceSource()), "no buy without quote");
+        equal(-1, prices.sellOfferPrice(ItemID.IRON_BAR, 0, 0, CONFIG.priceSource()), "no sale without quote");
 
         MARKET.put(ItemID.IRON_ORE, quote(120, 100, KspGePrices.Source.COPILOT));
         MARKET.put(ItemID.IRON_BAR, quote(300, 240, KspGePrices.Source.COPILOT));
@@ -38,10 +38,18 @@ public final class SuperheatMarketRegression
 
         MARKET.put(ItemID.IRON_BAR, quote(300, 240, KspGePrices.Source.WIKI));
         check("CoPilot + Wiki".equals(prices.quote(SuperheatRecipe.IRON, CONFIG, true).getMarketSources()), "mixed source across items");
-        equal(102, prices.buyOfferPrice(ItemID.IRON_ORE, 0, 1), "buy retry moves toward high");
-        equal(294, prices.sellOfferPrice(ItemID.IRON_BAR, 0, 1), "sell retry moves toward low");
-        equal(120, prices.buyOfferPrice(ItemID.IRON_ORE, 20, 10), "buy retry bounded by high");
-        equal(240, prices.sellOfferPrice(ItemID.IRON_BAR, 20, 10), "sell retry bounded by low");
+        KspSmartSuperheatConfig onlyCopilot = new KspSmartSuperheatConfig() {
+            @Override public KspGePrices.PriceSource priceSource() { return KspGePrices.PriceSource.COPILOT_ONLY; }
+        };
+        KspSmartSuperheatConfig onlyWiki = new KspSmartSuperheatConfig() {
+            @Override public KspGePrices.PriceSource priceSource() { return KspGePrices.PriceSource.OSRS_WIKI; }
+        };
+        check(!prices.quote(SuperheatRecipe.IRON, onlyCopilot, true).isValid(), "Copilot-only rejects Wiki output");
+        check(!prices.quote(SuperheatRecipe.IRON, onlyWiki, true).isValid(), "Wiki-only rejects Copilot input");
+        equal(102, prices.buyOfferPrice(ItemID.IRON_ORE, 0, 1, CONFIG.priceSource()), "buy retry moves toward high");
+        equal(294, prices.sellOfferPrice(ItemID.IRON_BAR, 0, 1, CONFIG.priceSource()), "sell retry moves toward low");
+        equal(120, prices.buyOfferPrice(ItemID.IRON_ORE, 20, 10, CONFIG.priceSource()), "buy retry bounded by high");
+        equal(240, prices.sellOfferPrice(ItemID.IRON_BAR, 20, 10, CONFIG.priceSource()), "sell retry bounded by low");
         SuperheatQuote retry = prices.quote(SuperheatRecipe.IRON, CONFIG, true, 1);
         equal(184, retry.getInputCostPerBar(), "retry includes all input increases");
         equal(294, retry.getOutputSellPrice(), "retry includes output discount");
@@ -68,6 +76,7 @@ public final class SuperheatMarketRegression
         MARKET.put(ItemID.NATURERUNE, quote(95, 80, KspGePrices.Source.WIKI));
         check("Wiki".equals(prices.quote(SuperheatRecipe.IRON, CONFIG, true).getMarketSources()), "Wiki-only snapshot is valid");
 
+        check(prices.quote(SuperheatRecipe.IRON, onlyWiki, true).isValid(), "Wiki-only accepts all Wiki inputs");
         MARKET.put(ItemID.IRON_ORE, new KspGePrices.Quote(120, 100, NOW - 3600, NOW, KspGePrices.Source.WIKI));
         check(!prices.quote(SuperheatRecipe.IRON, CONFIG, true).isValid(), "stale high side rejected");
         MARKET.put(ItemID.IRON_ORE, new KspGePrices.Quote(100, 120, NOW, NOW, KspGePrices.Source.WIKI));

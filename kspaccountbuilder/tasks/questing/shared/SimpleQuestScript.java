@@ -40,7 +40,6 @@ public abstract class SimpleQuestScript extends KspManagedScript
     private static final WorldPoint GE = new WorldPoint(3164, 3487, 0);
     private final Quest quest;
     private final String questName;
-    private final Map<Integer, Integer> buyPrices = new HashMap<>();
     private boolean debugLogging;
     private boolean bankAudited;
     private boolean bankDeposited;
@@ -100,19 +99,15 @@ public abstract class SimpleQuestScript extends KspManagedScript
     public long getMissingRequirementCost()
     {
         long cost = 0;
-        for (QuestRequirement item : requirements()) cost += (long) Math.max(0, missing(item) - outstanding(item.itemId)) * buyPrice(item.itemId);
+        for (QuestRequirement item : requirements()) cost += (long) Math.max(0, missing(item) - outstanding(item.itemId)) * Math.max(BUY_PRICE, buyPrice(item.itemId));
         return cost;
     }
 
     private int buyPrice(int itemId)
     {
-        KspGePrices.Quote live=KspGePrices.marketQuote(itemId);
+        KspGePrices.Quote live=KspGePrices.marketQuote(itemId, gePriceSource());
         if (live!=null) return (int)Math.min(Integer.MAX_VALUE,Math.max(BUY_PRICE,KspGePrices.passiveBuy(live)));
-        return buyPrices.computeIfAbsent(itemId, id -> Microbot.getClientThread().runOnClientThreadOptional(() ->
-        {
-            long guide = Microbot.getItemManager() == null ? 0 : Microbot.getItemManager().getItemPrice(id);
-            return (int) Math.min(Integer.MAX_VALUE, Math.max(BUY_PRICE, (guide * 120L + 99L) / 100L));
-        }).orElse(BUY_PRICE));
+        return 0;
     }
 
     /**
@@ -287,6 +282,7 @@ public abstract class SimpleQuestScript extends KspManagedScript
             if (needed <= 0) continue;
             if (Rs2GrandExchange.getAvailableSlotsCount() <= 0) { setStatus("Waiting for free GE slots"); return false; }
             int price = buyPrice(item.itemId);
+            if (price <= 0) { setStatus("Waiting for market price: " + item.name); return false; }
             if ((long) Rs2Inventory.itemQuantity(995) < (long) needed * price)
             {
                 bankAudited = false;

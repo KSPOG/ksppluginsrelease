@@ -595,7 +595,7 @@ public class KspBonesToBananasScript extends KspBreakAwareScript
         Rs2Bank.closeBank();
         if (!sleepUntil(() -> !Rs2Bank.isOpen(), 3000)) return;
 
-        int price = prices.sellOfferPrice(ItemID.BANANA, config.sellDiscountPercent(), sellRetryLevel);
+        int price = prices.sellOfferPrice(ItemID.BANANA, config.sellDiscountPercent(), sellRetryLevel, config.priceSource());
         if (price <= 0)
         {
             status = "No live Banana sell price";
@@ -635,7 +635,7 @@ public class KspBonesToBananasScript extends KspBreakAwareScript
         }
         int quantity = Math.min(need, remaining);
         BonesToBananasQuote retryQuote = prices.quote(activeBone, config, freeWater, freeEarth, maxBatchSize(), buyRetryLevel);
-        int price = retryQuote.meets(config) ? prices.buyOfferPrice(itemId, config.buyMarkupPercent(), buyRetryLevel) : -1;
+        int price = retryQuote.meets(config) ? prices.buyOfferPrice(itemId, config.buyMarkupPercent(), buyRetryLevel, config.priceSource()) : -1;
         if (price > 0) buyQueue.addLast(new GeOrder(GrandExchangeAction.BUY, itemId, name, quantity, price));
     }
 
@@ -840,9 +840,9 @@ public class KspBonesToBananasScript extends KspBreakAwareScript
         }
         int newPrice = order.action == GrandExchangeAction.BUY
                 ? prices.buyOfferPrice(order.itemId, config.buyMarkupPercent(),
-                        Math.min(MAX_GE_RETRIES, ++buyRetryLevel))
+                        Math.min(MAX_GE_RETRIES, ++buyRetryLevel), config.priceSource())
                 : prices.sellOfferPrice(order.itemId, config.sellDiscountPercent(),
-                        Math.min(MAX_GE_RETRIES, ++sellRetryLevel));
+                        Math.min(MAX_GE_RETRIES, ++sellRetryLevel), config.priceSource());
         if (order.action == GrandExchangeAction.BUY)
         {
             BonesToBananasQuote retryQuote = prices.quote(activeBone, config, freeWater, freeEarth, maxBatchSize(), buyRetryLevel);

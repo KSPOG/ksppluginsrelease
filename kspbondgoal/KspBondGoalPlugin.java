@@ -35,7 +35,7 @@ import net.runelite.client.ui.overlay.OverlayManager;
 )
 public class KspBondGoalPlugin extends Plugin
 {
-    static final String VERSION = "1.0.5";
+    static final String VERSION = "1.0.6";
 
     private static final int COINS = 995;
     private static final int OLD_SCHOOL_BOND = 13190;
@@ -75,6 +75,7 @@ public class KspBondGoalPlugin extends Plugin
     private boolean bankFreshThisSession;
     private int tickCounter;
     private long lastPositiveBondPrice;
+    private KspGePrices.PriceSource lastBondPriceSource;
 
     @Provides
     KspBondGoalConfig provideConfig(ConfigManager configManager)
@@ -317,10 +318,12 @@ public class KspBondGoalPlugin extends Plugin
         long currentCoins = coinState.currentCoins(config.includeBankCoins());
 
         int override = config.bondPriceOverride();
-        KspGePrices.Quote market = override>0 ? null : KspGePrices.marketQuote(OLD_SCHOOL_BOND);
-        long fetchedBondPrice = override > 0 ? override : market!=null?market.buy:itemManager.getItemPrice(OLD_SCHOOL_BOND);
+        KspGePrices.PriceSource source=KspGePrices.selected(config.priceSource());
+        if (source!=lastBondPriceSource) { lastPositiveBondPrice=0; lastBondPriceSource=source; }
+        KspGePrices.Quote market = override>0 ? null : KspGePrices.marketQuote(OLD_SCHOOL_BOND, config.priceSource());
+        long fetchedBondPrice = override > 0 ? override : market!=null?market.buy:0;
 
-        if (fetchedBondPrice > 0)
+        if (override<=0 && fetchedBondPrice > 0)
         {
             lastPositiveBondPrice = fetchedBondPrice;
         }

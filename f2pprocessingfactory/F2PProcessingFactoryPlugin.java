@@ -28,7 +28,7 @@ public class F2PProcessingFactoryPlugin extends Plugin
 {
     private final KspBreakService breaks = new KspBreakService();
 
-    public static final String VERSION = "1.0.53";
+    public static final String VERSION = "1.0.54";
 
     @Inject private F2PProcessingFactoryConfig config;
     @Inject private F2PProcessingFactoryScript script;

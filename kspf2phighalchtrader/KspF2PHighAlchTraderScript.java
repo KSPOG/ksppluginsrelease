@@ -296,7 +296,7 @@ public class KspF2PHighAlchTraderScript extends KspBreakAwareScript {
                 : "Scanning F2P alch margins";
         rankedOpportunities.clear();
 
-        WikiPrice naturePriceData = KspGePrices.passiveRealTimePrices(NATURE_RUNE_ID);
+        WikiPrice naturePriceData = KspGePrices.passiveRealTimePrices(NATURE_RUNE_ID, config.priceSource());
         if (naturePriceData == null || naturePriceData.buyPrice <= 0) {
             status = "Nature rune price unavailable";
             lastMarketScanAt = System.currentTimeMillis();
@@ -307,7 +307,7 @@ public class KspF2PHighAlchTraderScript extends KspBreakAwareScript {
         int natureRunePrice = conservativeRuneBuyPrice(naturePriceData.buyPrice);
         int fireRunePrice = 0;
         if (!usingFireStaff) {
-            WikiPrice firePriceData = KspGePrices.passiveRealTimePrices(FIRE_RUNE_ID);
+            WikiPrice firePriceData = KspGePrices.passiveRealTimePrices(FIRE_RUNE_ID, config.priceSource());
             if (firePriceData == null || firePriceData.buyPrice <= 0) {
                 status = "Fire rune price unavailable";
                 lastMarketScanAt = System.currentTimeMillis();
@@ -333,7 +333,7 @@ public class KspF2PHighAlchTraderScript extends KspBreakAwareScript {
                 continue;
             }
 
-            WikiPrice price = KspGePrices.passiveRealTimePrices(itemId);
+            WikiPrice price = KspGePrices.passiveRealTimePrices(itemId, config.priceSource());
             if (price == null || price.buyPrice <= 0) {
                 continue;
             }
@@ -504,7 +504,7 @@ public class KspF2PHighAlchTraderScript extends KspBreakAwareScript {
     }
 
     private void prepareRunePurchase(PurchaseType type, int itemId, String itemName, int quantity) {
-        WikiPrice price = KspGePrices.passiveRealTimePrices(itemId);
+        WikiPrice price = KspGePrices.passiveRealTimePrices(itemId, config.priceSource());
         if (price == null || price.buyPrice <= 0) {
             state = State.ERROR;
             status = itemName + " price unavailable";
@@ -647,7 +647,7 @@ public class KspF2PHighAlchTraderScript extends KspBreakAwareScript {
                     - config.minimumProfitPerCast();
             int requestedPrice = (int) Math.ceil(refreshed.getInstantBuyPrice()
                     * (1.0 + config.buyPriceBufferPercent() / 100.0));
-            WikiPrice freshSides=KspGePrices.passiveRealTimePrices(refreshed.getItemId());
+            WikiPrice freshSides=KspGePrices.passiveRealTimePrices(refreshed.getItemId(), config.priceSource());
             if (freshSides==null) continue;
             int buyPrice = Math.min(freshSides.sellPrice,Math.min(maxSafeBuyPrice, requestedPrice));
             if (buyPrice <= 0 || buyPrice < refreshed.getInstantBuyPrice() || budget < buyPrice) {
@@ -769,8 +769,8 @@ public class KspF2PHighAlchTraderScript extends KspBreakAwareScript {
 
     private AlchOpportunity refreshOpportunity(int itemId) {
         ItemComposition composition = getItemComposition(itemId);
-        WikiPrice itemPrice = KspGePrices.passiveRealTimePrices(itemId);
-        WikiPrice naturePrice = KspGePrices.passiveRealTimePrices(NATURE_RUNE_ID);
+        WikiPrice itemPrice = KspGePrices.passiveRealTimePrices(itemId, config.priceSource());
+        WikiPrice naturePrice = KspGePrices.passiveRealTimePrices(NATURE_RUNE_ID, config.priceSource());
         if (composition == null || (composition.isMembers() && !membersContentEnabled) || !composition.isGeTradeable() ||
                 itemPrice == null || naturePrice == null || itemPrice.buyPrice <= 0 || naturePrice.buyPrice <= 0) {
             return null;
@@ -781,7 +781,7 @@ public class KspF2PHighAlchTraderScript extends KspBreakAwareScript {
 
         int fireCost = 0;
         if (!usingFireStaff) {
-            WikiPrice firePrice = KspGePrices.passiveRealTimePrices(FIRE_RUNE_ID);
+            WikiPrice firePrice = KspGePrices.passiveRealTimePrices(FIRE_RUNE_ID, config.priceSource());
             if (firePrice == null || firePrice.buyPrice <= 0) {
                 return null;
             }

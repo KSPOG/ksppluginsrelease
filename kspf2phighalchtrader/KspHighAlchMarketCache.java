@@ -1,5 +1,7 @@
 package net.runelite.client.plugins.microbot.kspf2phighalchtrader;
 
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
+
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 import lombok.extern.slf4j.Slf4j;
@@ -91,7 +93,7 @@ final class KspHighAlchMarketCache implements AutoCloseable
                 return;
             }
 
-            publishFallbackOnClientThread();
+            if (KspGePrices.selected(config.priceSource()).usesWiki()) publishFallbackOnClientThread();
             if (!closed && onPrimed != null)
             {
                 onPrimed.run();
@@ -106,14 +108,12 @@ final class KspHighAlchMarketCache implements AutoCloseable
 
     private void refreshSafely()
     {
-        if (closed || targetCache == null)
-        {
-            return;
-        }
+        if (closed) return;
 
         try
         {
-            refreshCatalogIfDue();
+            refreshCatalogIfDue(); // Metadata only; needed regardless of price source.
+            if (targetCache==null || !KspGePrices.selected(config.priceSource()).usesWiki()) return;
             Map<Integer, PricePoint> live = fetchBulkLatest();
             if (live.isEmpty())
             {
@@ -396,7 +396,8 @@ final class KspHighAlchMarketCache implements AutoCloseable
 
     private void publishFallbackOnClientThread()
     {
-        if (closed || targetCache == null || itemManager == null)
+        if (closed || targetCache == null || itemManager == null
+                || config==null || !KspGePrices.selected(config.priceSource()).usesWiki())
         {
             return;
         }

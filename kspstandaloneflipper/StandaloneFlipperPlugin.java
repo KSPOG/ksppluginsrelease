@@ -23,7 +23,7 @@ import javax.swing.SwingUtilities;
         isExternal = PluginConstants.IS_EXTERNAL
 )
 public final class StandaloneFlipperPlugin extends Plugin {
-    public static final String VERSION = "4.7.50";
+    public static final String VERSION = "4.7.51";
     @Inject private StandaloneFlipperScript script;
     @Inject private StandaloneFlipperOverlay overlay;
     @Inject private OverlayManager overlays;

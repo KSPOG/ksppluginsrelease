@@ -2,45 +2,19 @@ package net.runelite.client.plugins.microbot.kspjewelrycrafter;
 
 import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
 
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
-import lombok.extern.slf4j.Slf4j;
 import net.runelite.client.plugins.microbot.Microbot;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.time.Duration;
-import java.util.Collections;
-import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Conservative live-price service based on the OSRS Wiki real-time price API.
+ * Live-price service using the configured public market provider.
  * Inputs use passive low-side offers; outputs use passive high-side offers.
  */
-@Slf4j
 public final class JewelryPriceService
 {
-    private static final String LATEST_URL = "https://prices.runescape.wiki/api/v1/osrs/latest";
-    private static final long REFRESH_MS = 60_000L;
-    private static final long MAX_STALE_MS = 120_000L;
-    // Reject sides that have not actually traded recently. This prevents a stale
-    // low-volume item (especially high-tier jewellery inputs) from looking
-    // artificially profitable merely because the API still has an old quote.
     private static final long MAX_SIDE_TRADE_AGE_SECONDS = 15 * 60L;
-    private static final HttpClient HTTP = HttpClient.newBuilder()
-        .connectTimeout(Duration.ofSeconds(4))
-        .build();
-
-    private static volatile Map<Integer, MarketPrice> snapshot = Collections.emptyMap();
-    private static volatile long lastRefreshAt;
-    private static volatile long nextRefreshAt;
-
     private final Map<String, Integer> itemIds = new ConcurrentHashMap<>();
 
     public JewelryQuote quote(JewelryRecipe recipe, KspJewelryCrafterConfig config)
@@ -55,7 +29,7 @@ public final class JewelryPriceService
         if (barId <= 0 || outputId <= 0)
             return JewelryQuote.invalid(recipe, "Could not resolve bar/output item id");
 
-        int bar = passiveBuy(barId, config.buyMarkupPercent(), retry);
+        int bar = passiveBuy(barId, config.buyMarkupPercent(), retry, config.priceSource());
         if (bar <= 0) return JewelryQuote.invalid(recipe, "No live buy price for " + recipe.getBarName());
 
         int gem = 0;
@@ -63,11 +37,11 @@ public final class JewelryPriceService
         {
             int gemId = getItemId(recipe.getGemName());
             if (gemId <= 0) return JewelryQuote.invalid(recipe, "Could not resolve " + recipe.getGemName());
-            gem = passiveBuy(gemId, config.buyMarkupPercent(), retry);
+            gem = passiveBuy(gemId, config.buyMarkupPercent(), retry, config.priceSource());
             if (gem <= 0) return JewelryQuote.invalid(recipe, "No live buy price for " + recipe.getGemName());
         }
 
-        int sell = passiveSell(outputId, config.sellDiscountPercent(), retry);
+        int sell = passiveSell(outputId, config.sellDiscountPercent(), retry, config.priceSource());
         if (sell <= 0) return JewelryQuote.invalid(recipe, "No live sell price for " + recipe.getOutputName());
 
         if ((long)bar+gem>Integer.MAX_VALUE) return JewelryQuote.invalid(recipe,"Input cost overflow");
@@ -109,30 +83,30 @@ public final class JewelryPriceService
         return id;
     }
 
-    public int buyOfferPrice(String itemName, int baseMarkupPercent, int retry)
+    public int buyOfferPrice(String itemName, int baseMarkupPercent, int retry, KspGePrices.PriceSource source)
     {
         int id = getItemId(itemName);
-        return id <= 0 ? -1 : passiveBuy(id, baseMarkupPercent, retry);
+        return id <= 0 ? -1 : passiveBuy(id, baseMarkupPercent, retry, source);
     }
 
-    public int sellOfferPrice(String itemName, int baseDiscountPercent, int retry)
+    public int sellOfferPrice(String itemName, int baseDiscountPercent, int retry, KspGePrices.PriceSource source)
     {
         int id = getItemId(itemName);
-        return id <= 0 ? -1 : passiveSell(id, baseDiscountPercent, retry);
+        return id <= 0 ? -1 : passiveSell(id, baseDiscountPercent, retry, source);
     }
 
-    private int passiveBuy(int itemId,int markup,int retry)
+    private int passiveBuy(int itemId,int markup,int retry,KspGePrices.PriceSource source)
     {
-        MarketPrice p=getMarketPrice(itemId);
-        return p==null || !p.highIsFresh() || !p.lowIsFresh() ? -1
-                : KspGePrices.passiveBuy(p.low,p.high,markup,retry);
+        KspGePrices.Quote p=KspGePrices.marketQuote(itemId,MAX_SIDE_TRADE_AGE_SECONDS,source);
+        return p==null ? -1
+                : KspGePrices.passiveBuy(p.sell,p.buy,markup,retry);
     }
 
-    private int passiveSell(int itemId,int discount,int retry)
+    private int passiveSell(int itemId,int discount,int retry,KspGePrices.PriceSource source)
     {
-        MarketPrice p=getMarketPrice(itemId);
-        return p==null || !p.highIsFresh() || !p.lowIsFresh() ? -1
-                : KspGePrices.passiveSell(p.low,p.high,discount,retry);
+        KspGePrices.Quote p=KspGePrices.marketQuote(itemId,MAX_SIDE_TRADE_AGE_SECONDS,source);
+        return p==null ? -1
+                : KspGePrices.passiveSell(p.sell,p.buy,discount,retry);
     }
 
     private static int estimatedGeTax(int salePrice)
@@ -142,88 +116,4 @@ public final class JewelryPriceService
         return Math.min(5_000_000, (int) Math.floor(salePrice * 0.02));
     }
 
-    private static MarketPrice getMarketPrice(int itemId)
-    {
-        KspGePrices.Quote live=KspGePrices.copilotQuote(itemId,MAX_SIDE_TRADE_AGE_SECONDS);
-        if (live!=null) return new MarketPrice(live.buy,live.sell,live.buyTime,live.sellTime);
-        long now = System.currentTimeMillis();
-        if (now >= nextRefreshAt) refresh(now);
-        if (lastRefreshAt <= 0 || now - lastRefreshAt > MAX_STALE_MS) return null;
-        return snapshot.get(itemId);
-    }
-
-    private static synchronized void refresh(long now)
-    {
-        if (now < nextRefreshAt) return;
-        nextRefreshAt = now + 10_000L;
-        try
-        {
-            HttpRequest request = HttpRequest.newBuilder(URI.create(LATEST_URL))
-                .timeout(Duration.ofSeconds(6))
-                .header("User-Agent", "KSP-Jewelry-Crafter/0.1.1")
-                .GET().build();
-            HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() != 200) throw new IllegalStateException("HTTP " + response.statusCode());
-
-            JsonObject root = new JsonParser().parse(response.body()).getAsJsonObject();
-            JsonObject data = root.getAsJsonObject("data");
-            if (data == null || data.entrySet().isEmpty()) throw new IllegalStateException("empty price response");
-
-            Map<Integer, MarketPrice> fresh = new HashMap<>();
-            for (Map.Entry<String, JsonElement> e : data.entrySet())
-            {
-                try
-                {
-                    JsonObject o = e.getValue().getAsJsonObject();
-                    JsonElement highValue = o.get("high");
-                    JsonElement lowValue = o.get("low");
-                    if (highValue == null || lowValue == null || highValue.isJsonNull() || lowValue.isJsonNull()) continue;
-                    JsonElement highTimeValue = o.get("highTime");
-                    JsonElement lowTimeValue = o.get("lowTime");
-                    if (highTimeValue == null || lowTimeValue == null
-                        || highTimeValue.isJsonNull() || lowTimeValue.isJsonNull()) continue;
-                    int high = highValue.getAsInt();
-                    int low = lowValue.getAsInt();
-                    long highTime = highTimeValue.getAsLong();
-                    long lowTime = lowTimeValue.getAsLong();
-                    if (high > 0 && low > 0 && highTime > 0 && lowTime > 0)
-                        fresh.put(Integer.parseInt(e.getKey()), new MarketPrice(high, low, highTime, lowTime));
-                }
-                catch (Exception ignored) { }
-            }
-            if (fresh.isEmpty()) throw new IllegalStateException("no two-sided market prices");
-            snapshot = Collections.unmodifiableMap(fresh);
-            lastRefreshAt = System.currentTimeMillis();
-            nextRefreshAt = lastRefreshAt + REFRESH_MS;
-        }
-        catch (Exception ex)
-        {
-            log.warn("KSP Jewelry Crafter price refresh failed: {}", ex.getMessage());
-        }
-    }
-
-    private static final class MarketPrice
-    {
-        final int high;
-        final int low;
-        final long highTime;
-        final long lowTime;
-
-        MarketPrice(int high, int low, long highTime, long lowTime)
-        {
-            this.high = high;
-            this.low = low;
-            this.highTime = highTime;
-            this.lowTime = lowTime;
-        }
-
-        boolean highIsFresh() { return sideFresh(highTime); }
-        boolean lowIsFresh() { return sideFresh(lowTime); }
-
-        private static boolean sideFresh(long epochSeconds)
-        {
-            long now = System.currentTimeMillis() / 1000L;
-            return epochSeconds > 0 && now - epochSeconds <= MAX_SIDE_TRADE_AGE_SECONDS;
-        }
-    }
 }

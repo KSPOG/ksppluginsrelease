@@ -1,5 +1,7 @@
 package net.runelite.client.plugins.microbot.kspaccountbuilder;
 
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
+
 import net.runelite.client.plugins.microbot.Script;
 
 import java.util.concurrent.ScheduledExecutorService;
@@ -13,6 +15,13 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public abstract class KspManagedScript extends Script
 {
+    @javax.inject.Inject private KspAccountBuilderConfig pricingConfig;
+
+    protected KspGePrices.PriceSource gePriceSource()
+    {
+        return KspGePrices.selected(pricingConfig==null?null:pricingConfig.priceSource());
+    }
+
     private final AtomicInteger executorThreadSequence = new AtomicInteger();
 
     @Override

@@ -1,5 +1,7 @@
 package net.runelite.client.plugins.microbot.geflipper;
 
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
+
 import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
@@ -8,6 +10,22 @@ import net.runelite.client.config.ConfigItem;
 public interface FlipperConfig extends Config
 {
     String GROUP = "geflipper";
+
+    enum PriceSource {
+        RECOMMENDATION("CoPilot recommendation", null),
+        FLIPPING_COPILOT("CoPilot + Wiki fallback", KspGePrices.PriceSource.FLIPPING_COPILOT),
+        COPILOT_ONLY("CoPilot only", KspGePrices.PriceSource.COPILOT_ONLY),
+        OSRS_WIKI("OSRS Wiki only", KspGePrices.PriceSource.OSRS_WIKI);
+        private final String label;
+        final KspGePrices.PriceSource market;
+        PriceSource(String label, KspGePrices.PriceSource market) { this.label=label; this.market=market; }
+        @Override public String toString() { return label; }
+    }
+
+    @ConfigItem(keyName="priceSource", name="Price Source",
+            description="Keep the CoPilot recommendation, or use independent passive market prices on verified price prompts. Alternate prices may not worsen the recommended buy/sell price. Item and quantity recommendations still require CoPilot.",
+            position=-1)
+    default PriceSource priceSource() { return PriceSource.RECOMMENDATION; }
 
     @ConfigItem(
         keyName = "guide",
