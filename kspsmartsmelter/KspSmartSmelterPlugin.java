@@ -29,7 +29,7 @@ import javax.inject.Singleton;
 public class KspSmartSmelterPlugin extends Plugin {
     private final KspBreakService breaks = new KspBreakService();
 
-    public static final String VERSION = "0.0.14";
+    public static final String VERSION = "0.0.15";
 
     @Inject private KspSmartSmelterConfig config;
     @Inject private KspSmartSmelterScript script;

@@ -1,5 +1,7 @@
 package net.runelite.client.plugins.microbot.kspf2phighalchtrader;
 
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
+
 
 import net.runelite.api.GrandExchangeOfferState;
 import net.runelite.api.ItemComposition;
@@ -294,7 +296,7 @@ public class KspF2PHighAlchTraderScript extends KspBreakAwareScript {
                 : "Scanning F2P alch margins";
         rankedOpportunities.clear();
 
-        WikiPrice naturePriceData = Rs2GrandExchange.getRealTimePrices(NATURE_RUNE_ID);
+        WikiPrice naturePriceData = KspGePrices.realTimePrices(NATURE_RUNE_ID);
         if (naturePriceData == null || naturePriceData.buyPrice <= 0) {
             status = "Nature rune price unavailable";
             lastMarketScanAt = System.currentTimeMillis();
@@ -305,7 +307,7 @@ public class KspF2PHighAlchTraderScript extends KspBreakAwareScript {
         int natureRunePrice = conservativeRuneBuyPrice(naturePriceData.buyPrice);
         int fireRunePrice = 0;
         if (!usingFireStaff) {
-            WikiPrice firePriceData = Rs2GrandExchange.getRealTimePrices(FIRE_RUNE_ID);
+            WikiPrice firePriceData = KspGePrices.realTimePrices(FIRE_RUNE_ID);
             if (firePriceData == null || firePriceData.buyPrice <= 0) {
                 status = "Fire rune price unavailable";
                 lastMarketScanAt = System.currentTimeMillis();
@@ -331,7 +333,7 @@ public class KspF2PHighAlchTraderScript extends KspBreakAwareScript {
                 continue;
             }
 
-            WikiPrice price = Rs2GrandExchange.getRealTimePrices(itemId);
+            WikiPrice price = KspGePrices.realTimePrices(itemId);
             if (price == null || price.buyPrice <= 0) {
                 continue;
             }
@@ -502,7 +504,7 @@ public class KspF2PHighAlchTraderScript extends KspBreakAwareScript {
     }
 
     private void prepareRunePurchase(PurchaseType type, int itemId, String itemName, int quantity) {
-        WikiPrice price = Rs2GrandExchange.getRealTimePrices(itemId);
+        WikiPrice price = KspGePrices.realTimePrices(itemId);
         if (price == null || price.buyPrice <= 0) {
             state = State.ERROR;
             status = itemName + " price unavailable";
@@ -765,8 +767,8 @@ public class KspF2PHighAlchTraderScript extends KspBreakAwareScript {
 
     private AlchOpportunity refreshOpportunity(int itemId) {
         ItemComposition composition = getItemComposition(itemId);
-        WikiPrice itemPrice = Rs2GrandExchange.getRealTimePrices(itemId);
-        WikiPrice naturePrice = Rs2GrandExchange.getRealTimePrices(NATURE_RUNE_ID);
+        WikiPrice itemPrice = KspGePrices.realTimePrices(itemId);
+        WikiPrice naturePrice = KspGePrices.realTimePrices(NATURE_RUNE_ID);
         if (composition == null || (composition.isMembers() && !membersContentEnabled) || !composition.isGeTradeable() ||
                 itemPrice == null || naturePrice == null || itemPrice.buyPrice <= 0 || naturePrice.buyPrice <= 0) {
             return null;
@@ -777,7 +779,7 @@ public class KspF2PHighAlchTraderScript extends KspBreakAwareScript {
 
         int fireCost = 0;
         if (!usingFireStaff) {
-            WikiPrice firePrice = Rs2GrandExchange.getRealTimePrices(FIRE_RUNE_ID);
+            WikiPrice firePrice = KspGePrices.realTimePrices(FIRE_RUNE_ID);
             if (firePrice == null || firePrice.buyPrice <= 0) {
                 return null;
             }

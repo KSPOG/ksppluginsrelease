@@ -1,5 +1,7 @@
 package net.runelite.client.plugins.microbot.kspf2pgatheringprofit;
 
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
+
 import java.io.IOException;
 import net.runelite.client.RuneLite;
 import java.util.ArrayDeque;
@@ -282,13 +284,16 @@ final class KspF2pProfitGe
 
     int quote(int itemId, boolean buying)
     {
+        KspGePrices.Quote live=KspGePrices.marketQuote(itemId);
+        if (live!=null) return buying?live.buy:live.sell;
         var quote = market.quote(itemId);
         return buying ? quote.buy() : quote.sell();
     }
 
     int conservativeValue(int itemId)
     {
-        return market.quote(itemId).conservativeValue();
+        KspGePrices.Quote live=KspGePrices.marketQuote(itemId);
+        return live!=null?Math.min(live.buy,live.sell):market.quote(itemId).conservativeValue();
     }
 
     int bankCount(int id)

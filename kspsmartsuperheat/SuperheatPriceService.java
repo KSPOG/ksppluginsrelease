@@ -1,5 +1,7 @@
 package net.runelite.client.plugins.microbot.kspsmartsuperheat;
 
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
+
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -145,6 +147,8 @@ public final class SuperheatPriceService
 
     private static MarketPrice get(int itemId)
     {
+        KspGePrices.Quote live=KspGePrices.copilotQuote(itemId);
+        if (live!=null) return new MarketPrice(live.buy,live.sell);
         long now = System.currentTimeMillis();
         if (now >= nextRefreshAt)
         {

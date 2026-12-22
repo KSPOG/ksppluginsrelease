@@ -1,4 +1,6 @@
 package net.runelite.client.plugins.microbot.kspaccountbuilder.tasks.skilling.selling.sellscript;
+
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 
 import net.runelite.client.plugins.microbot.kspaccountbuilder.KspAccountBuilderPauseGate;
@@ -798,7 +800,8 @@ public class SellScript extends KspManagedScript
     {
         if (item == null) return 1;
         int id = canonicalItemId(item);
-        int guide = Rs2GrandExchange.getPrice(id);
+        KspGePrices.Quote live=KspGePrices.marketQuote(id);
+        int guide = live==null?Rs2GrandExchange.getPrice(id):live.sell;
         if (guide <= 0 && item.getPrice() > 0L)
             guide = (int) Math.min(Integer.MAX_VALUE, item.getPrice());
         return Math.max(1, (int) ((long) Math.max(1, guide) * 90L / 100L));

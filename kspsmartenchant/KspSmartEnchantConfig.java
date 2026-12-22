@@ -61,15 +61,15 @@ public interface KspSmartEnchantConfig extends Config, KspBreakConfig {
     @ConfigItem(keyName="quoteMaxAge", name="Maximum trade quote age (minutes)", description="Reject old individual Wiki trade prices.", section=MARKET, position=10)
     default int quoteMaxAge() { return 30; }
     @Range(min=15,max=300)
-    @ConfigItem(keyName="offerTimeout", name="GE offer timeout (seconds)", description="Abort only the plugin-owned offer, collect partial fills, and replan.", section=MARKET, position=11)
-    default int offerTimeout() { return 45; }
+    @ConfigItem(keyName="offerTimeout", name="GE offer timeout (seconds)", description="Time without progress per GE slot. Modify stalled offers in place; collect the completed wave and replan when needed.", section=MARKET, position=11)
+    default int offerTimeout() { return 60; }
 
     @ConfigItem(keyName="buyMissingInputs", name="Buy missing inputs", description="Use the Grand Exchange to replenish jewellery and paid runes.", section=BANK, position=0)
     default boolean buyMissingInputs() { return true; }
     @ConfigItem(keyName="autoSellOutput", name="Auto-sell produced jewellery", description="Sell output before committing fresh cash.", section=BANK, position=1)
     default boolean autoSellOutput() { return true; }
-    @ConfigItem(keyName="sellExistingOutputs", name="Also sell pre-existing outputs", description="Opt in to selling supported jewellery already owned before this session. Fixed mode only sells the selected output.", section=BANK, position=2)
-    default boolean sellExistingOutputs() { return false; }
+    @ConfigItem(keyName="sellExistingOutputs", name="Also sell pre-existing outputs", description="Sell supported enchanted jewellery already owned before this session. Enabled by default; disable to protect existing bank stock. Fixed mode only sells the selected output.", section=BANK, position=2)
+    default boolean sellExistingOutputs() { return true; }
     @ConfigItem(keyName="bankWholeInventory", name="Bank whole inventory", description="Deposit inventory before preparing; otherwise bank only supported inputs, runes, outputs and coins.", section=BANK, position=3)
     default boolean bankWholeInventory() { return true; }
     @ConfigItem(keyName="equipBankedStaff", name="Equip basic banked elemental staff", description="Consider basic elemental staves already owned and equip one if it improves the quote. Never buys or sells staves.", section=BANK, position=4)

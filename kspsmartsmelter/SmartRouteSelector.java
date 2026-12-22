@@ -1,5 +1,7 @@
 package net.runelite.client.plugins.microbot.kspsmartsmelter;
 
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
+
 import net.runelite.api.Skill;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.client.plugins.microbot.Microbot;
@@ -82,7 +84,7 @@ public final class SmartRouteSelector {
         int[] quantities = route.getInputQuantities();
 
         for (int i = 0; i < ids.length; i++) {
-            WikiPrice price = Rs2GrandExchange.getRealTimePrices(ids[i]);
+            WikiPrice price = KspGePrices.realTimePrices(ids[i]);
             if (price == null || price.buyPrice <= 0) {
                 return null;
             }
@@ -92,7 +94,7 @@ public final class SmartRouteSelector {
             }
         }
 
-        WikiPrice output = Rs2GrandExchange.getRealTimePrices(route.getOutputId());
+        WikiPrice output = KspGePrices.realTimePrices(route.getOutputId());
         if (output == null || output.sellPrice <= 0 || inputCost <= 0) {
             return null;
         }

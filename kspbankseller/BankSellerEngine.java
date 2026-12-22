@@ -1,5 +1,7 @@
 package net.runelite.client.plugins.microbot.kspbankseller;
 
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
+
 import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -220,7 +222,7 @@ final class BankSellerEngine implements AutoCloseable {
     private void scan(BankSellerClient.View v) throws IOException, InterruptedException {
         long now = now();
         CopilotPriceFeed.View data = feed.current(now);
-        if (data == null) { status(feed.status(now)); return; }
+        // A missing public stream is not a reason to block a fresh verified Wiki quote.
         if (!SaleBatch.canQueue(v, records.values())) {
             if (first(SaleJournal.Phase.HELD) != null) beginDrain();
             else status("Free at least one inventory space");
@@ -662,7 +664,15 @@ final class BankSellerEngine implements AutoCloseable {
     }
     private long liveQuote(int id) { long time = now(); return quote(feed.current(time), id, time); }
     private long quote(CopilotPriceFeed.View data, int id, long time) {
-        return data == null ? 0 : SalePolicy.price(data.snapshot, id, time, config.maxPriceAgeMinutes(), config.quickSell(), config.minUnitPrice());
+        if (data!=null) {
+            CopilotMarketProtocol.Price observed=data.snapshot.prices.get(id);
+            if (PriceQuote.from(observed,time,config.maxPriceAgeMinutes(),config.quickSell())!=null)
+                return SalePolicy.price(data.snapshot,id,time,config.maxPriceAgeMinutes(),config.quickSell(),config.minUnitPrice());
+        }
+        KspGePrices.Quote fallback=KspGePrices.wikiQuote(id,60L*config.maxPriceAgeMinutes());
+        if (fallback==null) return 0;
+        long price=config.quickSell()?fallback.sell:fallback.buy;
+        return price>=config.minUnitPrice()?price:0;
     }
     private static long now() { return Instant.now().getEpochSecond(); }
     private void save(SaleJournal.Entry next) throws IOException {

@@ -14,6 +14,9 @@ javac --release 11 -proc:none -cp "$JAR" -d "$OUT/main" \
     "$ROOT/kspsupport/KspBreakAwareScript.java" \
     "$ROOT/kspsupport/KspBreakConfig.java" \
     "$ROOT/kspsupport/KspBreakService.java" \
+    "$ROOT/kspsupport/KspGePrices.java" \
+    "$ROOT/kspsupport/KspCopilotMarketProtocol.java" \
+    "$ROOT/kspsupport/KspCopilotPriceFeed.java" \
     "$ROOT"/kspsmartenchant/*.java
 javac --release 11 -proc:none -cp "$CP" -d "$OUT/test" "$ROOT/kspsmartenchant/tests/SmartEnchantRegression.java"
 java -cp "$CP:$OUT/test" net.runelite.client.plugins.microbot.kspsmartenchant.SmartEnchantRegression

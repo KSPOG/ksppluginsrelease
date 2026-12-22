@@ -113,10 +113,10 @@ public interface StandaloneFlipperConfig extends Config {
     }
 
     @ConfigItem(keyName = "priceSource", name = "Price Source",
-            description = "Choose live prices from OSRS Wiki or the public Flipping Copilot feed (no account required). Wiki provides item metadata and historical volumes; unavailable provider prices are never silently substituted.",
+            description = "Choose live prices from OSRS Wiki or the public Flipping Copilot feed (no account required). Wiki provides item metadata and historical volumes; if Copilot is unavailable, the entire validated market snapshot falls back to Wiki; missing individual Copilot rows are not mixed.",
             position = -1, section = marketSection)
     default PriceSource priceSource() {
-        return PriceSource.OSRS_WIKI;
+        return PriceSource.FLIPPING_COPILOT;
     }
 
     @ConfigItem(

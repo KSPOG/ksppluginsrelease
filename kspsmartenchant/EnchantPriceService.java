@@ -1,5 +1,7 @@
 package net.runelite.client.plugins.microbot.kspsmartenchant;
 
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
+
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -24,12 +26,13 @@ final class EnchantPriceService {
     private long refreshed, retryAfter;
 
     void refresh() {
+        KspGePrices.copilotAvailable();
         long now = System.currentTimeMillis();
         if (now < retryAfter) return;
         retryAfter = now + 15_000;
         try {
             HttpRequest request = HttpRequest.newBuilder(URI.create("https://prices.runescape.wiki/api/v1/osrs/latest"))
-                .timeout(Duration.ofSeconds(6)).header("User-Agent", "KSP-Smart-Enchant/0.0.1 (KSPOG)")
+                .timeout(Duration.ofSeconds(6)).header("User-Agent", "KSP-Smart-Enchant/" + KspSmartEnchantPlugin.VERSION + " (KSPOG)")
                 .GET().build();
             HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() != 200) throw new IllegalStateException("HTTP " + response.statusCode());
@@ -53,16 +56,19 @@ final class EnchantPriceService {
         }
     }
 
-    boolean available() { return refreshed > 0 && System.currentTimeMillis()-refreshed <= 120_000; }
+    boolean available() { return KspGePrices.copilotAvailable() || wikiAvailable(); }
+    private boolean wikiAvailable() { return refreshed > 0 && System.currentTimeMillis()-refreshed <= 120_000; }
 
     int buy(int id, KspSmartEnchantConfig c) {
-        Price p = available() ? snapshot.get(id) : null;
+        KspGePrices.Quote live=KspGePrices.copilotQuote(id,c.quoteMaxAge()*60L);
+        Price p = live!=null ? new Price(live.buy,live.sell,live.buyTime,live.sellTime) : wikiAvailable() ? snapshot.get(id) : null;
         return p == null || !fresh(p.high, p.highTime, c) ? -1
                 : (int)Math.min(Integer.MAX_VALUE, Math.ceil(p.high * (1 + c.buyMarkup()/100.0)));
     }
 
     int sell(int id, KspSmartEnchantConfig c) {
-        Price p = available() ? snapshot.get(id) : null;
+        KspGePrices.Quote live=KspGePrices.copilotQuote(id,c.quoteMaxAge()*60L);
+        Price p = live!=null ? new Price(live.buy,live.sell,live.buyTime,live.sellTime) : wikiAvailable() ? snapshot.get(id) : null;
         return p == null || !fresh(p.low, p.lowTime, c) ? -1
                 : Math.max(1, (int)Math.floor(p.low * (1 - c.sellDiscount()/100.0)));
     }
