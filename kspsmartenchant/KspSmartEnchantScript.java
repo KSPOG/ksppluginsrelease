@@ -606,7 +606,11 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
     }
 
     private void handleStalledOffer(EnchantGeOrder o,EnchantGeOrder.Snapshot s) {
-        if (o.abortAttempts==0 && o.modifyAttempts<EnchantGeOrder.MAX_MODIFICATIONS && o.modifyFailures<3) {
+        // A partially filled offer opens an editor for the remaining quantity only.
+        // Until replacement-offer receipt accounting is verified, cancel and collect
+        // the original owned offer rather than losing its accumulated fills/cost.
+        if (s.filled==0 && s.spent==0 && o.abortAttempts==0
+                && o.modifyAttempts<EnchantGeOrder.MAX_MODIFICATIONS && o.modifyFailures<3) {
             int candidate=modificationPrice(o);
             if (candidate>0) {
                 status="Modifying "+(o.buy?"buy":"sell")+" price: "+name(o.id);
@@ -622,7 +626,11 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
         o.lastAbortAt=System.currentTimeMillis();
         Microbot.doInvoke(new NewMenuEntry().option("Abort offer").target("").identifier(2)
             .type(MenuAction.CC_OP).param0(2).param1(w.getId()).itemId(-1).forceLeftClick(false),w.getBounds());
-        status="No safe modification remains; cancelling owned offer only";
+        if (s.filled>0 || s.spent>0) {
+            LOG.info("GE partial offer cancellation requested | slot={} item={} filled={} quantity={} spent={}",
+                o.slot,o.id,s.filled,s.quantity,s.spent);
+            status="Cancelling stalled partial offer; collect and replan";
+        } else status="No safe modification remains; cancelling owned offer only";
     }
 
     private void collectWave(Map<GrandExchangeSlots,EnchantGeOrder.Snapshot> slots) {
@@ -755,6 +763,8 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
         if (!unchangedOffer(o,before) || !ensureGe()) return false;
         Widget slot=Rs2Widget.getWidget(InterfaceID.GeOffers.INDEX_0+o.slot.ordinal());
         if (slot==null) return false;
+        // Defense in depth: never open an editor for a partially filled offer.
+        if (before.filled!=0 || before.spent!=0) return false;
         o.beginModification(price,before,System.currentTimeMillis());
         LOG.info("GE edit started | slot={} item={} oldPrice={} newPrice={} quantity={}",
             o.slot,o.id,o.price,price,o.quantity);
