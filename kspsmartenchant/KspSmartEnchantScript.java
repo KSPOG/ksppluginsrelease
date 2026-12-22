@@ -321,7 +321,8 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
         nextCastAttempt=now+1200;
         status="Casting "+quote.recipe.tier.spell.getName();
         int expectedWidget=quote.recipe.tier.spell.getMagicAction().getWidgetId();
-        if (!Rs2Magic.quickCast(quote.recipe.tier.spell)) {
+        if (!Rs2Magic.cast(quote.recipe.tier.spell.getMagicAction())) {
+            LOG.warn("Enchant spell selection failed | spell={} widget={} attempt={}", quote.recipe.tier.spell.getName(), expectedWidget, castFailures+1);
             if (++castFailures>=3) fail("Cannot select enchant spell; check standard spellbook and filters");
             return;
         }
@@ -329,7 +330,8 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
             Widget w=Microbot.getClient().getSelectedWidget();
             return Microbot.getClient().isWidgetSelected() && w!=null && w.getId()==expectedWidget;
         }).orElse(false),2500);
-        if (!selected || !Rs2Inventory.interact(item,"Cast")) {
+        if (!selected || !Rs2Inventory.interact(item,"Use")) {
+            LOG.warn("Enchant target failed | selected={} item={} attempt={}", selected, quote.recipe.inputId, castFailures+1);
             if (++castFailures>=3) fail("Spell target not confirmed");
             return;
         }
