@@ -71,6 +71,14 @@ public interface KspAioFighterConfig extends Config, KspMuleConfig, KspBreakConf
 		return false;
 	}
 
+	@ConfigItem(keyName = "walkToBankWhenSlayerTaskDone", name = "Walk to bank when Slayer task is done",
+			description = "After an active Slayer assignment reaches zero remaining, collect nearby configured loot, walk to the nearest bank and stop the fighter without logging out.",
+			position = 3, section = combatSection)
+	default boolean walkToBankWhenSlayerTaskDone()
+	{
+		return false;
+	}
+
 	@ConfigItem(keyName = "useSafeSpot", name = "Use safe spot", description = "Return to the saved safe spot before attacking NPCs. When enabled, right-click a tile and choose Set Safe Spot to update the tile.", position = 0, section = areaSection)
 	default boolean useSafeSpot()
 	{

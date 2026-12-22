@@ -8,10 +8,15 @@ import javax.swing.SwingUtilities;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
+import net.runelite.api.GameState;
+import net.runelite.api.VarPlayer;
 import net.runelite.api.MenuAction;
 import net.runelite.api.MenuEntry;
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.events.GameStateChanged;
+import net.runelite.api.events.GameTick;
 import net.runelite.api.events.MenuEntryAdded;
+import net.runelite.api.events.VarbitChanged;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.eventbus.Subscribe;
@@ -27,7 +32,7 @@ import net.runelite.client.ui.overlay.OverlayManager;
 
 @PluginDescriptor(
 		name = PluginConstants.KSP + "KSP AIO Fighter",
-		description = "Configurable AIO fighter with side-panel start controls, Explv-style map area selection, equipment and inventory loadouts, optional level targets, looting, bone burying, and high alchemy.",
+		description = "Configurable AIO fighter with side-panel start controls, Explv-style map area selection, equipment and inventory loadouts, optional level targets, looting, bone burying, high alchemy, and optional Slayer task completion banking.",
 		tags = {"ksp", "aio", "fighter", "combat", "loot", "equipment", "inventory", "map"},
 		authors = {"KSP"},
 		version = KspAioFighterPlugin.version,
@@ -39,7 +44,7 @@ public class KspAioFighterPlugin extends Plugin
 {
     private final KspBreakService breaks = new KspBreakService();
 
-	static final String version = "1.9.30";
+	static final String version = "1.9.31";
 	private static final String WALK_HERE = "Walk here";
 	private static final String SET_SAFE_SPOT = "Set Safe Spot";
 	private static final String AREA_TILE_TARGET = "KSP AIO Fighter";
@@ -430,9 +435,46 @@ public class KspAioFighterPlugin extends Plugin
 	}
 
 	@Subscribe
+	public void onGameTick(GameTick event)
+	{
+		observeSlayerAssignment();
+	}
+
+	@Subscribe
+	public void onVarbitChanged(VarbitChanged event)
+	{
+		// React to the count update itself, without waiting for the next fighter loop.
+		if (event.getVarpId() == VarPlayer.SLAYER_TASK_SIZE)
+			observeSlayerAssignment();
+	}
+
+	@Subscribe
+	public void onGameStateChanged(GameStateChanged event)
+	{
+		// Do not mistake login/hop varp resets for a completed task. Preserve a
+		// confirmed bank trip across ordinary logout breaks and region loads.
+		if (automationRunning && event.getGameState() != GameState.LOGGED_IN
+				&& event.getGameState() != GameState.LOADING)
+			script.forgetSlayerAssignment();
+	}
+
+	private void observeSlayerAssignment()
+	{
+		if (!automationRunning || !config.walkToBankWhenSlayerTaskDone()) return;
+		if (Microbot.getClient() == null || Microbot.getClient().getGameState() != GameState.LOGGED_IN
+				|| Microbot.getClient().getLocalPlayer() == null) return;
+
+		// Both subscribers run on the client thread. This is the same server-backed
+		// remaining-count varp (394) used by RuneLite's Slayer plugin.
+		script.observeSlayerAssignment(Microbot.getClient().getVarpValue(VarPlayer.SLAYER_TASK_SIZE));
+	}
+
+	@Subscribe
 	public void onConfigChanged(ConfigChanged event)
 	{
 		if (!KspAioFighterConfig.GROUP.equals(event.getGroup())) return;
+		if ("walkToBankWhenSlayerTaskDone".equals(event.getKey()))
+			script.resetSlayerCompletionTracking();
 
 		if (RESET_AREAS_CONFIG_KEY.equals(event.getKey())
 				&& Boolean.TRUE.equals(configManager.getConfiguration(
