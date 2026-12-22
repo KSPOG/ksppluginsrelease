@@ -2,6 +2,46 @@
 
 A Microbot plugin that checks the bank before selecting a Superheat Item route, consumes complete input batches you already own, liquidates supported bar stock before committing fresh cash, and auto-restocks profitable recipes through the Grand Exchange.
 
+## v0.2.4 — recommended settings and waiting-state diagnostics
+
+New or missing settings are explicitly populated before the script starts. The complete
+all-minimum/unchecked settings profile (including 1% spend, 10-second GE timeout,
+and disabled auto-sell) is repaired once per saved configuration when detected.
+Individually customised settings and previously configured fixed bars are preserved.
+Local Mule and Break Handler remain disabled by default; their minimum-value
+profiles are restored only as part of the detected repair, without touching
+active or customised mule/break settings.
+
+| Setting | Recommended default |
+| --- | ---: |
+| Bar selection | Automatic (best available) |
+| Minimum profit per bar | 10 GP |
+| Minimum ROI | 1% |
+| Minimum projected GP/h | 0 (disabled) |
+| GE buy markup / sale discount | 1% / 1% |
+| Cash reserve | 10,000 GP |
+| Max spend | 85% of spendable cash |
+| Price refresh | 60 seconds |
+| GE offer timeout | 60 seconds |
+| Bank overhead estimate | 5 seconds |
+| Cast delay minimum / maximum | 150 / 300 ms |
+| Auto-sell output | Enabled |
+| Bank whole inventory | Enabled |
+| Local Mule / Break Handler | Disabled |
+
+The waiting overlay now shows the best evaluated valid quote, even when it fails
+the profit gate, including estimated profit, ROI and GP/hour. The spendable cash
+figure is refreshed during every successful bank scan instead of only during restocking.
+The scan log reports valid/unavailable quote counts, the best candidate, actual
+coins, reserve-derived spendable cash and the configured spending/profit limits.
+A valid below-gate preview is diagnostic only; it is never used to place an offer.
+If data is missing from some eligible recipes, the log reports that separately.
+
+A recognised equipped fire staff removes the four Fire runes per Superheat cast.
+Equip an owned fire staff manually before starting to reduce estimated input cost.
+The plugin still waits rather than automatically buying below the configured gates
+in Automatic mode. These settings cannot guarantee a profitable live recipe.
+
 ## Supported recipes
 
 - Bronze bar
@@ -52,7 +92,7 @@ by Microbot's `Rs2Bank.isOpen()`.
 
 ### Confirm the updated plugin is loaded
 
-The startup log must show **`KSP Smart Superheat v0.2.0 started`**. A log
+The startup log must show **`KSP Smart Superheat v0.2.4 started`**. A log
 showing `v0.1.8` means the old compiled/plugin-loader version is still running:
 the new GE-only fixes cannot affect that process. Update the installed Smart
 Superheat source/JAR from the `dev` branch, reload/recompile the plugin using
