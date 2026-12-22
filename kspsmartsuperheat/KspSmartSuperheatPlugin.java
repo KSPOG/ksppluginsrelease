@@ -26,8 +26,9 @@ public class KspSmartSuperheatPlugin extends Plugin
 {
     private final KspBreakService breaks = new KspBreakService();
 
-    public static final String VERSION = "0.2.3";
+    public static final String VERSION = "0.2.4";
     @Inject private KspSmartSuperheatConfig config;
+    @Inject private ConfigManager configManager;
     @Inject private KspSmartSuperheatScript script;
     @Inject private KspSmartSuperheatOverlay overlay;
     @Inject private OverlayManager overlays;
@@ -35,10 +36,23 @@ public class KspSmartSuperheatPlugin extends Plugin
             "Smart Superheat", KspSmartSuperheatGeAccess::openLocalBank,
             KspSmartSuperheatGeAccess::isInGrandExchange);
 
-    @Provides KspSmartSuperheatConfig provideConfig(ConfigManager manager) { return manager.getConfig(KspSmartSuperheatConfig.class); }
+    @Provides KspSmartSuperheatConfig provideConfig(ConfigManager manager) {
+        initializeDefaults(manager);
+        return manager.getConfig(KspSmartSuperheatConfig.class);
+    }
+
+    private void initializeDefaults(ConfigManager manager) {
+        SuperheatDefaults.Result result = SuperheatDefaults.initialize(
+                key -> manager.getConfiguration(KspSmartSuperheatConfig.GROUP, key),
+                (key, value) -> manager.setConfiguration(KspSmartSuperheatConfig.GROUP, key, value));
+        if (result.repaired || result.initialized > 0)
+            log.info("Smart Superheat recommended settings | initialized={} repairedMinimumProfile={}",
+                    result.initialized, result.repaired);
+    }
     KspSmartSuperheatScript getScript() { return script; }
 
     @Override protected void startUp() {
+        initializeDefaults(configManager);
         breaks.start(config); muleService.start(config); overlays.add(overlay); script.run(config); log.info("KSP Smart Superheat v{} started", VERSION); }
     @Override protected void shutDown() {
         try

@@ -9,8 +9,9 @@ import net.runelite.client.config.ConfigSection;
 import net.runelite.client.config.Range;
 import net.runelite.client.plugins.microbot.kspmule.KspMuleConfig;
 
-@ConfigGroup("kspSmartSuperheat")
+@ConfigGroup(KspSmartSuperheatConfig.GROUP)
 public interface KspSmartSuperheatConfig extends Config, KspMuleConfig, KspBreakConfig {
+    String GROUP = "kspSmartSuperheat";
     @ConfigSection(name = "Break Handler", description = "Randomized logout breaks", position = 100)
     String breakHandlerSection = KspBreakConfig.SECTION;
 
@@ -24,7 +25,7 @@ public interface KspSmartSuperheatConfig extends Config, KspMuleConfig, KspBreak
 
     @Range(min = 0, max = 100000)
     @ConfigItem(keyName = "minProfitPerBar", name = "Minimum profit / bar", description = "A recipe must clear at least this many GP per bar after input costs and GE tax when new inputs need to be bought.", position = 0)
-    default int minProfitPerBar() { return 25; }
+    default int minProfitPerBar() { return 10; }
     @Range(min = 0, max = 100)
     @ConfigItem(keyName = "minRoiPercent", name = "Minimum ROI %", description = "Minimum estimated return on the total per-bar input cost when selecting a recipe for new restocking.", position = 1)
     default int minRoiPercent() { return 1; }
@@ -48,7 +49,7 @@ public interface KspSmartSuperheatConfig extends Config, KspMuleConfig, KspBreak
     default int priceRefreshSeconds() { return 60; }
     @Range(min = 10, max = 180)
     @ConfigItem(keyName = "geOfferTimeoutSeconds", name = "GE offer timeout", description = "How long to wait for a restock/sale offer before aborting and collecting the partial fill.", position = 8)
-    default int geOfferTimeoutSeconds() { return 35; }
+    default int geOfferTimeoutSeconds() { return 60; }
     @Range(min = 1, max = 30)
     @ConfigItem(keyName = "bankOverheadSeconds", name = "Bank overhead estimate", description = "Estimated seconds spent banking per inventory. Used only when ranking recipes by projected GP/h.", position = 9)
     default int bankOverheadSeconds() { return 5; }
