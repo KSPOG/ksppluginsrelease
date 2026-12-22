@@ -1,4 +1,4 @@
-# KSP Smart Enchant v0.0.4
+# KSP Smart Enchant v0.0.5
 
 Profit-driven jewellery enchanting for Microbot 2.6.74 and KSP Source Loader 2.3.3. Its GE-local banking policy, bank-aware market selection, and working-capital cycle are based on KSP Smart Superheat v0.2.2.
 
@@ -14,7 +14,7 @@ For a F2P account with 41 Magic, automatic mode considers sapphire and emerald a
 
 Rune-first banking uses real Withdraw-All actions; an elemental staff removes its covered runes from the withdrawal list. If the inventory holds more jewellery than the runes support, the remaining jewellery returns to the bank after the confirmed casts. Noted sale stock uses Withdraw-All when the entire bank stack is intended for sale; exact-quantity withdrawal protects pre-existing stock when disabled.
 
-## Recommended defaults (v0.0.4)
+## Recommended defaults (v0.0.5)
 
 The following values apply to a new/reset configuration. An explicitly saved RuneLite setting is not overwritten by this update. Review the existing-output sale setting before starting.
 
@@ -27,7 +27,7 @@ The following values apply to a new/reset configuration. An explicitly saved Run
 | Minimum profit / item | 10 GP |
 | Minimum ROI | 1% |
 | Minimum projected GP/h | 0 |
-| Buy markup / sell discount | 1% / 1% |
+| Buy markup / sell discount | 0% / 0% |
 | Cash reserve | 10,000 GP |
 | Maximum spend | 85% |
 | Maximum / minimum restock items | 500 / 5 |
@@ -100,3 +100,5 @@ Current Magic level, actual Magic XP and XP/h, selected recipe, state/status, ru
 ### GE market source
 
 Smart Enchant prefers fresh, two-sided prices from the public Flipping Copilot stream through shared `KspGePrices`. The existing OSRS Wiki latest-price cache is the fallback. No session cookies or credentials are required. Individual trade-age settings, margins, budget limits and in-place offer ownership checks still apply.
+
+In v0.0.5, estimated production margins and initial offers use the passive low/high sides of valid two-sided market quotes. Reprices are bounded by the opposite side and existing funded-plan and profit checks. Saved offsets remain respected.

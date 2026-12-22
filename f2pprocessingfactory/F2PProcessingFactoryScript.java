@@ -1020,7 +1020,8 @@ public class F2PProcessingFactoryScript extends KspBreakAwareScript
             int retry = Math.max(0, Math.min(
                 config.maxPriceRetries(),
                 buyPriceRetryByItem.getOrDefault(itemId, 0)));
-            int price = priceService.getBuyOfferPrice(itemId, config.buyMarkupPercent(), retry);
+            ProfitQuote retryQuote=activeRecipe==null?null:priceService.quote(activeRecipe,config,retry);
+            int price = retryQuote!=null && retryQuote.meets(config)?priceService.getBuyOfferPrice(itemId,config.buyMarkupPercent(),retry):-1;
             if (price <= 0)
             {
                 continue;
@@ -1217,8 +1218,15 @@ public class F2PProcessingFactoryScript extends KspBreakAwareScript
             {
                 int nextRetry = currentRetry + 1;
                 int newPrice = calculateBuyReprice(itemId, existingOffer, nextRetry);
+                    if (newPrice <= 0)
+                    {
+                        factoryBuyOfferRetries.put(existingOffer, config.maxPriceRetries());
+                        waitingForExistingGeOffer=true;
+                        status="No safe buy reprice; cancelling stalled order";
+                        return 0;
+                    }
                 status = "Modifying buy offer: " + itemName + " @ " + newPrice;
-                if (!FactoryGrandExchangeInvoker.modifyOfferPrice(existingOffer, itemId, newPrice))
+                if (newPrice <= 0 || !FactoryGrandExchangeInvoker.modifyOfferPrice(existingOffer, itemId, newPrice))
                 {
                     waitingForExistingGeOffer = true;
                     status = "Modify offer failed for " + itemName + ": "
@@ -1279,7 +1287,8 @@ public class F2PProcessingFactoryScript extends KspBreakAwareScript
         int retry = Math.max(0, Math.min(
             config.maxPriceRetries(),
             buyPriceRetryByItem.getOrDefault(itemId, 0)));
-        int price = priceService.getBuyOfferPrice(itemId, config.buyMarkupPercent(), retry);
+        ProfitQuote retryQuote=activeRecipe==null?null:priceService.quote(activeRecipe,config,retry);
+            int price = retryQuote!=null && retryQuote.meets(config)?priceService.getBuyOfferPrice(itemId,config.buyMarkupPercent(),retry):-1;
         if (price <= 0)
         {
             log.warn("Unable to determine a buy price for {}", itemName);
@@ -1355,8 +1364,15 @@ public class F2PProcessingFactoryScript extends KspBreakAwareScript
         {
             int nextRetry = currentRetry + 1;
             int newPrice = calculateBuyReprice(itemId, slot, nextRetry);
+                    if (newPrice <= 0)
+                    {
+                        factoryBuyOfferRetries.put(slot, config.maxPriceRetries());
+                        waitingForExistingGeOffer=true;
+                        status="No safe buy reprice; cancelling stalled order";
+                        return 0;
+                    }
             status = "Modifying buy offer: " + itemName + " @ " + newPrice;
-            if (!FactoryGrandExchangeInvoker.modifyOfferPrice(slot, itemId, newPrice))
+            if (newPrice <= 0 || !FactoryGrandExchangeInvoker.modifyOfferPrice(slot, itemId, newPrice))
             {
                 waitingForExistingGeOffer = true;
                 status = "Modify offer failed for " + itemName + ": "
@@ -2717,8 +2733,15 @@ public class F2PProcessingFactoryScript extends KspBreakAwareScript
                 {
                     int nextRetry = currentRetry + 1;
                     int newPrice = calculateSellReprice(itemId, existingOffer, nextRetry);
+                    if (newPrice <= 0)
+                    {
+                        sellPriceRetryByItem.put(itemId, config.maxPriceRetries());
+                        waitingForExistingGeOffer=true;
+                        status="No safe sell reprice; cancelling stalled order";
+                        return 0;
+                    }
                     status = "Modifying sell offer: " + itemName + " @ " + newPrice;
-                    if (!FactoryGrandExchangeInvoker.modifyOfferPrice(existingOffer, itemId, newPrice))
+                    if (newPrice <= 0 || !FactoryGrandExchangeInvoker.modifyOfferPrice(existingOffer, itemId, newPrice))
                     {
                         waitingForExistingGeOffer = true;
                         status = "Modify offer failed for " + itemName + ": "
@@ -2878,8 +2901,15 @@ public class F2PProcessingFactoryScript extends KspBreakAwareScript
             {
                 int nextRetry = currentRetry + 1;
                 int newPrice = calculateSellReprice(itemId, slot, nextRetry);
+                    if (newPrice <= 0)
+                    {
+                        sellPriceRetryByItem.put(itemId, config.maxPriceRetries());
+                        waitingForExistingGeOffer=true;
+                        status="No safe sell reprice; cancelling stalled order";
+                        return 0;
+                    }
                 status = "Modifying sell offer: " + itemName + " @ " + newPrice;
-                if (!FactoryGrandExchangeInvoker.modifyOfferPrice(slot, itemId, newPrice))
+                if (newPrice <= 0 || !FactoryGrandExchangeInvoker.modifyOfferPrice(slot, itemId, newPrice))
                 {
                     waitingForExistingGeOffer = true;
                     status = "Modify offer failed for " + itemName + ": "
@@ -3672,6 +3702,8 @@ public class F2PProcessingFactoryScript extends KspBreakAwareScript
      */
     private int calculateBuyReprice(int itemId, GrandExchangeSlots slot, int retryAttempt)
     {
+        ProfitQuote retryQuote=activeRecipe==null?null:priceService.quote(activeRecipe,config,retryAttempt);
+        if (retryQuote==null || !retryQuote.isValid() || retryQuote.getProfitPerUnit()<=0 || !retryQuote.meets(config)) return -1;
         int calculated = priceService.getBuyOfferPrice(itemId, config.buyMarkupPercent(), retryAttempt);
         GrandExchangeOffer live = getOffer(slot);
         int current = live == null
@@ -3683,7 +3715,7 @@ public class F2PProcessingFactoryScript extends KspBreakAwareScript
         }
         if (current > 0 && calculated <= current)
         {
-            return current == Integer.MAX_VALUE ? current : current + 1;
+            return -1;
         }
         return calculated;
     }
@@ -3699,9 +3731,9 @@ public class F2PProcessingFactoryScript extends KspBreakAwareScript
         {
             return calculated;
         }
-        if (current > 1 && calculated >= current)
+        if (current > 0 && calculated >= current)
         {
-            return current - 1;
+            return -1;
         }
         return calculated;
     }

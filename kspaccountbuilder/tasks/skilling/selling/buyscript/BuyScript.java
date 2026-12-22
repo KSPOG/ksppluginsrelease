@@ -2569,6 +2569,11 @@ public class BuyScript extends KspManagedScript {
     }
 
     private int getAdjustedSellPrice(Rs2ItemModel item) {
+        if (item != null) {
+            int id = item.getUnNotedId() > 0 ? item.getUnNotedId() : item.getId();
+            KspGePrices.Quote live=KspGePrices.marketQuote(id);
+            if (live!=null) return KspGePrices.passiveSell(live);
+        }
         int guidePrice = this.getGuidePrice(item);
 
         if (guidePrice <= 0) {
@@ -2580,7 +2585,7 @@ public class BuyScript extends KspManagedScript {
 
     private int getAdjustedBuyPrice(String itemName) {
         KspGePrices.Quote market=KspGePrices.marketQuote(itemName);
-        if (market!=null) return (int)Math.min(Integer.MAX_VALUE,Math.max(1,(market.buy*110L+99L)/100L));
+        if (market!=null) return KspGePrices.passiveBuy(market);
         int base;
         if (HAMMER_NAME.equalsIgnoreCase(itemName)) {
             base = HAMMER_BUY_PRICE;

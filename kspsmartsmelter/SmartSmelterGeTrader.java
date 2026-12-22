@@ -448,7 +448,7 @@ final class SmartSmelterGeTrader
     {
         try
         {
-            WikiPrice market = KspGePrices.realTimePrices(itemId);
+            WikiPrice market = KspGePrices.passiveRealTimePrices(itemId);
             if (market == null)
             {
                 return 0;

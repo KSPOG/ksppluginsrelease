@@ -2,7 +2,7 @@
 
 A Microbot plugin that checks the bank before selecting a Superheat Item route, consumes complete input batches you already own, liquidates supported bar stock before committing fresh cash, and auto-restocks profitable recipes through the Grand Exchange.
 
-## v0.2.4 — recommended settings and waiting-state diagnostics
+## v0.2.5 — passive offers, recommended settings and waiting-state diagnostics
 
 New or missing settings are explicitly populated before the script starts. The complete
 all-minimum/unchecked settings profile (including 1% spend, 10-second GE timeout,
@@ -18,7 +18,7 @@ active or customised mule/break settings.
 | Minimum profit per bar | 10 GP |
 | Minimum ROI | 1% |
 | Minimum projected GP/h | 0 (disabled) |
-| GE buy markup / sale discount | 1% / 1% |
+| GE buy markup / sale discount | 0% / 0% |
 | Cash reserve | 10,000 GP |
 | Max spend | 85% of spendable cash |
 | Price refresh | 60 seconds |
@@ -92,7 +92,7 @@ by Microbot's `Rs2Bank.isOpen()`.
 
 ### Confirm the updated plugin is loaded
 
-The startup log must show **`KSP Smart Superheat v0.2.4 started`**. A log
+The startup log must show **`KSP Smart Superheat v0.2.5 started`**. A log
 showing `v0.1.8` means the old compiled/plugin-loader version is still running:
 the new GE-only fixes cannot affect that process. Update the installed Smart
 Superheat source/JAR from the `dev` branch, reload/recompile the plugin using
@@ -109,12 +109,12 @@ The configured profitability gates apply to **new input purchases**. If the bank
 
 ## Profit model
 
-The market scanner uses the OSRS Wiki real-time price endpoint. It includes the
+The scanner prefers the public Flipping Copilot stream with OSRS Wiki latest-price fallback. Passive input and output values estimate offered rather than guaranteed fill prices. It includes the
 tradeable Sailing-era Lead and Cupronickel Superheat recipes as well as the classic bars.
 
 For every bar it estimates:
 
-`output instant-sell offer - GE tax - ore costs - Nature rune - Fire runes`
+`output passive sell offer - GE tax - ore costs - Nature rune - Fire runes`
 
 If a recognised fire-providing staff is equipped, Fire rune cost is treated as zero.
 

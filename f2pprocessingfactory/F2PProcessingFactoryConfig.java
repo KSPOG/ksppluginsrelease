@@ -176,26 +176,26 @@ public interface F2PProcessingFactoryConfig extends Config, KspMuleConfig, KspBr
     @ConfigItem(
         keyName = "buyMarkupPercent",
         name = "Buy markup %",
-        description = "Initial input offer premium above the current instant-buy price",
+        description = "Initial input offer premium above the current low-side passive buy price",
         position = 0,
         section = geSection
     )
     default int buyMarkupPercent()
     {
-        return 2;
+        return 0;
     }
 
     @Range(min = 0, max = 25)
     @ConfigItem(
         keyName = "sellDiscountPercent",
         name = "Sell discount %",
-        description = "Initial output offer discount below the current instant-sell price",
+        description = "Initial output offer discount below the current high-side passive sell price",
         position = 1,
         section = geSection
     )
     default int sellDiscountPercent()
     {
-        return 1;
+        return 0;
     }
 
     @Range(min = 15, max = 600)

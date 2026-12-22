@@ -634,7 +634,8 @@ public class KspBonesToBananasScript extends KspBreakAwareScript
             return;
         }
         int quantity = Math.min(need, remaining);
-        int price = prices.buyOfferPrice(itemId, config.buyMarkupPercent(), buyRetryLevel);
+        BonesToBananasQuote retryQuote = prices.quote(activeBone, config, freeWater, freeEarth, maxBatchSize(), buyRetryLevel);
+        int price = retryQuote.meets(config) ? prices.buyOfferPrice(itemId, config.buyMarkupPercent(), buyRetryLevel) : -1;
         if (price > 0) buyQueue.addLast(new GeOrder(GrandExchangeAction.BUY, itemId, name, quantity, price));
     }
 
@@ -842,7 +843,17 @@ public class KspBonesToBananasScript extends KspBreakAwareScript
                         Math.min(MAX_GE_RETRIES, ++buyRetryLevel))
                 : prices.sellOfferPrice(order.itemId, config.sellDiscountPercent(),
                         Math.min(MAX_GE_RETRIES, ++sellRetryLevel));
-        if (newPrice <= 0 || newPrice == order.price)
+        if (order.action == GrandExchangeAction.BUY)
+        {
+            BonesToBananasQuote retryQuote = prices.quote(activeBone, config, freeWater, freeEarth, maxBatchSize(), buyRetryLevel);
+            long queued = 0L;
+            for (GeOrder other : buyQueue)
+                if (other != order && !other.placed) queued += (long) other.quantity * other.price;
+            long cash = Math.max(0L, (long) Rs2Inventory.itemQuantity(ItemID.COINS) - config.cashReserve() - queued);
+            long increase = (long) Math.max(0, newPrice - order.price) * Math.max(0,order.quantity-order.observedFilled);
+            if (!retryQuote.meets(config) || increase > cash) newPrice = -1;
+        }
+        if (newPrice <= 0 || (order.action == GrandExchangeAction.BUY ? newPrice <= order.price : newPrice >= order.price))
         {
             order.placedAt = System.currentTimeMillis();
             status = "Waiting for a different GE price: " + order.itemName;

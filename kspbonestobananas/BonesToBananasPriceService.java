@@ -111,6 +111,11 @@ final class BonesToBananasPriceService
     BonesToBananasQuote quote(BananaBoneType bone, KspBonesToBananasConfig config,
                               boolean freeWater, boolean freeEarth, int batchSize)
     {
+        return quote(bone,config,freeWater,freeEarth,batchSize,0);
+    }
+
+    BonesToBananasQuote quote(BananaBoneType bone, KspBonesToBananasConfig config, boolean freeWater, boolean freeEarth, int batchSize, int retry)
+    {
         MarketPrice bonePrice = price(bone.getItemId());
         MarketPrice banana = price(ItemID.BANANA);
         MarketPrice nature = price(ItemID.NATURERUNE);
@@ -123,11 +128,11 @@ final class BonesToBananasPriceService
         if (!freeWater && !usable(water)) return BonesToBananasQuote.invalid(bone, "No live GE price for Water rune", batchSize, false, freeEarth);
         if (!freeEarth && !usable(earth)) return BonesToBananasQuote.invalid(bone, "No live GE price for Earth rune", batchSize, freeWater, false);
 
-        int boneBuy = adjustedBuy(bonePrice.buyPrice, config.buyMarkupPercent(), 0);
-        int bananaSell = adjustedSell(banana.sellPrice, config.sellDiscountPercent(), 0);
-        int natureBuy = adjustedBuy(nature.buyPrice, config.buyMarkupPercent(), 0);
-        int waterBuy = freeWater ? 0 : adjustedBuy(water.buyPrice, config.buyMarkupPercent(), 0);
-        int earthBuy = freeEarth ? 0 : adjustedBuy(earth.buyPrice, config.buyMarkupPercent(), 0);
+        int boneBuy = KspGePrices.passiveBuy(bonePrice.sellPrice,bonePrice.buyPrice, config.buyMarkupPercent(), retry);
+        int bananaSell = KspGePrices.passiveSell(banana.sellPrice,banana.buyPrice, config.sellDiscountPercent(), retry);
+        int natureBuy = KspGePrices.passiveBuy(nature.sellPrice,nature.buyPrice, config.buyMarkupPercent(), retry);
+        int waterBuy = freeWater ? 0 : KspGePrices.passiveBuy(water.sellPrice,water.buyPrice, config.buyMarkupPercent(), retry);
+        int earthBuy = freeEarth ? 0 : KspGePrices.passiveBuy(earth.sellPrice,earth.buyPrice, config.buyMarkupPercent(), retry);
         if (boneBuy <= 0 || bananaSell <= 0 || natureBuy <= 0 || (!freeWater && waterBuy <= 0) || (!freeEarth && earthBuy <= 0))
             return BonesToBananasQuote.invalid(bone, "Incomplete live market quote", batchSize, freeWater, freeEarth);
 
@@ -147,28 +152,16 @@ final class BonesToBananasPriceService
     int buyOfferPrice(int itemId, int markupPercent, int retry)
     {
         MarketPrice p = price(itemId);
-        return usable(p) ? adjustedBuy(p.buyPrice, markupPercent, retry) : -1;
+        return usable(p) ? KspGePrices.passiveBuy(p.sellPrice,p.buyPrice,markupPercent,retry) : -1;
     }
 
     int sellOfferPrice(int itemId, int discountPercent, int retry)
     {
         MarketPrice p = price(itemId);
-        return usable(p) ? adjustedSell(p.sellPrice, discountPercent, retry) : -1;
+        return usable(p) ? KspGePrices.passiveSell(p.sellPrice,p.buyPrice,discountPercent,retry) : -1;
     }
 
-    private static boolean usable(MarketPrice p) { return p != null && p.buyPrice > 0 && p.sellPrice > 0; }
-    private static int adjustedBuy(int market, int basePercent, int retry)
-    {
-        if (market <= 0) return -1;
-        double pct = Math.max(0, basePercent) + Math.max(0, retry) * 2D;
-        return Math.max(1, (int) Math.ceil(market * (1D + pct / 100D)));
-    }
-    private static int adjustedSell(int market, int basePercent, int retry)
-    {
-        if (market <= 0) return -1;
-        double pct = Math.max(0, basePercent) + Math.max(0, retry) * 2D;
-        return Math.max(1, (int) Math.floor(market * Math.max(.01D, 1D - pct / 100D)));
-    }
+    private static boolean usable(MarketPrice p) { return p != null && p.sellPrice > 0 && p.buyPrice >= p.sellPrice; }
     private static int geTax(int sellPrice)
     {
         if (sellPrice <= 0) return 0;

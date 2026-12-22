@@ -1218,6 +1218,22 @@ public class KspJewelryCrafterScript extends KspBreakAwareScript
         if (order.retry >= config.maxOfferRetries()) { order.placedAt = System.currentTimeMillis(); status = "Waiting at final buy price: " + order.itemName; return true; }
         int nextRetry = order.retry + 1;
         int price = prices.buyOfferPrice(order.itemName, config.buyMarkupPercent(), nextRetry);
+        OfferSnapshot observed = getOfferSnapshot(order.slot);
+        JewelryQuote retryQuote = activeRecipe == null ? null : prices.quote(activeRecipe, config, nextRetry);
+        long cash = Math.max(0L,(long)Rs2Inventory.itemQuantity("Coins",true)-config.reserveCoins());
+        long queued = 0L;
+        for (BuyOrder other : buyQueue)
+        {
+            if (other == order || other.completed || other.failed || other.slot != null) continue;
+            int unit = prices.buyOfferPrice(other.itemName, config.buyMarkupPercent(), other.retry);
+            if (unit <= 0) { queued = Long.MAX_VALUE; break; }
+            queued += (long) other.remaining * unit;
+        }
+        long increment=observed==null?Long.MAX_VALUE:(long)Math.max(0,price-observed.price)
+                *Math.max(0,order.quantity-observed.quantitySold);
+        if (observed==null || observed.itemId!=order.itemId || observed.state!=GrandExchangeOfferState.BUYING
+                || price<=observed.price || retryQuote==null || !retryQuote.meets(config)
+                || increment>Math.max(0L,cash-queued)) price=-1;
         if (price <= 0) { order.placedAt = System.currentTimeMillis(); status = "No updated buy price - keeping offer: " + order.itemName; return true; }
         if (!modifyGeOffer(order.slot, price)) return false;
         order.retry = nextRetry; order.placedAt = System.currentTimeMillis(); status = "Modified buy price: " + order.itemName + " (retry " + order.retry + ")";
@@ -1237,6 +1253,8 @@ public class KspJewelryCrafterScript extends KspBreakAwareScript
             GrandExchangeSlots slot = freeSlots.get(slotIndex++);
             int itemId = prices.getItemId(order.itemName);
             int price = prices.buyOfferPrice(order.itemName, config.buyMarkupPercent(), order.retry);
+            JewelryQuote plan=prices.quote(activeRecipe,config,order.retry);
+            if (!plan.meets(config)) { order.failed=true; status="Input offer blocked by profit gate"; continue; }
             if (itemId <= 0 || price <= 0) { order.failed = true; status = "No reliable buy price for " + order.itemName; continue; }
             order.itemId = itemId; order.slot = slot; order.placedAt = System.currentTimeMillis();
             status = "Buying " + order.remaining + " x " + order.itemName + " in GE slot " + (slot.ordinal() + 1);
@@ -1509,6 +1527,7 @@ public class KspJewelryCrafterScript extends KspBreakAwareScript
             }
             int nextRetry = geRetry + 1;
             int price = prices.sellOfferPrice(pendingOffer.itemName, config.sellDiscountPercent(), nextRetry);
+            if (price >= offer.price) price = -1;
             if (price <= 0) { pendingOffer.placedAt = System.currentTimeMillis(); status = "No updated sell price - keeping offer"; return true; }
             if (!modifyGeOffer(slot, price)) return true;
             geRetry = nextRetry; pendingOffer.placedAt = System.currentTimeMillis(); status = "Modified sell price: " + pendingOffer.itemName + " (retry " + geRetry + ")";
