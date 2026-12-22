@@ -30,10 +30,13 @@ public class KspSmartSuperheatOverlay extends OverlayPanel
     public Dimension render(Graphics2D graphics)
     {
         KspSmartSuperheatScript script = plugin.getScript();
-        SuperheatQuote quote = script.getActiveQuote();
-        boolean preview = quote == null && script.getState() == SmartSuperheatState.WAITING_FOR_PROFIT
-                && script.getMarketPreview() != null;
-        if (preview) quote = script.getMarketPreview();
+        SmartSuperheatState state = script.getState();
+        boolean scanning = state == SmartSuperheatState.SCANNING_MARKET;
+        boolean waiting = state == SmartSuperheatState.WAITING_FOR_PROFIT || state == SmartSuperheatState.WAITING_FOR_MARKET;
+        SuperheatQuote quote = scanning ? null : script.getActiveQuote();
+        SuperheatQuote observed = script.getMarketPreview();
+        boolean preview = quote == null && (scanning || waiting) && observed != null;
+        if (preview) quote = observed;
 
         panelComponent.setPreferredSize(new Dimension(292, 350));
         panelComponent.setBackgroundColor(new Color(0, 0, 0, 180));
@@ -48,14 +51,14 @@ public class KspSmartSuperheatOverlay extends OverlayPanel
         addLine("State", pretty(script.getState()));
         addLine("Action", script.getStatus());
         addLine(preview ? "Best evaluated bar" : "Recipe", preview ? quote.getRecipe().getOutputName()
-                : script.getActiveRecipe() == null ? "-" : script.getActiveRecipe().getOutputName());
+                : scanning || script.getActiveRecipe() == null ? "-" : script.getActiveRecipe().getOutputName());
         addLine("Fire cost", script.hasFreeFireRunes() ? "Staff / 0 runes" : "4 fire / cast");
 
         separator();
 
         if (quote != null && quote.isValid())
         {
-            if (preview) addLine("Market quote", "Valid — below gate");
+            addLine("Market quote", quote.getMarketSources() + (preview && !scanning ? " — below gate" : ""));
             addLine("Profit / bar", signedGp(quote.getProfitPerBar()));
             addLine("ROI", String.format(Locale.ROOT, "%.2f%%", quote.getRoiPercent()));
             addLine("Projected GP/h", format(quote.getProjectedGpHour()));
@@ -67,8 +70,17 @@ public class KspSmartSuperheatOverlay extends OverlayPanel
         else
         {
             addLine("Market quote", quote == null
-                    ? script.getState() == SmartSuperheatState.WAITING_FOR_PROFIT ? "No usable quote" : "Waiting"
+                    ? (waiting
+                        ? "No usable quote" : scanning ? "Scanning" : "Waiting")
                     : quote.getReason());
+        }
+
+        int validQuotes = script.getValidMarketQuotes();
+        int unavailableQuotes = script.getUnavailableMarketQuotes();
+        if (scanning || waiting)
+        {
+            addLine("Usable routes", validQuotes + " / " + (validQuotes + unavailableQuotes));
+            if (!script.getMarketIssue().isEmpty()) addLine("Missing price", script.getMarketIssue());
         }
 
         addLine(

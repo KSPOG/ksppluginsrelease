@@ -2,6 +2,14 @@
 
 A Microbot plugin that checks the bank before selecting a Superheat Item route, consumes complete input batches you already own, liquidates supported bar stock before committing fresh cash, and auto-restocks profitable recipes through the Grand Exchange.
 
+## v0.2.6 — non-blocking market scans
+
+Smart Superheat no longer downloads the Wiki snapshot directly in its processing
+loop. It uses the shared CoPilot-first, Wiki-fallback worker and reports usable
+versus missing market routes, source, and the missing price. Cold or incomplete
+data is retried in three seconds; complete but below-gate markets use the
+configured refresh interval. Saved settings and profit gates are unchanged.
+
 ## v0.2.5 — passive offers, recommended settings and waiting-state diagnostics
 
 New or missing settings are explicitly populated before the script starts. The complete
@@ -92,7 +100,7 @@ by Microbot's `Rs2Bank.isOpen()`.
 
 ### Confirm the updated plugin is loaded
 
-The startup log must show **`KSP Smart Superheat v0.2.5 started`**. A log
+The startup log must show **`KSP Smart Superheat v0.2.6 started`**. A log
 showing `v0.1.8` means the old compiled/plugin-loader version is still running:
 the new GE-only fixes cannot affect that process. Update the installed Smart
 Superheat source/JAR from the `dev` branch, reload/recompile the plugin using
@@ -155,7 +163,7 @@ Disable `Auto-sell output` if you do not want existing supported bars liquidated
 
 ## Grand Exchange entry and pricing
 
-Input buy prices use the configured markup over the current market high. Output sell prices use the configured discount from the current market low. The existing timeout/reprice flow can adjust an active offer when it does not fill at the initial price.
+Input buy prices use the configured markup over the current market low. Output sell prices use the configured discount from the current market high. The existing timeout/reprice flow can adjust an active offer when it does not fill at the initial price.
 
 Only free GE slots are used for new input buys. Existing unrelated offers are left alone.
 
@@ -187,7 +195,7 @@ Disable `Bank whole inventory` if you want unrelated inventory items left untouc
 
 A falling market margin does not force the plugin to abandon a complete input batch that is already owned. It does prevent the plugin from purchasing another batch once the existing stock is exhausted.
 
-If live market data needed for route selection is unavailable, the status reports the price-data problem instead of presenting it as a confirmed lack of profitable recipes.
+If live market data needed for route selection is unavailable, the status reports the missing item, the number of usable routes, and whether priced routes fail the profit gate. Smart Superheat v0.2.6 uses the shared non-blocking CoPilot market lookup with timestamp-validated Wiki fallback. No HTTP request runs in the recipe scan itself. Missing or partial quotes are retried every three seconds until prices arrive; a fully priced market below the configured gate uses the normal refresh interval. Existing output stays untouched while its sell price is unavailable.
 
 ## Install in Microbot-Hub
 

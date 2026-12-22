@@ -8,6 +8,7 @@ public enum SmartSuperheatState
     CASTING,
     SELLING_OUTPUT,
     RESTOCKING,
+    WAITING_FOR_MARKET,
     WAITING_FOR_PROFIT,
     ERROR,
     STOPPED
