@@ -1,4 +1,6 @@
 package net.runelite.client.plugins.microbot.kspaccountbuilder.tasks.questing.shared;
+
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 
 import net.runelite.client.plugins.microbot.kspaccountbuilder.KspAccountBuilderPauseGate;
@@ -104,6 +106,8 @@ public abstract class SimpleQuestScript extends KspManagedScript
 
     private int buyPrice(int itemId)
     {
+        KspGePrices.Quote live=KspGePrices.marketQuote(itemId);
+        if (live!=null) return (int)Math.min(Integer.MAX_VALUE,Math.max(BUY_PRICE,(live.buy*120L+99L)/100L));
         return buyPrices.computeIfAbsent(itemId, id -> Microbot.getClientThread().runOnClientThreadOptional(() ->
         {
             long guide = Microbot.getItemManager() == null ? 0 : Microbot.getItemManager().getItemPrice(id);

@@ -1,5 +1,7 @@
 package net.runelite.client.plugins.microbot.f2pprocessingfactory;
 
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
+
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -133,6 +135,8 @@ public final class FactoryPriceService
 
     private static MarketPrice getMarketPrice(int itemId)
     {
+        KspGePrices.Quote live=KspGePrices.copilotQuote(itemId);
+        if (live!=null) return new MarketPrice(live.buy,live.sell);
         long now = System.currentTimeMillis();
         if (now >= nextMarketRefreshAt) refreshMarketSnapshot(now);
         if (lastMarketSuccessAt <= 0 || now - lastMarketSuccessAt > PRICE_MAX_STALE_MS) return null;

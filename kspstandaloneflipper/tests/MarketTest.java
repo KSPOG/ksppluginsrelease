@@ -39,6 +39,7 @@ public final class MarketTest {
         assert ranking.score(stable, 47, 10) <= 470;
         assert ranking.score(stable, -1, 10) == 0;
         StandaloneFlipperConfig config = new StandaloneFlipperConfig() {};
+        assert config.priceSource()==StandaloneFlipperConfig.PriceSource.FLIPPING_COPILOT;
         assert config.budget() == 1000000 && config.minMargin() == 10 && config.minVolume() == 100;
         assert config.maxQuantity() == 1000
                 && !config.allowMembers()

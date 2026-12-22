@@ -96,3 +96,7 @@ Current Magic level, actual Magic XP and XP/h, selected recipe, state/status, ru
 - Smart Superheat: `kspsmartsuperheat/` in this repository.
 - [OSRS Wiki: Jewellery Enchantments](https://oldschool.runescape.wiki/w/Standard_spellbook#Jewellery_Enchantments)
 - [Level 1](https://oldschool.runescape.wiki/w/Lvl-1_Enchant), [level 2](https://oldschool.runescape.wiki/w/Lvl-2_Enchant), [level 3](https://oldschool.runescape.wiki/w/Lvl-3_Enchant), [level 4](https://oldschool.runescape.wiki/w/Lvl-4_Enchant), [level 5](https://oldschool.runescape.wiki/w/Lvl-5_Enchant), [level 6](https://oldschool.runescape.wiki/w/Lvl-6_Enchant), [level 7](https://oldschool.runescape.wiki/w/Lvl-7_Enchant).
+
+### GE market source
+
+Smart Enchant prefers fresh, two-sided prices from the public Flipping Copilot stream through shared `KspGePrices`. The existing OSRS Wiki latest-price cache is the fallback. No session cookies or credentials are required. Individual trade-age settings, margins, budget limits and in-place offer ownership checks still apply.

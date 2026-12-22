@@ -1,5 +1,7 @@
 package net.runelite.client.plugins.microbot.kspbonestobananas;
 
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
+
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -38,6 +40,8 @@ final class BonesToBananasPriceService
 
     private synchronized MarketPrice price(int itemId)
     {
+        KspGePrices.Quote live=KspGePrices.copilotQuote(itemId);
+        if (live!=null) return new MarketPrice(live.buy,live.sell);
         refreshIfNeeded();
         return cache.get(itemId);
     }

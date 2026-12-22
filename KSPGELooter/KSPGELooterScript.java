@@ -1,5 +1,7 @@
 package net.runelite.client.plugins.microbot.KSPGELooter;
 
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
+
 
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.ItemComposition;
@@ -1025,8 +1027,8 @@ public class KSPGELooterScript extends KspBreakAwareScript
         long now = System.currentTimeMillis();
         if (now - lastRunePriceRefresh < RUNE_PRICE_REFRESH_MS && natureRunePrice > 0 && fireRunePrice > 0) return;
 
-        natureRunePrice = getGePrice(NATURE_RUNE_ID);
-        fireRunePrice = getGePrice(FIRE_RUNE_ID);
+        natureRunePrice = getRuneBuyPrice(NATURE_RUNE_ID);
+        fireRunePrice = getRuneBuyPrice(FIRE_RUNE_ID);
         natureRuneGePrice = natureRunePrice;
         fireRuneGePrice = fireRunePrice;
         lastRunePriceRefresh = now;
@@ -1050,8 +1052,15 @@ public class KSPGELooterScript extends KspBreakAwareScript
         return composition == null ? 0 : Math.max(0, composition.getHaPrice());
     }
 
+    private int getRuneBuyPrice(int itemId) {
+        KspGePrices.Quote quote=KspGePrices.marketQuote(itemId);
+        return quote!=null?quote.buy:getGePrice(itemId);
+    }
+
     private int getGePrice(int itemId)
     {
+        KspGePrices.Quote quote=KspGePrices.marketQuote(itemId);
+        if (quote!=null) return quote.sell;
         long price = Microbot.getClientThread()
                 .runOnClientThreadOptional(() -> (long) Microbot.getItemManager().getItemPrice(itemId))
                 .orElse(0L);

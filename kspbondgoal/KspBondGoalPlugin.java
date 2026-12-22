@@ -1,5 +1,7 @@
 package net.runelite.client.plugins.microbot.kspbondgoal;
 
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
+
 import com.google.inject.Provides;
 import java.util.List;
 import javax.inject.Inject;
@@ -33,7 +35,7 @@ import net.runelite.client.ui.overlay.OverlayManager;
 )
 public class KspBondGoalPlugin extends Plugin
 {
-    static final String VERSION = "1.0.4";
+    static final String VERSION = "1.0.5";
 
     private static final int COINS = 995;
     private static final int OLD_SCHOOL_BOND = 13190;
@@ -315,7 +317,8 @@ public class KspBondGoalPlugin extends Plugin
         long currentCoins = coinState.currentCoins(config.includeBankCoins());
 
         int override = config.bondPriceOverride();
-        long fetchedBondPrice = override > 0 ? override : itemManager.getItemPrice(OLD_SCHOOL_BOND);
+        KspGePrices.Quote market = override>0 ? null : KspGePrices.marketQuote(OLD_SCHOOL_BOND);
+        long fetchedBondPrice = override > 0 ? override : market!=null?market.buy:itemManager.getItemPrice(OLD_SCHOOL_BOND);
 
         if (fetchedBondPrice > 0)
         {

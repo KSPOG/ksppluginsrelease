@@ -1,4 +1,6 @@
 package net.runelite.client.plugins.microbot.kspaccountbuilder.tasks.skilling.selling.buyscript;
+
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 
 import net.runelite.client.plugins.microbot.kspaccountbuilder.KspAccountBuilderPauseGate;
@@ -2577,6 +2579,8 @@ public class BuyScript extends KspManagedScript {
     }
 
     private int getAdjustedBuyPrice(String itemName) {
+        KspGePrices.Quote market=KspGePrices.marketQuote(itemName);
+        if (market!=null) return (int)Math.min(Integer.MAX_VALUE,Math.max(1,(market.buy*110L+99L)/100L));
         int base;
         if (HAMMER_NAME.equalsIgnoreCase(itemName)) {
             base = HAMMER_BUY_PRICE;
@@ -2617,12 +2621,22 @@ public class BuyScript extends KspManagedScript {
         }
     }
 
+    private int marketBuyPrice(int id) {
+        KspGePrices.Quote q=KspGePrices.marketQuote(id);
+        return q==null?Rs2GrandExchange.getPrice(id):q.buy;
+    }
+
+    private int marketSellPrice(int id) {
+        KspGePrices.Quote q=KspGePrices.marketQuote(id);
+        return q==null?Rs2GrandExchange.getPrice(id):q.sell;
+    }
+
     private int getGuidePrice(ItemPrice itemPrice) {
         if (itemPrice == null) {
             return 1;
         }
 
-        int gePrice = Rs2GrandExchange.getPrice(itemPrice.getId());
+        int gePrice = marketBuyPrice(itemPrice.getId());
 
         if (gePrice > 0) {
             return gePrice;
@@ -2638,20 +2652,20 @@ public class BuyScript extends KspManagedScript {
         }
 
         int unnotedId = item.getUnNotedId();
-        int gePrice = unnotedId > 0 ? Rs2GrandExchange.getPrice(unnotedId) : 0;
+        int gePrice = unnotedId > 0 ? marketSellPrice(unnotedId) : 0;
 
         if (gePrice > 0) {
             return gePrice;
         }
 
         int linkedId = item.getLinkedId();
-        gePrice = linkedId > 0 ? Rs2GrandExchange.getPrice(linkedId) : 0;
+        gePrice = linkedId > 0 ? marketSellPrice(linkedId) : 0;
 
         if (gePrice > 0) {
             return gePrice;
         }
 
-        gePrice = Rs2GrandExchange.getPrice(item.getId());
+        gePrice = marketSellPrice(item.getId());
 
         if (gePrice > 0) {
             return gePrice;

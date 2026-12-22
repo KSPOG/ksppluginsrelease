@@ -1,5 +1,7 @@
 package net.runelite.client.plugins.microbot.kspjewelrycrafter;
 
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
+
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -148,6 +150,8 @@ public final class JewelryPriceService
 
     private static MarketPrice getMarketPrice(int itemId)
     {
+        KspGePrices.Quote live=KspGePrices.copilotQuote(itemId,MAX_SIDE_TRADE_AGE_SECONDS);
+        if (live!=null) return new MarketPrice(live.buy,live.sell,live.buyTime,live.sellTime);
         long now = System.currentTimeMillis();
         if (now >= nextRefreshAt) refresh(now);
         if (lastRefreshAt <= 0 || now - lastRefreshAt > MAX_STALE_MS) return null;

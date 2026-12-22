@@ -8,9 +8,7 @@ public final class MarketRecoveryTest {
     public static void main(String[] args) {
         long now = System.currentTimeMillis() / 1000;
         int[] mode = {0};
-        StandaloneFlipperMarket market =
-                new StandaloneFlipperMarket(
-                        path -> {
+        StandaloneFlipperMarket.Source fixture = path -> {
                             JsonParser parser = new JsonParser();
                             if ("mapping".equals(path))
                                 return parser.parse(
@@ -30,7 +28,8 @@ public final class MarketRecoveryTest {
                                     "{timestamp:"
                                             + now
                                             + ",data:{42:{highPriceVolume:1000,lowPriceVolume:500,avgHighPrice:150,avgLowPrice:100}}}");
-                        });
+                        };
+        StandaloneFlipperMarket market = new StandaloneFlipperMarket(fixture);
         market.refresh();
         assert market.quotes().size() == 1;
         StandaloneFlipperMarket.Quote first = market.quotes().iterator().next();
@@ -59,6 +58,16 @@ public final class MarketRecoveryTest {
         market.close();
         market.refresh();
         assert market.quotes().isEmpty();
-        System.out.println("Market interruption, invalid data, recovery and shutdown passed");
+        // No real Copilot access: unavailable loopback endpoint must fall back to
+        // a complete, validated Wiki snapshot, without claiming it is Copilot.
+        try (StandaloneFlipperMarket fallback=new StandaloneFlipperMarket(fixture,System::currentTimeMillis,
+                new CopilotPriceFeed(java.net.URI.create("http://127.0.0.1:1/")))) {
+            fallback.priceSource=()->StandaloneFlipperConfig.PriceSource.FLIPPING_COPILOT;
+            fallback.refresh();
+            assert fallback.quote(42)!=null : "Wiki fallback when Copilot has no snapshot";
+            assert fallback.status().contains("OSRS Wiki fallback") : fallback.status();
+            assert fallback.ageSeconds()>=0;
+        }
+        System.out.println("Market interruption, invalid data, recovery, Copilot fallback and shutdown passed");
     }
 }

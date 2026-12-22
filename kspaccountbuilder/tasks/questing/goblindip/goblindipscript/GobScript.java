@@ -1,4 +1,6 @@
 package net.runelite.client.plugins.microbot.kspaccountbuilder.tasks.questing.goblindip.goblindipscript;
+
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
 import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 
 import net.runelite.client.plugins.microbot.kspaccountbuilder.KspAccountBuilderPauseGate;
@@ -424,6 +426,8 @@ public class GobScript extends KspManagedScript {
 
         int affordablePerItem = (int) Math.min(Integer.MAX_VALUE, spendableCoins / Math.max(1, buyRequest.quantity));
         int upperBound = Math.min(MAX_QUEST_BUY_PRICE, affordablePerItem);
+        KspGePrices.Quote market=KspGePrices.marketQuote(buyRequest.itemName);
+        if (market!=null) return (int)Math.min(upperBound,Math.max(MIN_QUEST_BUY_PRICE,(market.buy*110L+99L)/100L));
         return ThreadLocalRandom.current().nextInt(MIN_QUEST_BUY_PRICE, upperBound + 1);
     }
 

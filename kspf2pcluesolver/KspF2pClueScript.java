@@ -1,5 +1,7 @@
 package net.runelite.client.plugins.microbot.kspf2pcluesolver;
 
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
+
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
@@ -664,7 +666,7 @@ public final class KspF2pClueScript extends Script
         }
 
         int remaining = config.maxSessionSpend() - (int) Math.min(Integer.MAX_VALUE, committedGp);
-        WikiPrice wiki = Rs2GrandExchange.getRealTimePrices(id);
+        WikiPrice wiki = KspGePrices.realTimePrices(id);
         if (wiki == null || wiki.buyPrice <= 0)
         {
             status = "No verified market quote: " + name;

@@ -1,5 +1,7 @@
 package net.runelite.client.plugins.microbot.kspcopilotpriceassistant;
 
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
+
 import com.google.inject.Provides;
 import java.awt.event.KeyEvent;
 import java.time.Instant;
@@ -35,7 +37,7 @@ import org.slf4j.LoggerFactory;
         isExternal = PluginConstants.IS_EXTERNAL
 )
 public final class CopilotPricePlugin extends Plugin {
-    public static final String VERSION = "0.0.2";
+    public static final String VERSION = "0.0.3";
     private static final Logger LOG = LoggerFactory.getLogger(CopilotPricePlugin.class);
 
     @Inject private Client client;
@@ -157,14 +159,22 @@ public final class CopilotPricePlugin extends Plugin {
         if (!enabled) return new Display(context, null, -1, "Enable public data in settings", true);
         long now = Instant.now().getEpochSecond();
         CopilotPriceFeed.View view = current.feed.current(now);
-        if (view == null) return new Display(context, null, -1, current.feed.status(now), true);
-        CopilotMarketProtocol.Price price = view.snapshot.prices.get(context.itemId);
+        CopilotMarketProtocol.Price price = view==null?null:view.snapshot.prices.get(context.itemId);
         PriceQuote quote = PriceQuote.from(price, now, config.maxPriceAgeMinutes(),
                 config.pricingMode() == CopilotPriceConfig.PricingMode.QUICK_TRADE);
-        if (quote == null) return new Display(context, null, view.connection,
-                price == null ? "No Copilot price for item" : "Stale / invalid price", true);
+        long connection=view==null?-2:view.connection;
+        String source="Live public market data";
+        if (quote==null) {
+            KspGePrices.Quote fallback=KspGePrices.wikiQuote(context.itemId,60L*config.maxPriceAgeMinutes());
+            if (fallback!=null) {
+                quote=PriceQuote.from(new CopilotMarketProtocol.Price(fallback.sell,fallback.buy,fallback.sellTime,fallback.buyTime),
+                    now,config.maxPriceAgeMinutes(),config.pricingMode()==CopilotPriceConfig.PricingMode.QUICK_TRADE);
+                connection=-2; source="OSRS Wiki fallback";
+            }
+        }
+        if (quote==null) return new Display(context,null,connection,"Waiting for fresh Copilot / Wiki quote",true);
         boolean fits = !context.pricePrompt || current.reader.supportsCurrentPrice(quote.forSide(context.sell));
-        return new Display(context, quote, view.connection, fits ? "Live public market data" : "Price exceeds prompt range", true, fits);
+        return new Display(context, quote, connection, fits ? source : "Price exceeds prompt range", true, fits);
     }
 
     private void fill(Session expectedSession, Display requested) {

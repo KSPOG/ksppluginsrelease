@@ -1,5 +1,7 @@
 package net.runelite.client.plugins.microbot.kspsmartsmelter;
 
+import net.runelite.client.plugins.microbot.kspsupport.KspGePrices;
+
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.GrandExchangeOffer;
 import net.runelite.api.GrandExchangeOfferState;
@@ -446,7 +448,7 @@ final class SmartSmelterGeTrader
     {
         try
         {
-            WikiPrice market = Rs2GrandExchange.getRealTimePrices(itemId);
+            WikiPrice market = KspGePrices.realTimePrices(itemId);
             if (market == null)
             {
                 return 0;
