@@ -29,7 +29,7 @@ final class EnchantPriceService {
         retryAfter = now + 15_000;
         try {
             HttpRequest request = HttpRequest.newBuilder(URI.create("https://prices.runescape.wiki/api/v1/osrs/latest"))
-                .timeout(Duration.ofSeconds(6)).header("User-Agent", "KSP-Smart-Enchant/0.0.1 (KSPOG)")
+                .timeout(Duration.ofSeconds(6)).header("User-Agent", "KSP-Smart-Enchant/" + KspSmartEnchantPlugin.VERSION + " (KSPOG)")
                 .GET().build();
             HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() != 200) throw new IllegalStateException("HTTP " + response.statusCode());

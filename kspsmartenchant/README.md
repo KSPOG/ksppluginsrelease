@@ -1,4 +1,4 @@
-# KSP Smart Enchant v0.0.1
+# KSP Smart Enchant v0.0.2
 
 Profit-driven jewellery enchanting for Microbot 2.6.74 and KSP Source Loader 2.3.3. Its GE-local banking policy, bank-aware market selection, and working-capital cycle are based on KSP Smart Superheat v0.2.2.
 
@@ -11,6 +11,36 @@ Profit-driven jewellery enchanting for Microbot 2.6.74 and KSP Source Loader 2.3
 5. The plugin respects banked stock first, replenishes only missing materials, withdraws unnoted jewellery and exact required rune quantities, confirms actual item conversions, deposits, and sells noted outputs.
 
 For a F2P account with 41 Magic, automatic mode considers sapphire and emerald amulets. It unlocks ruby at 49 and diamond at 57, with level checks at each market scan. It will wait rather than buy an unprofitable recipe by default.
+
+## Recommended defaults (v0.0.2)
+
+The following values apply to a new/reset configuration. An explicitly saved RuneLite setting is not overwritten by this update. Review the existing-output sale setting before starting.
+
+| Setting | Default |
+| --- | --- |
+| Recipe selection | Automatic |
+| Automatic priority | Balanced |
+| Allow loss in fixed mode | Disabled |
+| Process below-gate bank stock | Disabled |
+| Minimum profit / item | 10 GP |
+| Minimum ROI | 1% |
+| Minimum projected GP/h | 0 |
+| Buy markup / sell discount | 1% / 1% |
+| Cash reserve | 10,000 GP |
+| Maximum spend | 85% |
+| Maximum / minimum restock items | 500 / 5 |
+| Market recheck | 60 seconds |
+| Maximum trade quote age | 30 minutes |
+| GE offer timeout | 60 seconds |
+| Buy missing inputs | Enabled |
+| Auto-sell produced jewellery | Enabled |
+| Also sell pre-existing outputs | Enabled |
+| Bank whole inventory | Enabled |
+| Equip basic banked elemental staff | Enabled |
+| Active casting | Enabled |
+| Estimated bank seconds | 5 |
+
+For small bank balances, lower the restock cap and cash reserve manually. A restock is still limited by the actual available cash and the configured spending percentage.
 
 ## Supported catalogue
 
@@ -41,10 +71,10 @@ The four free-to-play transformations are amulets of magic, defence, strength an
 - Replenishment uses deficit-aware budget calculations, a cash reserve, spending percentage, min/max restock size, and a fresh quote before submitting each offer. It does not blindly rebuy a full recipe if some supplies are already owned.
 - Only a currently empty slot can be claimed. Each offer must match its expected direction, item, total quantity and price. Only the verified owned offer is cancelled on timeout or collected on completion. Other slots are intentionally left alone.
 - Partial fills are collected to the bank and the market is rescanned. If an offer submission cannot be verified, automation enters ERROR rather than submitting possible duplicate offers. Stop/restart only after inspecting the GE. Existing offers from previous sessions are not adopted.
-- Outputs made in this session are automatically sold to release working capital. **Also sell pre-existing outputs** is off by default to avoid liquidating unrelated banked jewellery. If enabled, fixed mode limits liquidation to that output. Sales may realize less than estimated if market prices move.
+- Outputs made in this session are automatically sold to release working capital. **Also sell pre-existing outputs** is enabled by default in v0.0.2 to recycle banked enchanted jewellery into working capital. Disable it if you want to protect existing stock. Fixed mode limits liquidation to the selected output. Sales may realize less than estimated if market prices move.
 - Bank and GE interactions are restricted to nearby verified GE bankers/clerks, matching Smart Superheat's location policy.
 - Active casting aims for the three-tick interval and counts observed transformations, not attempted clicks; passive casting follows the game's approximately seven-tick automatic enchanting.
-- Shared KSP logout-break handling is included. Local mule integration, persistent transaction recovery across restarts, actual GE buy-limit accounting, rune pouch and consumable/charged rune-source optimization are not included in v0.0.1.
+- Shared KSP logout-break handling is included. Local mule integration, persistent transaction recovery across restarts, actual GE buy-limit accounting, rune pouch and consumable/charged rune-source optimization are not included in v0.0.2.
 
 ## Overlay
 

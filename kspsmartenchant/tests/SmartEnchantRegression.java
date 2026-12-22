@@ -14,6 +14,31 @@ public final class SmartEnchantRegression {
     private static void check(boolean ok,String msg) { assertions++; if (!ok) throw new AssertionError(msg); }
 
     public static void main(String[] args) {
+        KspSmartEnchantConfig defaults=new KspSmartEnchantConfig(){};
+        check(defaults.recipeSelection()==EnchantRecipe.AUTOMATIC,"default automatic recipe");
+        check(defaults.priority()==EnchantPriority.BALANCED,"default balanced priority");
+        check(!defaults.allowLossInFixedMode(),"default fixed loss protection");
+        check(!defaults.useLossMakingBankStock(),"default bank stock loss protection");
+        check(defaults.minProfit()==10,"default minimum profit");
+        check(defaults.minRoi()==1,"default minimum ROI");
+        check(defaults.minGpHour()==0,"default GP/h floor");
+        check(defaults.buyMarkup()==1,"default buy markup");
+        check(defaults.sellDiscount()==1,"default sell discount");
+        check(defaults.cashReserve()==10000,"default cash reserve");
+        check(defaults.maxSpendPercent()==85,"default spend percentage");
+        check(defaults.maxRestock()==500,"default restock maximum");
+        check(defaults.minRestock()==5,"default restock minimum");
+        check(defaults.priceRefresh()==60,"default market recheck");
+        check(defaults.quoteMaxAge()==30,"default quote age");
+        check(defaults.offerTimeout()==60,"default GE offer timeout");
+        check(defaults.buyMissingInputs(),"default buy missing inputs");
+        check(defaults.autoSellOutput(),"default auto-sell output");
+        check(defaults.sellExistingOutputs(),"default sell existing outputs");
+        check(defaults.bankWholeInventory(),"default bank whole inventory");
+        check(defaults.equipBankedStaff(),"default equip staff");
+        check(defaults.activeCasting(),"default active casting");
+        check(defaults.bankOverhead()==5,"default bank overhead");
+        check("0.0.2".equals(KspSmartEnchantPlugin.VERSION),"release version");
         Set<Integer> input=new HashSet<>(),output=new HashSet<>();
         int count=0,f2p=0,level41=0;
         for (EnchantRecipe r:EnchantRecipe.values()) {
