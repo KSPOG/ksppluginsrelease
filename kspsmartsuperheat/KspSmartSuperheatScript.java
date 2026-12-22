@@ -57,6 +57,7 @@ public class KspSmartSuperheatScript extends KspBreakAwareScript
     private final Map<SuperheatRecipe, Integer> unsold = new EnumMap<>(SuperheatRecipe.class);
     private final Deque<GeOrder> buyQueue = new ArrayDeque<>();
     private GeOrder geOrder;
+    private long remainingRestockBudget;
     private SuperheatRecipe saleRecipe;
     private int castFailures;
     private long lastGeWalkAttemptAt;
@@ -78,6 +79,7 @@ public class KspSmartSuperheatScript extends KspBreakAwareScript
         currentBatchTarget = craftableBarsInBank = spendableCoins = castFailures = 0;
         unsold.clear();
         buyQueue.clear();
+        remainingRestockBudget=0;
         geOrder = null;
         lastGeWalkAttemptAt = 0L;
         geWalkOwned = false;
@@ -102,6 +104,7 @@ public class KspSmartSuperheatScript extends KspBreakAwareScript
             Rs2Walker.clearWalkingRoute("ksp_smart_superheat_stopped");
         geWalkOwned = false;
         buyQueue.clear();
+        remainingRestockBudget=0;
         geOrder = null;
         saleRecipe = null;
         shutdown();
@@ -441,7 +444,11 @@ public class KspSmartSuperheatScript extends KspBreakAwareScript
             if (!Rs2Bank.withdrawAll(ItemID.COINS) || !sleepUntil(() -> Rs2Inventory.itemQuantity(ItemID.COINS) > before, 5000)) return;
         }
 
+        remainingRestockBudget=budget;
         int target = (int) Math.min(1000L, budget / Math.max(1, activeQuote.getInputCostPerBar()));
+        // Preserve a small repricing buffer when at least one bar remains possible.
+        int buffered=(int)Math.min(1000L,(budget*95L/100L)/Math.max(1,activeQuote.getInputCostPerBar()));
+        if (buffered>0) target=buffered;
         buildBuyQueue(Math.max(1, target));
         if (buyQueue.isEmpty()) { state = SmartSuperheatState.PREPARING_BATCH; return; }
         Rs2Bank.closeBank();
@@ -630,7 +637,23 @@ public class KspSmartSuperheatScript extends KspBreakAwareScript
         int price = o.action == GrandExchangeAction.BUY
             ? prices.buyOfferPrice(o.itemId, config.buyMarkupPercent(), next)
             : prices.sellOfferPrice(o.itemId, config.sellDiscountPercent(), next);
-        if (price <= 0 || price == o.price)
+        // Never move the wrong way or increase a new commitment beyond the
+        // live retry-adjusted recipe's profitability or remaining cash.
+        if (o.action == GrandExchangeAction.BUY)
+        {
+            SuperheatQuote retryQuote = prices.quote(activeRecipe, config, freeFireRunes, next);
+            OfferSnapshot snapshot = offer(o.slot);
+            long queuedCost = 0L;
+            for (GeOrder queued : buyQueue)
+                if (queued != o) queuedCost += (long) queued.quantity * queued.price;
+            long available = Math.max(0L, (long) Rs2Inventory.itemQuantity(ItemID.COINS)
+                    - config.cashReserve() - queuedCost);
+            long increment = snapshot == null ? Long.MAX_VALUE :
+                    (long) Math.max(0, price - o.price) * Math.max(0, o.quantity - snapshot.filled);
+            if (!retryQuote.isValid() || (selectedRecipe() == null && !retryQuote.meets(config))
+                    || increment > available || (long)o.quantity*Math.max(0,price)+queuedCost>remainingRestockBudget) price = -1;
+        }
+        if (price <= 0 || (o.action == GrandExchangeAction.BUY ? price <= o.price : price >= o.price))
         {
             o.placedAt = System.currentTimeMillis();
             status = "No updated GE price - keeping offer: " + o.itemName;
@@ -779,6 +802,7 @@ public class KspSmartSuperheatScript extends KspBreakAwareScript
             }
             return;
         }
+        remainingRestockBudget=Math.max(0L, remainingRestockBudget-(long)Math.max(0,filled)*o.price);
         if (partial) buyQueue.clear();
         else buyQueue.pollFirst();
         state = buyQueue.isEmpty() ? SmartSuperheatState.PREPARING_BATCH : SmartSuperheatState.RESTOCKING;

@@ -84,7 +84,7 @@ public final class SmartRouteSelector {
         int[] quantities = route.getInputQuantities();
 
         for (int i = 0; i < ids.length; i++) {
-            WikiPrice price = KspGePrices.realTimePrices(ids[i]);
+            WikiPrice price = KspGePrices.passiveRealTimePrices(ids[i]);
             if (price == null || price.buyPrice <= 0) {
                 return null;
             }
@@ -94,7 +94,7 @@ public final class SmartRouteSelector {
             }
         }
 
-        WikiPrice output = KspGePrices.realTimePrices(route.getOutputId());
+        WikiPrice output = KspGePrices.passiveRealTimePrices(route.getOutputId());
         if (output == null || output.sellPrice <= 0 || inputCost <= 0) {
             return null;
         }

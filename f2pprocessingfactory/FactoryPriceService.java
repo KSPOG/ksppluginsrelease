@@ -54,6 +54,11 @@ public final class FactoryPriceService
 
     public ProfitQuote quote(FactoryRecipe recipe, F2PProcessingFactoryConfig config)
     {
+        return quote(recipe,config,0);
+    }
+
+    ProfitQuote quote(FactoryRecipe recipe,F2PProcessingFactoryConfig config,int retry)
+    {
         try
         {
             if (recipe.isMembersOnly() && !isMembersAccount()) return ProfitQuote.invalid(recipe, "Requires a members account");
@@ -64,24 +69,24 @@ public final class FactoryPriceService
                 int id = getItemId(input.getItemName());
                 if (id <= 0) return ProfitQuote.invalid(recipe, "Could not resolve " + input.getItemName());
                 if (!input.isConsumed()) continue;
-                int price = getBuyOfferPrice(id, config.buyMarkupPercent(), 0);
-                if (price <= 0) return ProfitQuote.invalid(recipe, "No current instant-buy price for " + input.getItemName());
+                int price = getBuyOfferPrice(id, config.buyMarkupPercent(), retry);
+                if (price <= 0) return ProfitQuote.invalid(recipe, "No current passive buy price for " + input.getItemName());
                 inputPrices.put(input.getItemName(), price);
                 inputCost += input.getEstimatedCostPerOutput(price);
             }
 
             int outputId = getItemId(recipe.getOutputItemName());
             if (outputId <= 0) return ProfitQuote.invalid(recipe, "Could not resolve " + recipe.getOutputItemName());
-            int outputPrice = getSellOfferPrice(outputId, config.sellDiscountPercent(), 0);
-            if (outputPrice <= 0) return ProfitQuote.invalid(recipe, "No current instant-sell price for " + recipe.getOutputItemName());
+            int outputPrice = getSellOfferPrice(outputId, config.sellDiscountPercent(), retry);
+            if (outputPrice <= 0) return ProfitQuote.invalid(recipe, "No current passive sell price for " + recipe.getOutputItemName());
             long revenue = outputPrice, tax = calculateEstimatedTax(outputPrice, config.geTaxPercent());
 
             for (String name : recipe.getSecondaryOutputItemNames())
             {
                 int id = getItemId(name);
                 if (id <= 0) return ProfitQuote.invalid(recipe, "Could not resolve " + name);
-                int price = getSellOfferPrice(id, config.sellDiscountPercent(), 0);
-                if (price <= 0) return ProfitQuote.invalid(recipe, "No current instant-sell price for " + name);
+                int price = getSellOfferPrice(id, config.sellDiscountPercent(), retry);
+                if (price <= 0) return ProfitQuote.invalid(recipe, "No current passive sell price for " + name);
                 revenue += price;
                 tax += calculateEstimatedTax(price, config.geTaxPercent());
             }
@@ -106,18 +111,14 @@ public final class FactoryPriceService
 
     public int getBuyOfferPrice(int itemId, int markupPercent, int retryAttempt)
     {
-        int market = getInstantPrice(itemId, true);
-        if (market <= 0) return -1;
-        double adjustment = Math.max(0, markupPercent) + Math.max(0, retryAttempt) * RETRY_STEP_PERCENT;
-        return Math.max(1, (int)Math.ceil(market * (1.0 + adjustment / 100.0)));
+        MarketPrice p=getMarketPrice(itemId);
+        return p==null?-1:KspGePrices.passiveBuy(p.low,p.high,markupPercent,retryAttempt);
     }
 
     public int getSellOfferPrice(int itemId, int discountPercent, int retryAttempt)
     {
-        int market = getInstantPrice(itemId, false);
-        if (market <= 0) return -1;
-        double adjustment = Math.max(0, discountPercent) + Math.max(0, retryAttempt) * RETRY_STEP_PERCENT;
-        return Math.max(1, (int)Math.floor(market * Math.max(0.01, 1.0 - adjustment / 100.0)));
+        MarketPrice p=getMarketPrice(itemId);
+        return p==null?-1:KspGePrices.passiveSell(p.low,p.high,discountPercent,retryAttempt);
     }
 
     public int getTradeLimit(int itemId, int unknownLimitFallback)
@@ -125,12 +126,6 @@ public final class FactoryPriceService
         long now = System.currentTimeMillis();
         if (now >= nextMappingRefreshAt) refreshTradeLimits(now);
         return Math.max(1, tradeLimitSnapshot.getOrDefault(itemId, unknownLimitFallback));
-    }
-
-    private int getInstantPrice(int itemId, boolean buy)
-    {
-        MarketPrice price = getMarketPrice(itemId);
-        return price == null ? -1 : buy ? price.high : price.low;
     }
 
     private static MarketPrice getMarketPrice(int itemId)
@@ -158,7 +153,7 @@ public final class FactoryPriceService
                 {
                     JsonObject item = entry.getValue().getAsJsonObject();
                     int high = positive(item, "high"), low = positive(item, "low");
-                    if (high > 0 && low > 0) fresh.put(Integer.parseInt(entry.getKey()), new MarketPrice(high, low));
+                    if (low > 0 && high >= low) fresh.put(Integer.parseInt(entry.getKey()), new MarketPrice(high, low));
                 }
                 catch (Exception ignored) { }
             }

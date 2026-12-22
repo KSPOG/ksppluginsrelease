@@ -79,7 +79,7 @@ public interface KspF2PHighAlchTraderConfig extends Config, KspBreakConfig {
     @ConfigItem(
             keyName = "buyPriceBufferPercent",
             name = "Buy price buffer %",
-            description = "Optional increase above the latest instant-buy price. The result is always capped so the configured minimum profit is preserved.",
+            description = "Optional increase above the latest low-side passive buy price. The result is always capped so the configured minimum profit is preserved.",
             position = 5
     )
     @Range(min = 0, max = 10)

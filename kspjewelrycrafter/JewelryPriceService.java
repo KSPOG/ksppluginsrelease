@@ -21,7 +21,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Conservative live-price service based on the OSRS Wiki real-time price API.
- * Inputs are valued at instant-buy/high prices; outputs at instant-sell/low prices.
+ * Inputs use passive low-side offers; outputs use passive high-side offers.
  */
 @Slf4j
 public final class JewelryPriceService
@@ -45,12 +45,17 @@ public final class JewelryPriceService
 
     public JewelryQuote quote(JewelryRecipe recipe, KspJewelryCrafterConfig config)
     {
+        return quote(recipe,config,0);
+    }
+
+    JewelryQuote quote(JewelryRecipe recipe, KspJewelryCrafterConfig config, int retry)
+    {
         int barId = getItemId(recipe.getBarName());
         int outputId = getItemId(recipe.getOutputName());
         if (barId <= 0 || outputId <= 0)
             return JewelryQuote.invalid(recipe, "Could not resolve bar/output item id");
 
-        int bar = adjustedBuy(getInstantBuy(barId), config.buyMarkupPercent(), 0);
+        int bar = passiveBuy(barId, config.buyMarkupPercent(), retry);
         if (bar <= 0) return JewelryQuote.invalid(recipe, "No live buy price for " + recipe.getBarName());
 
         int gem = 0;
@@ -58,13 +63,14 @@ public final class JewelryPriceService
         {
             int gemId = getItemId(recipe.getGemName());
             if (gemId <= 0) return JewelryQuote.invalid(recipe, "Could not resolve " + recipe.getGemName());
-            gem = adjustedBuy(getInstantBuy(gemId), config.buyMarkupPercent(), 0);
+            gem = passiveBuy(gemId, config.buyMarkupPercent(), retry);
             if (gem <= 0) return JewelryQuote.invalid(recipe, "No live buy price for " + recipe.getGemName());
         }
 
-        int sell = adjustedSell(getInstantSell(outputId), config.sellDiscountPercent(), 0);
+        int sell = passiveSell(outputId, config.sellDiscountPercent(), retry);
         if (sell <= 0) return JewelryQuote.invalid(recipe, "No live sell price for " + recipe.getOutputName());
 
+        if ((long)bar+gem>Integer.MAX_VALUE) return JewelryQuote.invalid(recipe,"Input cost overflow");
         int inputCost = bar + gem;
         int tax = estimatedGeTax(sell);
         int profit = sell - tax - inputCost;
@@ -106,39 +112,27 @@ public final class JewelryPriceService
     public int buyOfferPrice(String itemName, int baseMarkupPercent, int retry)
     {
         int id = getItemId(itemName);
-        return id <= 0 ? -1 : adjustedBuy(getInstantBuy(id), baseMarkupPercent, retry);
+        return id <= 0 ? -1 : passiveBuy(id, baseMarkupPercent, retry);
     }
 
     public int sellOfferPrice(String itemName, int baseDiscountPercent, int retry)
     {
         int id = getItemId(itemName);
-        return id <= 0 ? -1 : adjustedSell(getInstantSell(id), baseDiscountPercent, retry);
+        return id <= 0 ? -1 : passiveSell(id, baseDiscountPercent, retry);
     }
 
-    private int getInstantBuy(int itemId)
+    private int passiveBuy(int itemId,int markup,int retry)
     {
-        MarketPrice p = getMarketPrice(itemId);
-        return p == null || !p.highIsFresh() ? -1 : p.high;
+        MarketPrice p=getMarketPrice(itemId);
+        return p==null || !p.highIsFresh() || !p.lowIsFresh() ? -1
+                : KspGePrices.passiveBuy(p.low,p.high,markup,retry);
     }
 
-    private int getInstantSell(int itemId)
+    private int passiveSell(int itemId,int discount,int retry)
     {
-        MarketPrice p = getMarketPrice(itemId);
-        return p == null || !p.lowIsFresh() ? -1 : p.low;
-    }
-
-    private static int adjustedBuy(int market, int basePercent, int retry)
-    {
-        if (market <= 0) return -1;
-        double pct = Math.max(0, basePercent) + Math.max(0, retry) * 2.0;
-        return Math.max(1, (int) Math.ceil(market * (1.0 + pct / 100.0)));
-    }
-
-    private static int adjustedSell(int market, int basePercent, int retry)
-    {
-        if (market <= 0) return -1;
-        double pct = Math.max(0, basePercent) + Math.max(0, retry) * 2.0;
-        return Math.max(1, (int) Math.floor(market * Math.max(0.01, 1.0 - pct / 100.0)));
+        MarketPrice p=getMarketPrice(itemId);
+        return p==null || !p.highIsFresh() || !p.lowIsFresh() ? -1
+                : KspGePrices.passiveSell(p.low,p.high,discount,retry);
     }
 
     private static int estimatedGeTax(int salePrice)

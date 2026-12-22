@@ -69,7 +69,7 @@ public final class SuperheatDefaultsRegression
     {
         String[][] expected = {
                 {"barSelection","AUTOMATIC"}, {"minProfitPerBar","10"}, {"minRoiPercent","1"},
-                {"minProjectedGpHour","0"}, {"buyMarkupPercent","1"}, {"sellDiscountPercent","1"},
+                {"minProjectedGpHour","0"}, {"buyMarkupPercent","0"}, {"sellDiscountPercent","0"},
                 {"cashReserve","10000"}, {"maxSpendPercent","85"}, {"priceRefreshSeconds","60"},
                 {"geOfferTimeoutSeconds","60"}, {"bankOverheadSeconds","5"}, {"castDelayMinMs","150"},
                 {"castDelayMaxMs","300"}, {"autoSellOutput","true"}, {"bankWholeInventory","true"},

@@ -19,7 +19,7 @@ public interface BankSellerConfig extends Config {
 
     @ConfigItem(keyName = "quickSell", name = "Quick sell",
             description = "Use Copilot's recent low price. When disabled use the recent high price. Neither guarantees a fill.", position = 2)
-    default boolean quickSell() { return true; }
+    default boolean quickSell() { return false; }
 
     @Range(min = 1, max = 120)
     @ConfigItem(keyName = "maxPriceAgeMinutes", name = "Maximum price age (minutes)",

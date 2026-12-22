@@ -38,6 +38,11 @@ public final class SuperheatPriceService
         KspSmartSuperheatConfig config,
         boolean freeFireRunes)
     {
+        return quote(recipe, config, freeFireRunes, 0);
+    }
+
+    SuperheatQuote quote(SuperheatRecipe recipe, KspSmartSuperheatConfig config, boolean freeFireRunes, int retry)
+    {
         MarketPrice primary = get(recipe.getPrimaryOreId());
         MarketPrice output = get(recipe.getOutputId());
         MarketPrice nature = get(ItemID.NATURERUNE);
@@ -57,12 +62,12 @@ public final class SuperheatPriceService
         if (!freeFireRunes && fire == null)
             return SuperheatQuote.invalid(recipe, "No live price for Fire rune", false);
 
-        int primaryBuy = buyPrice(primary.high, config.buyMarkupPercent());
-        int secondaryBuy = secondary == null ? 0 : buyPrice(secondary.high, config.buyMarkupPercent());
-        int coalBuy = coal == null ? 0 : buyPrice(coal.high, config.buyMarkupPercent());
-        int natureBuy = buyPrice(nature.high, config.buyMarkupPercent());
-        int fireBuy = fire == null ? 0 : buyPrice(fire.high, config.buyMarkupPercent());
-        int outputSell = sellPrice(output.low, config.sellDiscountPercent());
+        int primaryBuy = KspGePrices.passiveBuy(primary.low, primary.high, config.buyMarkupPercent(), retry);
+        int secondaryBuy = secondary == null ? 0 : KspGePrices.passiveBuy(secondary.low, secondary.high, config.buyMarkupPercent(), retry);
+        int coalBuy = coal == null ? 0 : KspGePrices.passiveBuy(coal.low, coal.high, config.buyMarkupPercent(), retry);
+        int natureBuy = KspGePrices.passiveBuy(nature.low, nature.high, config.buyMarkupPercent(), retry);
+        int fireBuy = fire == null ? 0 : KspGePrices.passiveBuy(fire.low, fire.high, config.buyMarkupPercent(), retry);
+        int outputSell = KspGePrices.passiveSell(output.low, output.high, config.sellDiscountPercent(), retry);
 
         long inputCostLong = (long) primaryBuy * recipe.getPrimaryOrePerBar();
         inputCostLong += (long) secondaryBuy * recipe.getSecondaryOrePerBar();
@@ -121,28 +126,13 @@ public final class SuperheatPriceService
     public int buyOfferPrice(int itemId, int markupPercent, int retry)
     {
         MarketPrice p = get(itemId);
-        return p == null ? -1 : adjustedBuy(p.high, markupPercent, retry);
+        return p == null ? -1 : KspGePrices.passiveBuy(p.low, p.high, markupPercent, retry);
     }
 
     public int sellOfferPrice(int itemId, int discountPercent, int retry)
     {
         MarketPrice p = get(itemId);
-        return p == null ? -1 : adjustedSell(p.low, discountPercent, retry);
-    }
-
-    private static int buyPrice(int marketHigh, int markupPercent) { return adjustedBuy(marketHigh, markupPercent, 0); }
-    private static int sellPrice(int marketLow, int discountPercent) { return adjustedSell(marketLow, discountPercent, 0); }
-    private static int adjustedBuy(int market, int basePercent, int retry)
-    {
-        if (market <= 0) return -1;
-        double pct = Math.max(0, basePercent) + Math.max(0, retry) * 2.0;
-        return Math.max(1, (int) Math.ceil(market * (1.0 + pct / 100.0)));
-    }
-    private static int adjustedSell(int market, int basePercent, int retry)
-    {
-        if (market <= 0) return -1;
-        double pct = Math.max(0, basePercent) + Math.max(0, retry) * 2.0;
-        return Math.max(1, (int) Math.floor(market * Math.max(0.01, 1.0 - pct / 100.0)));
+        return p == null ? -1 : KspGePrices.passiveSell(p.low, p.high, discountPercent, retry);
     }
 
     private static MarketPrice get(int itemId)
@@ -197,7 +187,7 @@ public final class SuperheatPriceService
                     JsonObject item = entry.getValue().getAsJsonObject();
                     int high = positive(item, "high");
                     int low = positive(item, "low");
-                    if (high > 0 && low > 0)
+                    if (low > 0 && high >= low)
                     {
                         fresh.put(Integer.parseInt(entry.getKey()), new MarketPrice(high, low));
                     }

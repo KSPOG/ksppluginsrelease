@@ -33,11 +33,11 @@ public interface KspSmartSuperheatConfig extends Config, KspMuleConfig, KspBreak
     @ConfigItem(keyName = "minProjectedGpHour", name = "Minimum projected GP/h", description = "Ignore newly-restocked recipes below this projected hourly profit. Set to 0 to disable.", position = 2)
     default int minProjectedGpHour() { return 0; }
     @Range(min = 0, max = 20)
-    @ConfigItem(keyName = "buyMarkupPercent", name = "GE buy markup %", description = "Added to the current instant-buy price when restocking. This extra cost is included in profitability.", position = 3)
-    default int buyMarkupPercent() { return 1; }
+    @ConfigItem(keyName = "buyMarkupPercent", name = "GE buy markup %", description = "Added to the current low-side passive buy price when restocking. This extra cost is included in profitability.", position = 3)
+    default int buyMarkupPercent() { return 0; }
     @Range(min = 0, max = 20)
-    @ConfigItem(keyName = "sellDiscountPercent", name = "GE sell discount %", description = "Subtracted from the current instant-sell price. Profitability includes this discount and the GE tax.", position = 4)
-    default int sellDiscountPercent() { return 1; }
+    @ConfigItem(keyName = "sellDiscountPercent", name = "GE sell discount %", description = "Subtracted from the current high-side passive sell price. Profitability includes this discount and the GE tax.", position = 4)
+    default int sellDiscountPercent() { return 0; }
     @Range(min = 0, max = 100000000)
     @ConfigItem(keyName = "cashReserve", name = "Cash reserve", description = "Coins the plugin will leave untouched when deciding how much it can spend.", position = 5)
     default int cashReserve() { return 10000; }

@@ -27,8 +27,8 @@ public final class SmartEnchantRegression {
         check(defaults.minProfit()==10,"default minimum profit");
         check(defaults.minRoi()==1,"default minimum ROI");
         check(defaults.minGpHour()==0,"default GP/h floor");
-        check(defaults.buyMarkup()==1,"default buy markup");
-        check(defaults.sellDiscount()==1,"default sell discount");
+        check(defaults.buyMarkup()==0,"default buy markup");
+        check(defaults.sellDiscount()==0,"default sell discount");
         check(defaults.cashReserve()==10000,"default cash reserve");
         check(defaults.maxSpendPercent()==85,"default spend percentage");
         check(defaults.maxRestock()==500,"default restock maximum");
@@ -43,7 +43,7 @@ public final class SmartEnchantRegression {
         check(defaults.equipBankedStaff(),"default equip staff");
         check(defaults.activeCasting(),"default active casting");
         check(defaults.bankOverhead()==5,"default bank overhead");
-        check("0.0.4".equals(KspSmartEnchantPlugin.VERSION),"release version");
+        check("0.0.5".equals(KspSmartEnchantPlugin.VERSION),"release version");
         Set<Integer> input=new HashSet<>(),output=new HashSet<>();
         int count=0,f2p=0,level41=0;
         for (EnchantRecipe r:EnchantRecipe.values()) {

@@ -679,7 +679,11 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
         if (!o.buy) {
             if (!config.autoSellOutput() || (config.recipeSelection()!=EnchantRecipe.AUTOMATIC
                     && config.recipeSelection()!=o.saleRecipe)) return -1;
-            return o.candidatePrice(prices.sell(o.id,config));
+            int candidate=o.candidatePrice(prices.sell(o.id,config));
+            int crossing=prices.crossingPrice(o.id,config,false);
+            if (candidate<=0 || crossing<=0) return -1;
+            candidate=Math.max(candidate,crossing);
+            return candidate<o.price?candidate:-1;
         }
         if (quote==null || !config.buyMissingInputs() || weapon()!=quote.staffId
                 || !quote.recipe.available(magicLevel,members())
@@ -688,6 +692,9 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
         EnchantQuote live=prices.quote(quote.recipe,weapon(),config);
         if (live==null || !live.buyPrices.containsKey(o.id)) return -1;
         int candidate=o.candidatePrice(live.buyPrices.get(o.id));
+        int crossing=prices.crossingPrice(o.id,config,true);
+        if (candidate<=0 || crossing<=0) return -1;
+        candidate=Math.min(candidate,crossing);
         long availableCash=Math.max(0L,(long)qty(COINS)-config.cashReserve()-EnchantGeWave.queuedCost(buys));
         candidate=Math.min(candidate,o.buyPriceCeiling(buys,restockBudget,availableCash));
         if (candidate<=o.price) return -1;

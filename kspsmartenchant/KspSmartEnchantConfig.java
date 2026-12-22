@@ -37,11 +37,11 @@ public interface KspSmartEnchantConfig extends Config, KspBreakConfig {
     @ConfigItem(keyName="minGpHour", name="Minimum projected GP/h", description="Optional hourly-profit floor.", section=MARKET, position=2)
     default int minGpHour() { return 0; }
     @Range(min=0,max=20)
-    @ConfigItem(keyName="buyMarkup", name="Buy markup (%)", description="Added to live instant-buy quote before budget and profit calculations.", section=MARKET, position=3)
-    default int buyMarkup() { return 1; }
+    @ConfigItem(keyName="buyMarkup", name="Buy markup (%)", description="Added to live low-side passive buy quote before budget and profit calculations.", section=MARKET, position=3)
+    default int buyMarkup() { return 0; }
     @Range(min=0,max=20)
-    @ConfigItem(keyName="sellDiscount", name="Sell discount (%)", description="Subtracted from live instant-sell quote before profit calculations.", section=MARKET, position=4)
-    default int sellDiscount() { return 1; }
+    @ConfigItem(keyName="sellDiscount", name="Sell discount (%)", description="Subtracted from live high-side passive sell quote before profit calculations.", section=MARKET, position=4)
+    default int sellDiscount() { return 0; }
     @Range(min=0,max=2000000000)
     @ConfigItem(keyName="cashReserve", name="Cash reserve", description="Leave these coins unspent.", section=MARKET, position=5)
     default int cashReserve() { return 10000; }

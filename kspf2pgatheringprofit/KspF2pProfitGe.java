@@ -285,9 +285,9 @@ final class KspF2pProfitGe
     int quote(int itemId, boolean buying)
     {
         KspGePrices.Quote live=KspGePrices.marketQuote(itemId);
-        if (live!=null) return buying?live.buy:live.sell;
+        if (live!=null) return buying?KspGePrices.passiveBuy(live):KspGePrices.passiveSell(live);
         var quote = market.quote(itemId);
-        return buying ? quote.buy() : quote.sell();
+        return Math.max(0,buying ? KspGePrices.passiveBuy(quote.sell(),quote.buy(),0,0) : KspGePrices.passiveSell(quote.sell(),quote.buy(),0,0));
     }
 
     int conservativeValue(int itemId)
@@ -1319,6 +1319,10 @@ final class KspF2pProfitGe
             KspF2pGatheringProfitConfig config)
     {
         if (remaining <= 0) return 0;
+        KspGePrices.Quote live=KspGePrices.marketQuote(trade.itemId);
+        MarketQuoteCache.Quote cached=live==null?market.quote(trade.itemId):null;
+        int high=live!=null?live.buy:cached.buy(), low=live!=null?live.sell:cached.sell();
+        if (low<=0 || high<low) return 0;
         int previous = trade.price;
         int percent = Math.max(1, Math.min(50, config.geRepricePercent()));
         int adjustment = (int) Math.max(1L,
@@ -1337,12 +1341,13 @@ final class KspF2pProfitGe
                 free = Math.max(0L, free - (long) (trade.quantity - remaining) * trade.price);
                 capPerUnit = (int) Math.min(capPerUnit, free / remaining);
             }
+            capPerUnit=Math.min(capPerUnit,high);
             if (capPerUnit <= previous || previous > Integer.MAX_VALUE - adjustment)
                 return 0;
             return Math.min(previous + adjustment, capPerUnit);
         }
         // Never sell for less than 75% of the original guide quote.
-        int minimumSellPrice = Math.max(1, (int) (trade.initialPrice * 0.75));
+        int minimumSellPrice = Math.max(low, (int) (trade.initialPrice * 0.75));
         if (previous <= minimumSellPrice) return 0;
         return Math.max(minimumSellPrice, previous - adjustment);
     }

@@ -171,6 +171,39 @@ public final class KspGePrices {
         return null;
     }
 
+    /** Raw trade sides are unchanged: buy=recent high, sell=recent low.
+     * Passive orders use the opposite side. Move toward the crossing price,
+     * but never exceed the observed spread due to rounding or retry count.
+     */
+    public static int passiveBuy(int low, int high, int markupPercent, int retry) {
+        if (low <= 0 || high < low) return -1;
+        long pct = Math.min(100L, Math.max(0L, markupPercent) + 2L * Math.max(0, retry));
+        return (int)Math.min(high, (low * (100L + pct) + 99L) / 100L);
+    }
+
+    public static int passiveSell(int low, int high, int discountPercent, int retry) {
+        if (low <= 0 || high < low) return -1;
+        long pct = Math.min(100L, Math.max(0L, discountPercent) + 2L * Math.max(0, retry));
+        return (int)Math.max(low, high * (100L - pct) / 100L);
+    }
+
+    public static int passiveBuy(Quote quote) {
+        return quote == null ? -1 : passiveBuy(quote.sell, quote.buy, 0, 0);
+    }
+
+    public static int passiveSell(Quote quote) {
+        return quote == null ? -1 : passiveSell(quote.sell, quote.buy, 0, 0);
+    }
+
+    /** Explicitly passive offer targets, including the existing Microbot fallback.
+     * Do not use this method for instant liquidation/account valuation.
+     */
+    public static WikiPrice passiveRealTimePrices(int itemId) {
+        WikiPrice market = realTimePrices(itemId);
+        if (market == null || market.sellPrice <= 0 || market.buyPrice < market.sellPrice) return null;
+        return new WikiPrice(market.sellPrice, market.buyPrice, 0);
+    }
+
     /** Preserve Microbot's existing fallback for callers that already use it. */
     public static WikiPrice realTimePrices(int itemId) {
         Quote q=marketQuote(itemId);

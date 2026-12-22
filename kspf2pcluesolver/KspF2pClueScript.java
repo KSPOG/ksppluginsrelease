@@ -672,7 +672,7 @@ public final class KspF2pClueScript extends Script
             status = "No verified market quote: " + name;
             return;
         }
-        long estimate = (long) Math.ceil(wiki.buyPrice * (1.0 + config.pricePremium() / 100.0));
+        long estimate = KspGePrices.passiveBuy(wiki.sellPrice,wiki.buyPrice,config.pricePremium(),0);
         if (estimate <= 0 || estimate > config.maxUnitPrice() || estimate > remaining)
         {
             status = "GE purchase exceeds spending cap: " + name;

@@ -62,15 +62,23 @@ final class EnchantPriceService {
     int buy(int id, KspSmartEnchantConfig c) {
         KspGePrices.Quote live=KspGePrices.copilotQuote(id,c.quoteMaxAge()*60L);
         Price p = live!=null ? new Price(live.buy,live.sell,live.buyTime,live.sellTime) : wikiAvailable() ? snapshot.get(id) : null;
-        return p == null || !fresh(p.high, p.highTime, c) ? -1
-                : (int)Math.min(Integer.MAX_VALUE, Math.ceil(p.high * (1 + c.buyMarkup()/100.0)));
+        return !usable(p,c) ? -1 : KspGePrices.passiveBuy((int)p.low,(int)p.high,c.buyMarkup(),0);
     }
 
     int sell(int id, KspSmartEnchantConfig c) {
         KspGePrices.Quote live=KspGePrices.copilotQuote(id,c.quoteMaxAge()*60L);
         Price p = live!=null ? new Price(live.buy,live.sell,live.buyTime,live.sellTime) : wikiAvailable() ? snapshot.get(id) : null;
-        return p == null || !fresh(p.low, p.lowTime, c) ? -1
-                : Math.max(1, (int)Math.floor(p.low * (1 - c.sellDiscount()/100.0)));
+        return !usable(p,c) ? -1 : KspGePrices.passiveSell((int)p.low,(int)p.high,c.sellDiscount(),0);
+    }
+
+    int crossingPrice(int id,KspSmartEnchantConfig c,boolean buying) {
+        KspGePrices.Quote live=KspGePrices.copilotQuote(id,c.quoteMaxAge()*60L);
+        Price p=live!=null?new Price(live.buy,live.sell,live.buyTime,live.sellTime):wikiAvailable()?snapshot.get(id):null;
+        return !usable(p,c)?-1:(int)(buying?p.high:p.low);
+    }
+
+    private boolean usable(Price p,KspSmartEnchantConfig c) {
+        return p!=null && p.high>=p.low && fresh(p.high,p.highTime,c) && fresh(p.low,p.lowTime,c);
     }
 
     EnchantQuote quote(EnchantRecipe r, int staffId, KspSmartEnchantConfig c) {

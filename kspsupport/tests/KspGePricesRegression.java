@@ -244,6 +244,25 @@ public final class KspGePricesRegression {
         KspCopilotMarketProtocol.Snapshot decoded=KspCopilotMarketProtocol.decode(snapshot(now),null);
         KspGePrices.Quote quote=KspGePrices.copilot(decoded.prices.get(100),now,30);
         assert quote!=null && quote.buy==125 && quote.sell==100 && quote.source==KspGePrices.Source.COPILOT;
+        assert KspGePrices.passiveBuy(quote)==100;
+        assert KspGePrices.passiveSell(quote)==125;
+        assert KspGePrices.passiveBuy(100,125,0,0)==100;
+        assert KspGePrices.passiveSell(100,125,0,0)==125;
+        assert KspGePrices.passiveBuy(100,125,1,1)==103;
+        assert KspGePrices.passiveSell(100,125,1,1)==121;
+        assert KspGePrices.passiveBuy(100,101,20,5)==101;
+        assert KspGePrices.passiveSell(100,101,20,5)==100;
+        assert KspGePrices.passiveBuy(100,100,0,5)==100;
+        assert KspGePrices.passiveSell(100,100,0,5)==100;
+        assert KspGePrices.passiveBuy(0,100,0,0)==-1;
+        assert KspGePrices.passiveSell(101,100,0,0)==-1;
+        assert KspGePrices.passiveBuy(Integer.MAX_VALUE-1,Integer.MAX_VALUE,Integer.MAX_VALUE,Integer.MAX_VALUE)==Integer.MAX_VALUE;
+        assert KspGePrices.passiveSell(Integer.MAX_VALUE-1,Integer.MAX_VALUE,Integer.MAX_VALUE,Integer.MAX_VALUE)==Integer.MAX_VALUE-1;
+        for(int retry=0;retry<5;retry++) {
+            assert KspGePrices.passiveBuy(17,35,0,retry+1)>=KspGePrices.passiveBuy(17,35,0,retry);
+            assert KspGePrices.passiveSell(17,35,0,retry+1)<=KspGePrices.passiveSell(17,35,0,retry);
+        }
+
         assert KspGePrices.copilot(decoded.prices.get(100),now,5)==null : "stale side";
         assert KspGePrices.copilot(decoded.prices.get(101),now,30)==null : "overflow";
         assert KspGePrices.copilot(decoded.prices.get(999),now,30)==null;

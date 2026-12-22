@@ -36,11 +36,11 @@ public interface KspJewelryCrafterConfig extends Config, KspMuleConfig, KspBreak
     @ConfigItem(keyName = "minimumRoiPercent", name = "Minimum ROI %", description = "Hard ROI floor for a recipe to be considered profitable", position = 4)
     default int minimumRoiPercent() { return 1; }
     @Range(min = 0, max = 25)
-    @ConfigItem(keyName = "buyMarkupPercent", name = "GE buy markup %", description = "Markup applied to current instant-buy prices when restocking", position = 5)
-    default int buyMarkupPercent() { return 2; }
+    @ConfigItem(keyName = "buyMarkupPercent", name = "GE buy markup %", description = "Markup applied to current low-side passive buy prices when restocking", position = 5)
+    default int buyMarkupPercent() { return 0; }
     @Range(min = 0, max = 25)
-    @ConfigItem(keyName = "sellDiscountPercent", name = "GE sell discount %", description = "Discount applied to current instant-sell prices when liquidating output", position = 6)
-    default int sellDiscountPercent() { return 2; }
+    @ConfigItem(keyName = "sellDiscountPercent", name = "GE sell discount %", description = "Discount applied to current high-side passive sell prices when liquidating output", position = 6)
+    default int sellDiscountPercent() { return 0; }
     @Range(min = 1, max = 10_000)
     @ConfigItem(keyName = "maxRestockUnits", name = "Max restock units", description = "Maximum units bought in one restock cycle", position = 7)
     default int maxRestockUnits() { return 750; }

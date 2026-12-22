@@ -21,7 +21,7 @@ public interface KspF2pClueConfig extends Config
 
     @Range(min = 0, max = 100)
     @ConfigItem(keyName = "pricePremium", name = "GE buy premium (%)", description = "Amount above recent instant-buy price, capped by limits", position = 3)
-    default int pricePremium() { return 15; }
+    default int pricePremium() { return 0; }
 
     @ConfigItem(keyName = "openCaskets", name = "Open beginner caskets", description = "Open completed beginner reward caskets", position = 4)
     default boolean openCaskets() { return true; }

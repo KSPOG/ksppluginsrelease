@@ -58,13 +58,13 @@ public interface KspBonesToBananasConfig extends Config, KspBreakConfig {
 
     @Range(min = 0, max = 20)
     @ConfigItem(keyName = "buyMarkupPercent", name = "GE buy markup %",
-            description = "Markup above current instant-buy prices.", position = 2)
-    default int buyMarkupPercent() { return 1; }
+            description = "Markup above current low-side passive buy prices.", position = 2)
+    default int buyMarkupPercent() { return 0; }
 
     @Range(min = 0, max = 20)
     @ConfigItem(keyName = "sellDiscountPercent", name = "GE sell discount %",
-            description = "Discount below current instant-sell Banana price.", position = 3)
-    default int sellDiscountPercent() { return 1; }
+            description = "Discount below current high-side passive Banana sale price.", position = 3)
+    default int sellDiscountPercent() { return 0; }
 
     @Range(min = 25, max = 10_000)
     @ConfigItem(keyName = "restockBones", name = "Restock bones",
