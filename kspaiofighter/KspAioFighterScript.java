@@ -128,6 +128,8 @@ public class KspAioFighterScript extends KspBreakAwareScript
 	private long pendingBuryAtMs = 0L;
 	private long lastPaintRefreshMs = 0L;
 	private boolean goalCompletionHandled = false;
+	private final KspAioFighterSlayerCompletion slayerCompletion = new KspAioFighterSlayerCompletion();
+	private long lastSlayerBankAttemptMs;
 	private boolean startCameraConfigured = false;
 	private int startCameraAttempts = 0;
 	private Runnable stopPluginCallback;
@@ -170,6 +172,8 @@ public class KspAioFighterScript extends KspBreakAwareScript
 		startedAtMs = System.currentTimeMillis();
 		overlayStartedAtMs = startedAtMs;
 		goalCompletionHandled = false;
+		slayerCompletion.reset();
+		lastSlayerBankAttemptMs = 0L;
 		startCameraConfigured = false;
 		startCameraAttempts = 0;
 		lastFoodRestockCount = 0;
@@ -199,6 +203,7 @@ public class KspAioFighterScript extends KspBreakAwareScript
 	{
 		runGeneration++;
 		loopRunning.set(false);
+		slayerCompletion.reset();
         highAlchGate.reset();
         actionThrottle.reset();
         areaTileSnapshot = null;
@@ -253,6 +258,14 @@ public class KspAioFighterScript extends KspBreakAwareScript
             {
                 return;
             }
+            // A completed assignment takes priority over training targets, supply
+            // restocks, and new attacks. Healing and dialogue safety stay first.
+            if (isSlayerReturnPending())
+            {
+                returnToBankAfterSlayerTask(generation);
+                return;
+            }
+
             // Heal first. Potion use must not be starved by alching, loot,
             // banking, NPC combat or movement on the 100ms fighter loop.
             Optional<Skill> selectedSkill = selectTrainingSkill();
@@ -271,6 +284,11 @@ public class KspAioFighterScript extends KspBreakAwareScript
             }
 
             if (highAlch()) return;
+            if (isSlayerReturnPending())
+            {
+                returnToBankAfterSlayerTask(generation);
+                return;
+            }
             if (selectedSkill.isEmpty())
             {
                 handleGoalsReached();
@@ -464,6 +482,55 @@ public class KspAioFighterScript extends KspBreakAwareScript
         String rendered = "KSP AIO Fighter: " + message;
         lastPublishedStatus = rendered;
         if (!rendered.equals(Microbot.status)) Microbot.status = rendered;
+	}
+
+	void observeSlayerAssignment(int remaining)
+	{
+		if (config.walkToBankWhenSlayerTaskDone()
+				&& slayerCompletion.observe(remaining, System.currentTimeMillis()))
+			Microbot.log("KSP AIO Fighter: Slayer assignment reached zero remaining");
+	}
+
+	void forgetSlayerAssignment() { slayerCompletion.forgetAssignment(); }
+
+	void resetSlayerCompletionTracking() { slayerCompletion.reset(); }
+
+	private boolean isSlayerReturnPending()
+	{
+		return config.walkToBankWhenSlayerTaskDone() && slayerCompletion.isTriggered();
+	}
+
+	private void returnToBankAfterSlayerTask(long generation)
+	{
+		if (slayerCompletion.isBankReached()) return;
+		long now = System.currentTimeMillis();
+
+		// Give the last kill a bounded opportunity to spawn its configured drops.
+		// No attacks, supply withdrawals, or safe-spot return during this phase.
+		if (!Rs2Bank.isOpen() && isLootingEnabled() && !Rs2Inventory.isFull()
+				&& slayerCompletion.isLootWindow(now))
+		{
+			setStatus("Slayer task done - collecting final loot");
+			loot();
+			return;
+		}
+
+		setStatus("Slayer task done - walking to bank");
+		if (!Rs2Bank.isOpen())
+		{
+			if (now - lastSlayerBankAttemptMs < WALK_RETRY_MS) return;
+			lastSlayerBankAttemptMs = now;
+			if (!Rs2Bank.walkToBankAndUseBank() || !Rs2Bank.isOpen()) return;
+		}
+
+		// A disabled option or a stopped/restarted run must not stop a new session.
+		if (generation != runGeneration || !isSlayerReturnPending()) return;
+		if (slayerCompletion.markBankReached())
+		{
+			setStatus("Slayer task done - arrived at bank");
+			Microbot.log("KSP AIO Fighter: Slayer task done - arrived at bank, stopping");
+			stopPlugin();
+		}
 	}
 
 	private void handleGoalsReached()
@@ -2045,6 +2112,7 @@ public class KspAioFighterScript extends KspBreakAwareScript
 
 	private void attackNpc()
 	{
+		if (isSlayerReturnPending()) return;
 		if (Rs2Player.isInCombat() || Rs2Player.isInteracting())
 		{
             attackPendingUntilMs = 0L;
@@ -2098,6 +2166,7 @@ public class KspAioFighterScript extends KspBreakAwareScript
 
 		// KspAccountBuilder melee combat does not keep turning the camera at every target.
 		// Keep the AccountBuilder start-camera angle stable and let npc.click resolve the attack.
+		if (isSlayerReturnPending()) return;
 		npc.click("Attack");
         attackPendingUntilMs = System.currentTimeMillis() + NPC_ATTACK_ACK_MS;
 		setStatus("attacking " + npc.getName());
