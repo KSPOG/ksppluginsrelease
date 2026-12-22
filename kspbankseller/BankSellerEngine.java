@@ -64,7 +64,7 @@ final class BankSellerEngine implements AutoCloseable {
     Display display() { return display; }
 
     private KspGePrices.PriceSource priceSource() { return KspGePrices.selected(config.priceSource()); }
-    private boolean priceAuthorized() { return priceSource()==KspGePrices.PriceSource.OSRS_WIKI || config.publicFeedEnabled(); }
+    private boolean priceAuthorized() { return !priceSource().usesCopilot() || config.publicFeedEnabled(); }
     private boolean authorized() { return running && !Thread.currentThread().isInterrupted()
             && priceAuthorized() && config.executeSales(); }
 
@@ -154,7 +154,7 @@ final class BankSellerEngine implements AutoCloseable {
         entry = first(SaleJournal.Phase.HELD);
         if (entry != null) {
             if (v.bankOpen && freshBank(v) && SaleBatch.canQueue(v, records.values()) && !v.prompt
-                    && (priceSource().usesWiki() || feed.current(now()) != null)) scan(v);
+                    && (priceSource().usesReference() || priceSource().usesWiki() || feed.current(now()) != null)) scan(v);
             else beginDrain();
             return;
         }
@@ -671,8 +671,10 @@ final class BankSellerEngine implements AutoCloseable {
             if (PriceQuote.from(observed,time,config.maxPriceAgeMinutes(),config.quickSell())!=null)
                 return SalePolicy.price(data.snapshot,id,time,config.maxPriceAgeMinutes(),config.quickSell(),config.minUnitPrice());
         }
-        if (!priceSource().usesWiki()) return 0;
-        KspGePrices.Quote fallback=KspGePrices.wikiQuote(id,60L*config.maxPriceAgeMinutes());
+        if (!priceSource().usesWiki() && !priceSource().usesReference()) return 0;
+        KspGePrices.Quote fallback=priceSource().usesReference()
+            ? KspGePrices.referenceQuote(id,60L*config.maxPriceAgeMinutes(),priceSource())
+            : KspGePrices.wikiQuote(id,60L*config.maxPriceAgeMinutes());
         if (fallback==null) return 0;
         long price=config.quickSell()?fallback.sell:fallback.buy;
         return price>=config.minUnitPrice()?price:0;

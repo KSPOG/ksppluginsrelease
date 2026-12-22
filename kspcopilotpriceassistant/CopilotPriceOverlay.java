@@ -38,7 +38,8 @@ public final class CopilotPriceOverlay extends OverlayPanel {
         if (d.quote != null) {
             line("Suggested buy", gp(d.quote.buy), d.context.sell ? Color.WHITE : Color.GREEN);
             line("Suggested sell", gp(d.quote.sell), d.context.sell ? Color.GREEN : Color.WHITE);
-            line("Oldest price / mode", (d.quote.ageSeconds / 60) + "m • " + config.pricingMode(), Color.LIGHT_GRAY);
+            if (d.quote.ageSeconds < 0) line("Quote type", "Reference estimate", Color.LIGHT_GRAY);
+            else line("Oldest price / mode", (d.quote.ageSeconds / 60) + "m • " + config.pricingMode(), Color.LIGHT_GRAY);
             line("Shortcut", d.context.pricePrompt ? (d.priceFitsPrompt ? String.valueOf(config.fillPriceHotkey()) : "Unavailable") : "Open Enter price", Color.WHITE);
             if (d.canFill()) line("Review then confirm manually", "", Color.LIGHT_GRAY);
         }

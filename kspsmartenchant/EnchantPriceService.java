@@ -8,26 +8,38 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 final class EnchantPriceService {
+    @FunctionalInterface interface QuoteLookup { KspGePrices.Quote get(int id,long maxAge,KspGePrices.PriceSource source); }
+    private final QuoteLookup lookup;
+    EnchantPriceService() { this(KspGePrices::marketQuote); }
+    EnchantPriceService(QuoteLookup lookup) { this.lookup=java.util.Objects.requireNonNull(lookup); }
     void refresh(KspSmartEnchantConfig config) { KspGePrices.available(config.priceSource()); }
     boolean available(KspSmartEnchantConfig config) { return KspGePrices.available(config.priceSource()); }
 
     private KspGePrices.Quote price(int id,KspSmartEnchantConfig c) {
-        return KspGePrices.marketQuote(id,c.quoteMaxAge()*60L,c.priceSource());
+        KspGePrices.PriceSource selected=KspGePrices.selected(c.priceSource());
+        long age=c.quoteMaxAge()*60L;
+        KspGePrices.Quote q=lookup.get(id,age,selected);
+        return q!=null && selected.accepts(q.source) && q.fresh(System.currentTimeMillis()/1000,age)?q:null;
     }
 
     int buy(int id, KspSmartEnchantConfig c) {
         KspGePrices.Quote p=price(id,c);
-        return p==null?-1:KspGePrices.passiveBuy(p.sell,p.buy,c.buyMarkup(),0);
+        return p==null?-1:KspGePrices.passiveBuy(p, c.buyMarkup(),0);
     }
 
     int sell(int id, KspSmartEnchantConfig c) {
         KspGePrices.Quote p=price(id,c);
-        return p==null?-1:KspGePrices.passiveSell(p.sell,p.buy,c.sellDiscount(),0);
+        return p==null?-1:KspGePrices.passiveSell(p, c.sellDiscount(),0);
     }
 
     int crossingPrice(int id,KspSmartEnchantConfig c,boolean buying) {
         KspGePrices.Quote p=price(id,c);
-        return p==null?-1:(buying?p.buy:p.sell);
+        if (p==null) return -1;
+        // Guide mode has no crossing side. The existing five-retry policy and
+        // complete-recipe buy profit/budget checks still bound modifications.
+        if (p.isReference()) return buying ? KspGePrices.passiveBuy(p,c.buyMarkup(),5)
+            : KspGePrices.passiveSell(p,c.sellDiscount(),5);
+        return buying?p.buy:p.sell;
     }
 
     EnchantQuote quote(EnchantRecipe r, int staffId, KspSmartEnchantConfig c) {

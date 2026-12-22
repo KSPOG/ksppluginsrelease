@@ -1,4 +1,4 @@
-# KSP Smart Enchant v0.0.5
+# KSP Smart Enchant v0.0.7
 
 Profit-driven jewellery enchanting for Microbot 2.6.74 and KSP Source Loader 2.3.3. Its GE-local banking policy, bank-aware market selection, and working-capital cycle are based on KSP Smart Superheat v0.2.2.
 
@@ -14,12 +14,13 @@ For a F2P account with 41 Magic, automatic mode considers sapphire and emerald a
 
 Rune-first banking uses real Withdraw-All actions; an elemental staff removes its covered runes from the withdrawal list. If the inventory holds more jewellery than the runes support, the remaining jewellery returns to the bank after the confirmed casts. Noted sale stock uses Withdraw-All when the entire bank stack is intended for sale; exact-quantity withdrawal protects pre-existing stock when disabled.
 
-## Recommended defaults (v0.0.5)
+## Recommended defaults
 
 The following values apply to a new/reset configuration. An explicitly saved RuneLite setting is not overwritten by this update. Review the existing-output sale setting before starting.
 
 | Setting | Default |
 | --- | --- |
+| Price source | CoPilot + Wiki fallback |
 | Recipe selection | Automatic |
 | Automatic priority | Balanced |
 | Allow loss in fixed mode | Disabled |
@@ -102,3 +103,7 @@ Current Magic level, actual Magic XP and XP/h, selected recipe, state/status, ru
 Smart Enchant prefers fresh, two-sided prices from the public Flipping Copilot stream through shared `KspGePrices`. The existing OSRS Wiki latest-price cache is the fallback. No session cookies or credentials are required. Individual trade-age settings, margins, budget limits and in-place offer ownership checks still apply.
 
 In v0.0.5, estimated production margins and initial offers use the passive low/high sides of valid two-sided market quotes. Reprices are bounded by the opposite side and existing funded-plan and profit checks. Saved offsets remain respected.
+
+### Reference prices
+
+Select **GE Guide Prices** to calculate input and enchanted output costs using Jagex's cached GE guide prices, like the Wiki calculator; select **RuneLite Prices** for RuneLite's separate cached Wiki valuation. Both are estimates, not actual two-sided trades. The plugin deducts GE tax and pays only the runes not provided by equipped/owned eligible staves. The normal live-price default is unchanged. The overlay displays a best evaluated margin even when no recipe passes the gates; unavailable quotes and insufficient restock budget are shown separately.

@@ -27,13 +27,20 @@ public class KspSmartEnchantOverlay extends OverlayPanel {
         line("State",s.getState().name().replace('_',' '));
         line("Status",s.getStatus());
         line("Magic level",Integer.toString(s.getMagicLevel()));
+        line("Price source",s.getMarketSource());
+        line("Quoted routes",s.getMarketCoverage());
         line("Recipe",q==null?"-":q.recipe.toString());
+        if (q==null) {
+            q=s.getMarketPreview();
+            if (q!=null) line("Best evaluated",q.recipe.toString());
+        }
         if (q!=null) {
             line("Profit / item",gp(q.profit));
             line("ROI",String.format(Locale.ROOT,"%.2f%%",q.roi));
             line("Projected GP/h",gp(q.gpHour));
             line("Projected Magic XP/h",number(Math.round(q.xpHour)));
             line("Input / output",number(q.inputCost)+" / "+number(q.sellPrice));
+            line("GE tax / item",gp(q.tax));
         }
         line("Current batch",number(s.getBatch()));
         line("Craftable bank stock",number(s.getBankCraftable()));
@@ -43,6 +50,7 @@ public class KspSmartEnchantOverlay extends OverlayPanel {
         line("GE reported buys",gp(s.getBuySpent()));
         line("GE reported sales",gp(s.getSellReceived()));
         line("Cash (last bank scan)",gp(s.getCoins()));
+        line("Spendable",gp(s.getSpendable()));
         return super.render(g);
     }
 

@@ -56,7 +56,10 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
     private volatile KspSmartEnchantConfig config;
     private volatile SmartEnchantState state=SmartEnchantState.STOPPED;
     private volatile String status="Stopped";
-    private volatile EnchantQuote quote;
+    private volatile EnchantQuote quote, marketPreview;
+    private volatile String marketSource="-";
+    private volatile int quotedRoutes, eligibleRoutes;
+    private volatile long spendable;
     private volatile long started, enchanted, estimatedProfit, buySpent, sellReceived, nextScan;
     private volatile double confirmedXp;
     private volatile int batch, bankCraftable, magicLevel, startingXp, actualXp;
@@ -73,7 +76,7 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
     private long restockBudget;
 
     public boolean run(KspSmartEnchantConfig settings) {
-        config=settings; quote=null; submission=null; saleRecipe=null; buys.clear(); activeOrders.clear(); produced.clear();
+        config=settings; quote=marketPreview=null; marketSource="-"; quotedRoutes=eligibleRoutes=0; spendable=0; submission=null; saleRecipe=null; buys.clear(); activeOrders.clear(); produced.clear();
         collectionIssuedAt=0; collectionAttempts=0; replanReason=null;
         started=System.currentTimeMillis(); enchanted=estimatedProfit=buySpent=sellReceived=coins=0;
         confirmedXp=0; startingXp=-1; actualXp=magicLevel=bankCraftable=batch=0; nextScan=0;
@@ -159,8 +162,11 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
     private void scan() {
         if (!ensureBank() || !cleanInventory()) return;
         prices.refresh(config);
-        coins=total(COINS); batch=bankCraftable=0; quote=null;
-        if (!prices.available(config)) { waitFor("Live market data unavailable"); return; }
+        coins=total(COINS); batch=bankCraftable=0; quote=marketPreview=null;
+        quotedRoutes=eligibleRoutes=0;
+        marketSource=net.runelite.client.plugins.microbot.kspsupport.KspGePrices.selected(config.priceSource()).toString();
+        spendable=Math.max(0,coins-config.cashReserve())*config.maxSpendPercent()/100L;
+        if (!prices.available(config)) { waitFor("Market prices unavailable",3); return; }
         EnchantRecipe fixed=config.recipeSelection();
         boolean mem=members();
         if (fixed!=EnchantRecipe.AUTOMATIC && !fixed.available(magicLevel,mem)) {
@@ -170,12 +176,17 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
         Map<Integer,Long> stock=new java.util.HashMap<>();
         java.util.function.IntToLongFunction banked=id -> stock.computeIfAbsent(id,this::total);
         EnchantQuote bestStock=null,bestMarket=null;
-        long budget=Math.max(0,coins-config.cashReserve())*config.maxSpendPercent()/100L;
+        long budget=spendable;
+        boolean marginPassed=false;
         for (EnchantRecipe recipe:EnchantRecipe.values()) {
             if (!recipe.available(magicLevel,mem) || (fixed!=EnchantRecipe.AUTOMATIC && recipe!=fixed)) continue;
             for (int staff:staves) {
+                eligibleRoutes++;
                 EnchantQuote q=prices.quote(recipe,staff,config);
                 if (q==null) continue;
+                quotedRoutes++;
+                if (marketPreview==null || q.profit>marketPreview.profit) marketPreview=q;
+                if (permitted(q)) marginPassed=true;
                 long craftable=q.craftable(banked);
                 if (craftable>0 && (permitted(q)||config.useLossMakingBankStock()) && better(q,bestStock)) bestStock=q;
                 if (config.buyMissingInputs() && permitted(q) && q.affordable(budget,config.maxRestock(),banked)>=config.minRestock()
@@ -194,7 +205,14 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
             LOG.info("Smart Enchant selected {} | profit={} ROI={} GP/h={} XP/h={} staff={}",
                 quote.recipe,quote.profit,quote.roi,quote.gpHour,quote.xpHour,quote.staffId);
         } else {
-            waitFor(config.buyMissingInputs()?"No eligible profitable/affordable recipe":"No complete eligible bank stock");
+            if (eligibleRoutes==0) waitFor("No eligible recipes");
+            else if (quotedRoutes==0) waitFor("Missing market prices",3);
+            else if (!marginPassed) waitFor("Best route below profit gate");
+            else if (!config.buyMissingInputs()) waitFor("No complete eligible bank stock");
+            else waitFor("Profitable route below minimum restock");
+            EnchantQuote preview=marketPreview;
+            if (preview!=null) LOG.info("Smart Enchant scan | source={} valid={}/{} recipe={} staff={} input={} sale={} tax={} profit={} ROI={} budget={} status={}",
+                marketSource,quotedRoutes,eligibleRoutes,preview.recipe,preview.staffId,preview.inputCost,preview.sellPrice,preview.tax,preview.profit,preview.roi,spendable,status);
         }
     }
 
@@ -831,11 +849,16 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
     private String name(int id) {
         return Microbot.getClientThread().runOnClientThreadOptional(() -> Microbot.getClient().getItemDefinition(id).getName()).orElse("Item "+id);
     }
-    private void waitFor(String reason) { state=SmartEnchantState.WAITING; status=reason; batch=0; nextScan=System.currentTimeMillis()+config.priceRefresh()*1000L; }
+    private void waitFor(String reason) { waitFor(reason,config.priceRefresh()); }
+    private void waitFor(String reason,int seconds) { state=SmartEnchantState.WAITING; status=reason; batch=0; nextScan=System.currentTimeMillis()+Math.max(1,seconds)*1000L; }
     private void fail(String reason) { state=SmartEnchantState.ERROR; status=reason; LOG.warn("Smart Enchant stopped safely: {}",reason); }
     SmartEnchantState getState() { return state; }
     String getStatus() { return status; }
     EnchantQuote getQuote() { return quote; }
+    EnchantQuote getMarketPreview() { return marketPreview; }
+    String getMarketSource() { return marketSource; }
+    String getMarketCoverage() { return quotedRoutes+" / "+eligibleRoutes; }
+    long getSpendable() { return spendable; }
     long getEnchanted() { return enchanted; }
     long getEstimatedProfit() { return estimatedProfit; }
     double getConfirmedXp() { return confirmedXp; }

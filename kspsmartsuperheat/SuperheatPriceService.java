@@ -53,22 +53,22 @@ public final class SuperheatPriceService
         KspGePrices.Quote coal = recipe.getCoalPerBar() > 0 ? get(ItemID.COAL, config.priceSource()) : null;
         KspGePrices.Quote fire = freeFireRunes ? null : get(ItemID.FIRERUNE, config.priceSource());
 
-        if (primary == null) return SuperheatQuote.invalid(recipe, "No live price for " + recipe.getPrimaryOreName(), freeFireRunes);
-        if (output == null) return SuperheatQuote.invalid(recipe, "No live price for " + recipe.getOutputName(), freeFireRunes);
-        if (nature == null) return SuperheatQuote.invalid(recipe, "No live price for Nature rune", freeFireRunes);
+        if (primary == null) return SuperheatQuote.invalid(recipe, "No market price for " + recipe.getPrimaryOreName(), freeFireRunes);
+        if (output == null) return SuperheatQuote.invalid(recipe, "No market price for " + recipe.getOutputName(), freeFireRunes);
+        if (nature == null) return SuperheatQuote.invalid(recipe, "No market price for Nature rune", freeFireRunes);
         if (recipe.hasSecondaryOre() && secondary == null)
-            return SuperheatQuote.invalid(recipe, "No live price for " + recipe.getSecondaryOreName(), freeFireRunes);
+            return SuperheatQuote.invalid(recipe, "No market price for " + recipe.getSecondaryOreName(), freeFireRunes);
         if (recipe.getCoalPerBar() > 0 && coal == null)
-            return SuperheatQuote.invalid(recipe, "No live price for Coal", freeFireRunes);
+            return SuperheatQuote.invalid(recipe, "No market price for Coal", freeFireRunes);
         if (!freeFireRunes && fire == null)
-            return SuperheatQuote.invalid(recipe, "No live price for Fire rune", false);
+            return SuperheatQuote.invalid(recipe, "No market price for Fire rune", false);
 
-        int primaryBuy = KspGePrices.passiveBuy(primary.sell, primary.buy, config.buyMarkupPercent(), retry);
-        int secondaryBuy = secondary == null ? 0 : KspGePrices.passiveBuy(secondary.sell, secondary.buy, config.buyMarkupPercent(), retry);
-        int coalBuy = coal == null ? 0 : KspGePrices.passiveBuy(coal.sell, coal.buy, config.buyMarkupPercent(), retry);
-        int natureBuy = KspGePrices.passiveBuy(nature.sell, nature.buy, config.buyMarkupPercent(), retry);
-        int fireBuy = fire == null ? 0 : KspGePrices.passiveBuy(fire.sell, fire.buy, config.buyMarkupPercent(), retry);
-        int outputSell = KspGePrices.passiveSell(output.sell, output.buy, config.sellDiscountPercent(), retry);
+        int primaryBuy = KspGePrices.passiveBuy(primary, config.buyMarkupPercent(), retry);
+        int secondaryBuy = secondary == null ? 0 : KspGePrices.passiveBuy(secondary, config.buyMarkupPercent(), retry);
+        int coalBuy = coal == null ? 0 : KspGePrices.passiveBuy(coal, config.buyMarkupPercent(), retry);
+        int natureBuy = KspGePrices.passiveBuy(nature, config.buyMarkupPercent(), retry);
+        int fireBuy = fire == null ? 0 : KspGePrices.passiveBuy(fire, config.buyMarkupPercent(), retry);
+        int outputSell = KspGePrices.passiveSell(output, config.sellDiscountPercent(), retry);
 
         long inputCostLong = (long) primaryBuy * recipe.getPrimaryOrePerBar();
         inputCostLong += (long) secondaryBuy * recipe.getSecondaryOrePerBar();
@@ -126,21 +126,20 @@ public final class SuperheatPriceService
     public int buyOfferPrice(int itemId, int markupPercent, int retry, KspGePrices.PriceSource source)
     {
         KspGePrices.Quote p = get(itemId, source);
-        return p == null ? -1 : KspGePrices.passiveBuy(p.sell, p.buy, markupPercent, retry);
+        return p == null ? -1 : KspGePrices.passiveBuy(p, markupPercent, retry);
     }
 
     public int sellOfferPrice(int itemId, int discountPercent, int retry, KspGePrices.PriceSource source)
     {
         KspGePrices.Quote p = get(itemId, source);
-        return p == null ? -1 : KspGePrices.passiveSell(p.sell, p.buy, discountPercent, retry);
+        return p == null ? -1 : KspGePrices.passiveSell(p, discountPercent, retry);
     }
 
     private KspGePrices.Quote get(int itemId, KspGePrices.PriceSource source)
     {
         KspGePrices.PriceSource choice=KspGePrices.selected(source);
         KspGePrices.Quote quote = market.apply(itemId, choice);
-        return quote != null && (quote.source==KspGePrices.Source.COPILOT && choice.usesCopilot()
-                || quote.source==KspGePrices.Source.WIKI && choice.usesWiki())
+        return quote != null && choice.accepts(quote.source)
                 && quote.fresh(System.currentTimeMillis() / 1000, KspGePrices.DEFAULT_MAX_AGE_SECONDS)
                 ? quote : null;
     }
@@ -150,6 +149,8 @@ public final class SuperheatPriceService
         EnumSet<KspGePrices.Source> sources = EnumSet.noneOf(KspGePrices.Source.class);
         for (KspGePrices.Quote quote : quotes)
             if (quote != null) sources.add(quote.source);
+        if (sources.contains(KspGePrices.Source.GE_GUIDE)) return "GE Guide (estimate)";
+        if (sources.contains(KspGePrices.Source.RUNELITE)) return "RuneLite (estimate)";
         if (sources.size() > 1) return "CoPilot + Wiki";
         return sources.contains(KspGePrices.Source.COPILOT) ? "CoPilot" : "Wiki";
     }

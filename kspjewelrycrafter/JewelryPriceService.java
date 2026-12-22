@@ -99,14 +99,14 @@ public final class JewelryPriceService
     {
         KspGePrices.Quote p=KspGePrices.marketQuote(itemId,MAX_SIDE_TRADE_AGE_SECONDS,source);
         return p==null ? -1
-                : KspGePrices.passiveBuy(p.sell,p.buy,markup,retry);
+                : KspGePrices.passiveBuy(p, markup,retry);
     }
 
     private int passiveSell(int itemId,int discount,int retry,KspGePrices.PriceSource source)
     {
         KspGePrices.Quote p=KspGePrices.marketQuote(itemId,MAX_SIDE_TRADE_AGE_SECONDS,source);
         return p==null ? -1
-                : KspGePrices.passiveSell(p.sell,p.buy,discount,retry);
+                : KspGePrices.passiveSell(p, discount,retry);
     }
 
     private static int estimatedGeTax(int salePrice)

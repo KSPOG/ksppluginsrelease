@@ -108,13 +108,13 @@ public final class FactoryPriceService
     public int getBuyOfferPrice(int itemId, int markupPercent, int retryAttempt, KspGePrices.PriceSource source)
     {
         KspGePrices.Quote p=KspGePrices.marketQuote(itemId,source);
-        return p==null?-1:KspGePrices.passiveBuy(p.sell,p.buy,markupPercent,retryAttempt);
+        return p==null?-1:KspGePrices.passiveBuy(p, markupPercent,retryAttempt);
     }
 
     public int getSellOfferPrice(int itemId, int discountPercent, int retryAttempt, KspGePrices.PriceSource source)
     {
         KspGePrices.Quote p=KspGePrices.marketQuote(itemId,source);
-        return p==null?-1:KspGePrices.passiveSell(p.sell,p.buy,discountPercent,retryAttempt);
+        return p==null?-1:KspGePrices.passiveSell(p, discountPercent,retryAttempt);
     }
 
     public int getTradeLimit(int itemId, int unknownLimitFallback)

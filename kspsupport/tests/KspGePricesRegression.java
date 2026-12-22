@@ -296,8 +296,41 @@ public final class KspGePricesRegression {
         assert KspGePrices.choose(onlyWiki, forbidden, () -> null) == null;
     }
 
+    private static void referenceSources() {
+        long now = System.currentTimeMillis()/1000;
+        var row = new net.runelite.http.api.item.ItemPrice();
+        row.setId(100); row.setName("Example"); row.setPrice(150); row.setWikiPrice(220);
+        var missing = new net.runelite.http.api.item.ItemPrice();
+        missing.setId(101); missing.setPrice(10); missing.setWikiPrice(0);
+        var overflow = new net.runelite.http.api.item.ItemPrice();
+        overflow.setId(102); overflow.setPrice((long)Integer.MAX_VALUE+1); overflow.setWikiPrice(-1);
+        var rows=java.util.Arrays.asList(row,missing,overflow,null);
+        var guide=KspGePrices.referenceQuotes(rows,now,KspGePrices.Source.GE_GUIDE);
+        var rl=KspGePrices.referenceQuotes(rows,now,KspGePrices.Source.RUNELITE);
+        assert guide.size()==2 && guide.get(100).buy==150 && guide.get(100).sell==150;
+        assert rl.size()==1 && rl.get(100).buy==220 && rl.get(100).sell==220;
+        assert guide.get(100).isReference() && rl.get(100).isReference();
+        assert guide.get(100).fresh(now,30) && !guide.get(100).fresh(now+31,30);
+        assert KspGePrices.passiveBuy(guide.get(100),5,0)==158;
+        assert KspGePrices.passiveSell(guide.get(100),5,0)==142;
+        assert KspGePrices.passiveBuy(guide.get(100),0,1)==153;
+        assert KspGePrices.passiveSell(guide.get(100),0,1)==147;
+        assert KspGePrices.passiveBuy(rl.get(100),0,0)==220;
+        var g=KspGePrices.PriceSource.GE_GUIDE; var r=KspGePrices.PriceSource.RUNELITE;
+        java.util.function.Supplier<KspGePrices.Quote> forbidden=() -> { throw new AssertionError("Unselected source"); };
+        assert KspGePrices.choose(g,forbidden,forbidden,()->guide.get(100),forbidden)==guide.get(100);
+        assert KspGePrices.choose(r,forbidden,forbidden,forbidden,()->rl.get(100))==rl.get(100);
+        assert KspGePrices.choose(r,forbidden,forbidden,forbidden,()->null)==null;
+        assert KspGePrices.choose(g,forbidden,forbidden,()->null,forbidden)==null;
+        assert KspGePrices.choose(KspGePrices.PriceSource.FLIPPING_COPILOT,()->null,()->null,forbidden,forbidden)==null;
+        assert g.accepts(KspGePrices.Source.GE_GUIDE) && !g.accepts(KspGePrices.Source.RUNELITE);
+        assert r.accepts(KspGePrices.Source.RUNELITE) && !r.accepts(KspGePrices.Source.GE_GUIDE);
+        assert KspGePrices.passiveBuy(new KspGePrices.Quote(120,100,now,now,KspGePrices.Source.WIKI),5,10)==120;
+    }
+
     public static void main(String[] args) throws Exception {
         sourceSelection();
+        referenceSources();
         quotePolicy();
         protocol();
         transport();

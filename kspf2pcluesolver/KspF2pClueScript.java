@@ -666,13 +666,13 @@ public final class KspF2pClueScript extends Script
         }
 
         int remaining = config.maxSessionSpend() - (int) Math.min(Integer.MAX_VALUE, committedGp);
-        WikiPrice wiki = KspGePrices.realTimePrices(id, config.priceSource());
-        if (wiki == null || wiki.buyPrice <= 0)
+        KspGePrices.Quote wiki = KspGePrices.marketQuote(id, config.priceSource());
+        if (wiki == null || wiki.buy <= 0)
         {
             status = "No verified market quote: " + name;
             return;
         }
-        long estimate = KspGePrices.passiveBuy(wiki.sellPrice,wiki.buyPrice,config.pricePremium(),0);
+        long estimate = KspGePrices.passiveBuy(wiki,config.pricePremium(),0);
         if (estimate <= 0 || estimate > config.maxUnitPrice() || estimate > remaining)
         {
             status = "GE purchase exceeds spending cap: " + name;

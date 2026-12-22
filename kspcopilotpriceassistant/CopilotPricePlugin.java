@@ -37,7 +37,7 @@ import org.slf4j.LoggerFactory;
         isExternal = PluginConstants.IS_EXTERNAL
 )
 public final class CopilotPricePlugin extends Plugin {
-    public static final String VERSION = "0.0.4";
+    public static final String VERSION = "0.0.5";
     private static final Logger LOG = LoggerFactory.getLogger(CopilotPricePlugin.class);
 
     @Inject private Client client;
@@ -150,7 +150,7 @@ public final class CopilotPricePlugin extends Plugin {
         boolean open = current.reader.geOpen();
         boolean supported = open && current.reader.supportedWorld();
         KspGePrices.PriceSource selected=KspGePrices.selected(config.priceSource());
-        boolean enabled = selected==KspGePrices.PriceSource.OSRS_WIKI || config.publicFeedEnabled();
+        boolean enabled = !selected.usesCopilot() || config.publicFeedEnabled();
         current.feedWanted = supported && enabled && selected.usesCopilot();
         if (!open) return Display.EMPTY;
         if (!supported) return new Display(null, null, -1, "Unsupported market", true);
@@ -165,6 +165,10 @@ public final class CopilotPricePlugin extends Plugin {
                 config.pricingMode() == CopilotPriceConfig.PricingMode.QUICK_TRADE);
         long connection=view==null?-2:view.connection;
         String source="Live public market data";
+        if (selected.usesReference()) {
+            KspGePrices.Quote guide=KspGePrices.referenceQuote(context.itemId,60L*config.maxPriceAgeMinutes(),selected);
+            if (guide!=null) { quote=PriceQuote.guide(guide.buy); connection=-3; source=selected+" (estimate)"; }
+        }
         if (quote==null && selected.usesWiki()) {
             KspGePrices.Quote fallback=KspGePrices.wikiQuote(context.itemId,60L*config.maxPriceAgeMinutes());
             if (fallback!=null) {
@@ -179,7 +183,7 @@ public final class CopilotPricePlugin extends Plugin {
     }
 
     private void fill(Session expectedSession, Display requested) {
-        if (session != expectedSession || !(KspGePrices.selected(config.priceSource())==KspGePrices.PriceSource.OSRS_WIKI || config.publicFeedEnabled()) || !requested.canFill()) return;
+        if (session != expectedSession || !(!KspGePrices.selected(config.priceSource()).usesCopilot() || config.publicFeedEnabled()) || !requested.canFill()) return;
         Display live = getDisplay(expectedSession);
         if (!live.canFill() || live.connection != requested.connection || !requested.context.canFill(live.context)) return;
         long requestedPrice = requested.quote.forSide(requested.context.sell);

@@ -86,3 +86,14 @@ Account Builder, F2P Clue Solver, Bank Seller, Price Suggestor, Standalone
 GE Flipper, the original GE Flipper, Bond Goal, GE Looter, Kebab Buyer,
 Mug Filler and Wine Grabber. Movement/banking-only users of the GE area
 (Autorun, Verified Bank and Local Mule) do not consume market prices.
+
+## Reference price selections
+
+- **GE Guide Prices:** the Jagex GE guide value (`ItemPrice.getPrice()`) from RuneLite's already-loaded item-price cache.
+- **RuneLite Prices:** RuneLite's separate cached normal-world Wiki valuation (`ItemPrice.getWikiPrice()`), independent of the global RuneLite `useWikiItemPrices` preference.
+
+Each reference source supplies one estimate per exact tradeable item ID; buy and sell share that anchor before offsets. Neither is a high/low trade spread or a guarantee of liquidity. Missing/non-positive/overflow values are unavailable; the selected reference never falls back to another source. The local cache is reread every 30 seconds; local read age does not represent the age of an executed trade. No new HTTP calls are issued by either reference mode. Live source defaults and their timestamped spread handling remain unchanged. Markups, discounts and bounded 2% retry increments apply to the reference anchor in the processing price services that accept them; existing profitability, tax, inventory, and budget checks remain in force.
+
+The shared source dropdown exposes both reference modes for conversion, purchasing and valuation plugins, Bank Seller and Price Suggestor; the recommendation GE Flipper can use them only when its existing recommendation price guard permits. Standalone GE Flipper deliberately retains its three observed-spread modes: a single reference price cannot supply an independently verified flipping margin, price-side age, or liquidity. The standalone risk model is unchanged.
+
+Smart Enchant now displays the selected source, priced staff/recipe combinations, best evaluated recipe even when blocked, tax, spendable cash and more specific wait reasons. Smart Superheat labels reference estimates instead of calling them Wiki or CoPilot. Guide-price projections may differ from actual fills; neither reference mode is automatically enabled.
