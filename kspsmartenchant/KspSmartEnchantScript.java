@@ -772,15 +772,20 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
         logEditCheck(o, "editor-verified");
         int setupQuantity=Microbot.getVarbitValue(GE_SETUP_QUANTITY_VARBIT);
         if (setupQuantity<=0) return false;
-        Widget setup=Rs2Widget.getWidget(InterfaceID.GeOffers.SETUP);
-        Widget customPrice=setup==null?null:setup.getChild(GE_PRICE_X_CHILD);
-        if (customPrice==null || customPrice.isHidden() || customPrice.getBounds().isEmpty()) {
+        java.awt.Rectangle priceButtonBounds=Microbot.getClientThread().runOnClientThreadOptional(() -> {
+            Widget setup=Microbot.getClient().getWidget(InterfaceID.GeOffers.SETUP);
+            Widget customPrice=setup==null?null:setup.getChild(GE_PRICE_X_CHILD);
+            if (customPrice==null || customPrice.isHidden()) return null;
+            java.awt.Rectangle bounds=customPrice.getBounds();
+            return bounds==null || bounds.isEmpty()?null:new java.awt.Rectangle(bounds);
+        }).orElse(null);
+        if (priceButtonBounds==null) {
             logEditCheck(o, "price-button-unavailable");
             return false;
         }
         LOG.info("GE edit clicking custom price | widget={} child={} bounds={}",
-            InterfaceID.GeOffers.SETUP, GE_PRICE_X_CHILD, customPrice.getBounds());
-        Microbot.getMouse().click(customPrice.getBounds());
+            InterfaceID.GeOffers.SETUP, GE_PRICE_X_CHILD, priceButtonBounds);
+        Microbot.getMouse().click(priceButtonBounds);
         if (!sleepUntil(this::gePriceInputOpen,2500)) {
             logEditCheck(o, "price-input-not-open");
             return false;
