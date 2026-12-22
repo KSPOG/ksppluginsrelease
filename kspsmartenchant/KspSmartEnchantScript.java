@@ -765,28 +765,55 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
             if (!o.matchesEditingSnapshot(offers().get(o.slot)) || !Rs2Widget.clickWidget(InterfaceID.GeOffers.DETAILS_MODIFY)
                     || !sleepUntil(this::geSetupOpen,3000)) return false;
         }
-        if (!sleepUntil(() -> verifiedEdit(o, o.price), 3000)) return false;
+        if (!sleepUntil(() -> verifiedEdit(o, o.price), 3000)) {
+            logEditCheck(o, "before-price-click");
+            return false;
+        }
+        logEditCheck(o, "editor-verified");
         int setupQuantity=Microbot.getVarbitValue(GE_SETUP_QUANTITY_VARBIT);
         if (setupQuantity<=0) return false;
         Widget setup=Rs2Widget.getWidget(InterfaceID.GeOffers.SETUP);
         Widget customPrice=setup==null?null:setup.getChild(GE_PRICE_X_CHILD);
-        if (customPrice==null || !Rs2Widget.clickWidget(customPrice)
-                || !sleepUntil(this::gePriceInputOpen,2500)) return false;
+        if (customPrice==null || customPrice.isHidden() || customPrice.getBounds().isEmpty()) {
+            logEditCheck(o, "price-button-unavailable");
+            return false;
+        }
+        LOG.info("GE edit clicking custom price | widget={} child={} bounds={}",
+            InterfaceID.GeOffers.SETUP, GE_PRICE_X_CHILD, customPrice.getBounds());
+        Microbot.getMouse().click(customPrice.getBounds());
+        if (!sleepUntil(this::gePriceInputOpen,2500)) {
+            logEditCheck(o, "price-input-not-open");
+            return false;
+        }
+        logEditCheck(o, "price-input-open");
         sleep(600,1000);
-        if (!gePriceInputOpen() || !verifiedEdit(o, o.price)) return false;
+        if (!gePriceInputOpen() || !verifiedEdit(o, o.price)) {
+            logEditCheck(o, "price-input-verification-failed");
+            return false;
+        }
         Rs2GrandExchange.setChatboxValue(price);
+        LOG.info("GE edit entered target price | price={}", price);
         sleep(500,750);
-        if (!gePriceInputOpen() || !verifiedEdit(o, o.price)) return false;
+        if (!gePriceInputOpen() || !verifiedEdit(o, o.price)) {
+            logEditCheck(o, "price-input-verification-failed");
+            return false;
+        }
         Rs2Keyboard.enter();
         if (!sleepUntil(() -> !gePriceInputOpen() && setupOfferPrice()==price,2500) || !geSetupOpen()
                 || Microbot.getVarbitValue(GE_SETUP_QUANTITY_VARBIT)!=setupQuantity
-                || !verifiedEdit(o, price) || KspBreakService.shouldPause()) return false;
+                || !verifiedEdit(o, price) || KspBreakService.shouldPause()) {
+            logEditCheck(o, "new-price-or-confirm-verification-failed");
+            return false;
+        }
         // Recheck the cash and profit bound before committing, since entry takes several ticks.
         int stillAllowed=modificationPrice(o);
         if (stillAllowed<=0 || (o.buy?price>stillAllowed:price<stillAllowed)
                 || !geSetupOpen() || setupOfferPrice()!=price
                 || Microbot.getVarbitValue(GE_SETUP_QUANTITY_VARBIT)!=setupQuantity
-                || !verifiedEdit(o, price) || KspBreakService.shouldPause()) return false;
+                || !verifiedEdit(o, price) || KspBreakService.shouldPause()) {
+            logEditCheck(o, "new-price-or-confirm-verification-failed");
+            return false;
+        }
         o.modificationConfirmIssued=true;
         o.pendingAt=System.currentTimeMillis();
         if (!Rs2Widget.clickWidget(InterfaceID.GeOffers.SETUP_CONFIRM)) return true;
@@ -798,6 +825,19 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
         }
         // The next tick reconciles the actual slot price and progress; no blind retry.
         return true;
+    }
+
+    private void logEditCheck(EnchantGeOrder o, String stage) {
+        String identity=Microbot.getClientThread().runOnClientThreadOptional(() ->
+            "item="+Microbot.getClient().getVarpValue(net.runelite.api.VarPlayer.CURRENT_GE_ITEM)
+            +" selectedSlot="+Microbot.getClient().getVarbitValue(net.runelite.api.gameval.VarbitID.GE_SELECTEDSLOT)
+        ).orElse("unavailable");
+        EnchantGeOrder.Snapshot observed=offers().get(o.slot);
+        LOG.info("GE edit check | stage={} setup={} input={} {} expectedItem={} expectedSlot={} quantity={} expectedQuantity={} price={} oldPrice={} targetPrice={} slotState={} originalFilled={} originalSpent={}",
+            stage,geSetupOpen(),gePriceInputOpen(),identity,o.id,o.slot.ordinal(),
+            Microbot.getVarbitValue(GE_SETUP_QUANTITY_VARBIT),o.quantity,setupOfferPrice(),o.price,o.pendingPrice,
+            observed==null?null:observed.state,o.beforeModify==null?-1:o.beforeModify.filled,
+            o.beforeModify==null?-1:o.beforeModify.spent);
     }
 
     /** An empty slot is permitted only inside the verified editor of an unfilled owned offer. */
