@@ -26,7 +26,7 @@ public class KspSmartSuperheatPlugin extends Plugin
 {
     private final KspBreakService breaks = new KspBreakService();
 
-    public static final String VERSION = "0.2.7";
+    public static final String VERSION = "0.2.8";
     @Inject private KspSmartSuperheatConfig config;
     @Inject private ConfigManager configManager;
     @Inject private KspSmartSuperheatScript script;

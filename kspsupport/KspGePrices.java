@@ -33,13 +33,29 @@ public final class KspGePrices {
     private static ScheduledExecutorService worker;
     private static HttpClient wikiHttp;
 
-    public enum Source { COPILOT, WIKI }
+    public enum Source { COPILOT, WIKI, GE_GUIDE, RUNELITE }
+
+    // ItemManager already maintains the Jagex guide-price list. Copy exact IDs
+    // from that cache; do not use mapped item valuations or the Wiki-price toggle.
+    private static volatile GuideSnapshot guide = new GuideSnapshot(Collections.emptyMap(), Collections.emptyMap(), 0);
+    private static long nextGuideRead;
+    private static final Object GUIDE_LOCK = new Object();
+    private static final class GuideSnapshot {
+        final Map<Integer,Quote> quotes, runeLite;
+        final long readAt;
+        GuideSnapshot(Map<Integer,Quote> quotes, Map<Integer,Quote> runeLite, long readAt) {
+            this.quotes=quotes; this.runeLite=runeLite; this.readAt=readAt;
+        }
+        Map<Integer,Quote> prices(PriceSource source) { return source.usesRuneLite()?runeLite:quotes; }
+    }
 
     /** Per-consumer selection. FLIPPING_COPILOT preserves the historical automatic mode. */
     public enum PriceSource {
         FLIPPING_COPILOT("CoPilot + Wiki fallback", true, true),
         COPILOT_ONLY("CoPilot only", true, false),
-        OSRS_WIKI("OSRS Wiki only", false, true);
+        OSRS_WIKI("OSRS Wiki only", false, true),
+        GE_GUIDE("GE Guide Prices", false, false),
+        RUNELITE("RuneLite Prices", false, false);
 
         private final String label;
         private final boolean copilot, wiki;
@@ -48,6 +64,13 @@ public final class KspGePrices {
         }
         public boolean usesCopilot() { return copilot; }
         public boolean usesWiki() { return wiki; }
+        public boolean usesGuide() { return this == GE_GUIDE; }
+        public boolean usesRuneLite() { return this == RUNELITE; }
+        public boolean usesReference() { return usesGuide() || usesRuneLite(); }
+        public boolean accepts(Source source) {
+            return source == Source.COPILOT && copilot || source == Source.WIKI && wiki
+                || source == Source.GE_GUIDE && usesGuide() || source == Source.RUNELITE && usesRuneLite();
+        }
         @Override public String toString() { return label; }
     }
 
@@ -59,7 +82,15 @@ public final class KspGePrices {
     /** Pure provider dispatch. A strict source never calls the other provider. */
     static Quote choose(PriceSource source, java.util.function.Supplier<Quote> copilot,
                         java.util.function.Supplier<Quote> wiki) {
+        return choose(source, copilot, wiki, () -> null, () -> null);
+    }
+
+    static Quote choose(PriceSource source, java.util.function.Supplier<Quote> copilot,
+                        java.util.function.Supplier<Quote> wiki, java.util.function.Supplier<Quote> guide,
+                        java.util.function.Supplier<Quote> runeLite) {
         PriceSource choice=selected(source);
+        if (choice.usesGuide()) return guide.get();
+        if (choice.usesRuneLite()) return runeLite.get();
         Quote quote=choice.usesCopilot()?copilot.get():null;
         return quote!=null?quote:choice.usesWiki()?wiki.get():null;
     }
@@ -72,6 +103,8 @@ public final class KspGePrices {
         public Quote(int buy,int sell,long buyTime,long sellTime,Source source) {
             this.buy=buy; this.sell=sell; this.buyTime=buyTime; this.sellTime=sellTime; this.source=source;
         }
+        /** For reference quotes these timestamps are local cache reads, NOT executed trades. */
+        public boolean isReference() { return source == Source.GE_GUIDE || source == Source.RUNELITE; }
         public boolean fresh(long now,long maxAge) {
             return buy>0 && sell>0 && buy>=sell && maxAge>=0 && buyTime>0 && sellTime>0
                 && buyTime<=now && sellTime<=now && now-buyTime<=maxAge && now-sellTime<=maxAge;
@@ -180,7 +213,9 @@ public final class KspGePrices {
     }
 
     public static Quote marketQuote(int itemId,long maxAge,PriceSource source) {
-        return choose(source, () -> copilotQuote(itemId,maxAge), () -> wikiQuote(itemId,maxAge));
+        return choose(source, () -> copilotQuote(itemId,maxAge), () -> wikiQuote(itemId,maxAge),
+            () -> referenceQuote(itemId,maxAge,PriceSource.GE_GUIDE),
+            () -> referenceQuote(itemId,maxAge,PriceSource.RUNELITE));
     }
 
     public static Quote marketQuote(int itemId,PriceSource source) {
@@ -190,6 +225,7 @@ public final class KspGePrices {
     /** Start only selected price providers; no network request runs on the caller. */
     public static boolean available(PriceSource source) {
         PriceSource choice=selected(source);
+        if (choice.usesReference()) return !guideSnapshot().prices(choice).isEmpty();
         boolean copilot=choice.usesCopilot() && copilotAvailable();
         if (choice.usesWiki()) {
             demand(true);
@@ -197,6 +233,53 @@ public final class KspGePrices {
             return copilot || wikiRefreshed>0 && now-wikiRefreshed<=120_000L && !wiki.isEmpty();
         }
         return copilot;
+    }
+
+    /** Exact Jagex GE guide values and RuneLite cached Wiki valuations, independently of the global price preference.
+     * ItemManager.search("") reads the already-loaded ItemPrice map, without
+     * item definitions or network I/O in Microbot 2.6.74. The API does not expose
+     * individual guide update times: readAt is only the local observation time.
+     */
+    static Map<Integer,Quote> referenceQuotes(Iterable<ItemPrice> rows, long readAt, Source source) {
+        if (source != Source.GE_GUIDE && source != Source.RUNELITE) throw new IllegalArgumentException("Not a reference source");
+        Map<Integer,Quote> out = new HashMap<>();
+        if (rows == null || readAt <= 0) return out;
+        for (ItemPrice row : rows) {
+            if (row == null || row.getId() <= 0) continue;
+            long price = source == Source.GE_GUIDE ? row.getPrice() : row.getWikiPrice();
+            if (price > 0 && price <= Integer.MAX_VALUE)
+                out.put(row.getId(), new Quote((int)price,(int)price,readAt,readAt,source));
+        }
+        return out;
+    }
+
+    private static GuideSnapshot guideSnapshot() {
+        long now = System.currentTimeMillis();
+        synchronized (GUIDE_LOCK) {
+            if (now >= nextGuideRead) {
+                nextGuideRead = now + 3_000;
+                try {
+                    if (Microbot.getItemManager() != null) {
+                        java.util.List<ItemPrice> rows = Microbot.getItemManager().search("");
+                        Map<Integer,Quote> fresh = referenceQuotes(rows,now/1000,Source.GE_GUIDE);
+                        Map<Integer,Quote> runeLite = referenceQuotes(rows,now/1000,Source.RUNELITE);
+                        if (!fresh.isEmpty() || !runeLite.isEmpty()) {
+                            guide = new GuideSnapshot(Collections.unmodifiableMap(fresh),Collections.unmodifiableMap(runeLite),now);
+                            nextGuideRead = now + 30_000;
+                        }
+                    }
+                } catch (RuntimeException ignored) { /* retry when the client cache becomes ready */ }
+            }
+            GuideSnapshot current = guide;
+            return now >= current.readAt && now-current.readAt <= 120_000L
+                ? current : new GuideSnapshot(Collections.emptyMap(),Collections.emptyMap(),0);
+        }
+    }
+
+    public static Quote referenceQuote(int itemId,long maxAge,PriceSource source) {
+        if (!selected(source).usesReference()) return null;
+        Quote value = guideSnapshot().prices(source).get(itemId);
+        return value != null && value.fresh(System.currentTimeMillis()/1000,maxAge) ? value : null;
     }
 
     public static Quote wikiQuote(int itemId,long maxAge) {
@@ -239,13 +322,28 @@ public final class KspGePrices {
         return (int)Math.max(low, high * (100L - pct) / 100L);
     }
 
-    public static int passiveBuy(Quote quote) {
-        return quote == null ? -1 : passiveBuy(quote.sell, quote.buy, 0, 0);
+    /** Reference values have no observed spread. Explicit offsets and bounded retry
+     * increments modify the guide anchor instead of inventing a high/low pair.
+     * Consumer profit and budget gates still determine whether to submit.
+     */
+    public static int passiveBuy(Quote quote, int markup, int retry) {
+        if (quote == null) return -1;
+        if (!quote.isReference()) return passiveBuy(quote.sell,quote.buy,markup,retry);
+        if (quote.buy <= 0 || quote.buy != quote.sell) return -1;
+        long pct = Math.min(100L,Math.max(0L,markup)+2L*Math.max(0,retry));
+        return (int)Math.min(Integer.MAX_VALUE,(quote.buy*(100L+pct)+99L)/100L);
     }
 
-    public static int passiveSell(Quote quote) {
-        return quote == null ? -1 : passiveSell(quote.sell, quote.buy, 0, 0);
+    public static int passiveSell(Quote quote, int discount, int retry) {
+        if (quote == null) return -1;
+        if (!quote.isReference()) return passiveSell(quote.sell,quote.buy,discount,retry);
+        if (quote.buy <= 0 || quote.buy != quote.sell) return -1;
+        long pct = Math.min(100L,Math.max(0L,discount)+2L*Math.max(0,retry));
+        return (int)Math.max(1L,quote.sell*(100L-pct)/100L);
     }
+
+    public static int passiveBuy(Quote quote) { return passiveBuy(quote,0,0); }
+    public static int passiveSell(Quote quote) { return passiveSell(quote,0,0); }
 
     /** Explicitly passive offer targets, including the existing Microbot fallback.
      * Do not use this method for instant liquidation/account valuation.

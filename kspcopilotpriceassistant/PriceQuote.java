@@ -19,5 +19,7 @@ final class PriceQuote {
                 quickTrade ? price.low : price.high, age);
     }
 
+    static PriceQuote guide(long price) { return price>0 ? new PriceQuote(price,price,-1) : null; }
+
     long forSide(boolean sellOffer) { return sellOffer ? sell : buy; }
 }

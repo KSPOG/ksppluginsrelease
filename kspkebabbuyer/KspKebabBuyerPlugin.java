@@ -27,7 +27,7 @@ public class KspKebabBuyerPlugin extends Plugin
     @Inject private KspKebabBuyerConfig config;
     @Provides KspKebabBuyerConfig provideConfig(ConfigManager manager) { return manager.getConfig(KspKebabBuyerConfig.class); }
 
-    public static final String VERSION = "0.0.8";
+    public static final String VERSION = "0.0.9";
 
     @Inject
     private KspKebabBuyerScript script;

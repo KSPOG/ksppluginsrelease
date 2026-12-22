@@ -15,7 +15,9 @@ public interface FlipperConfig extends Config
         RECOMMENDATION("CoPilot recommendation", null),
         FLIPPING_COPILOT("CoPilot + Wiki fallback", KspGePrices.PriceSource.FLIPPING_COPILOT),
         COPILOT_ONLY("CoPilot only", KspGePrices.PriceSource.COPILOT_ONLY),
-        OSRS_WIKI("OSRS Wiki only", KspGePrices.PriceSource.OSRS_WIKI);
+        OSRS_WIKI("OSRS Wiki only", KspGePrices.PriceSource.OSRS_WIKI),
+        GE_GUIDE("GE Guide Prices", KspGePrices.PriceSource.GE_GUIDE),
+        RUNELITE("RuneLite Prices", KspGePrices.PriceSource.RUNELITE);
         private final String label;
         final KspGePrices.PriceSource market;
         PriceSource(String label, KspGePrices.PriceSource market) { this.label=label; this.market=market; }

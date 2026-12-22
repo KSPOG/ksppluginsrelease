@@ -43,7 +43,7 @@ public final class SmartEnchantRegression {
         check(defaults.equipBankedStaff(),"default equip staff");
         check(defaults.activeCasting(),"default active casting");
         check(defaults.bankOverhead()==5,"default bank overhead");
-        check("0.0.6".equals(KspSmartEnchantPlugin.VERSION),"release version");
+        check("0.0.7".equals(KspSmartEnchantPlugin.VERSION),"release version");
         Set<Integer> input=new HashSet<>(),output=new HashSet<>();
         int count=0,f2p=0,level41=0;
         for (EnchantRecipe r:EnchantRecipe.values()) {
@@ -148,8 +148,39 @@ public final class SmartEnchantRegression {
         check(!order.confirmsModification(snapshot(id,10,612,3,1800,GrandExchangeOfferState.SELLING)),"unrelated direction never adopted");
         order.clearModification();
         check(!order.confirmsModification(snapshot(id,10,612,3,1800,GrandExchangeOfferState.BUYING)),"cleared pending edit not adopted");
+        referenceMarket();
         multiSlotWave(id,cosmic);
         System.out.println("PASS: "+assertions+" assertions");
+    }
+
+    private static void referenceMarket() {
+        // Calculator's displayed total guide costs are fixture totals, not assertions about today's individual rune price.
+        var source=net.runelite.client.plugins.microbot.kspsupport.KspGePrices.PriceSource.GE_GUIDE;
+        var sourceType=net.runelite.client.plugins.microbot.kspsupport.KspGePrices.Source.GE_GUIDE;
+        int cosmic=Runes.COSMIC.getItemId();
+        Map<Integer,Integer> guides=new HashMap<>();
+        guides.put(cosmic,100);
+        guides.put(EnchantRecipe.SAPPHIRE_AMULET.inputId,479);
+        guides.put(EnchantRecipe.SAPPHIRE_AMULET.outputId,672);
+        guides.put(EnchantRecipe.EMERALD_AMULET.inputId,744);
+        guides.put(EnchantRecipe.EMERALD_AMULET.outputId,900);
+        KspSmartEnchantConfig config=new KspSmartEnchantConfig(){
+            @Override public net.runelite.client.plugins.microbot.kspsupport.KspGePrices.PriceSource priceSource() { return source; }
+        };
+        EnchantPriceService service=new EnchantPriceService((item,age,selected)-> {
+            check(selected==source,"strict guide source sent to lookup");
+            Integer p=guides.get(item); long t=System.currentTimeMillis()/1000;
+            return p==null?null:new net.runelite.client.plugins.microbot.kspsupport.KspGePrices.Quote(p,p,t,t,sourceType);
+        });
+        EnchantQuote sapphire=service.quote(EnchantRecipe.SAPPHIRE_AMULET,1383,config);
+        EnchantQuote emerald=service.quote(EnchantRecipe.EMERALD_AMULET,1381,config);
+        check(sapphire!=null && sapphire.inputCost==579 && sapphire.tax==13 && sapphire.profit==80 && sapphire.meets(config),"guide sapphire calculator after tax");
+        check(emerald!=null && emerald.inputCost==844 && emerald.tax==18 && emerald.profit==38 && emerald.meets(config),"guide emerald calculator after tax");
+        check(emerald.affordable(633244,500,i->0)==500,"guide restock fits screenshot budget");
+        check(service.quote(EnchantRecipe.EMERALD_AMULET,-1,config)==null,"missing air rune price is not invented");
+        check(service.crossingPrice(EnchantRecipe.EMERALD_AMULET.inputId,config,true)==819,"bounded reference repricing");
+        guides.remove(EnchantRecipe.SAPPHIRE_AMULET.outputId);
+        check(service.quote(EnchantRecipe.SAPPHIRE_AMULET,1383,config)==null,"no fallback when selected reference missing");
     }
 
     private static void multiSlotWave(int jewellery,int cosmic) {

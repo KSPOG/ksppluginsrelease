@@ -96,6 +96,24 @@ public final class SuperheatMarketRegression
         equal(120_000, KspSmartSuperheatScript.marketScanDelayMillis(customRefresh, 0), "custom refresh retained");
         equal(3_000, KspSmartSuperheatScript.marketScanDelayMillis(customRefresh, 1), "missing data overrides idle refresh only");
 
+        for (KspGePrices.PriceSource ref : java.util.Arrays.asList(KspGePrices.PriceSource.GE_GUIDE,KspGePrices.PriceSource.RUNELITE)) {
+            KspGePrices.Source kind=ref.usesGuide()?KspGePrices.Source.GE_GUIDE:KspGePrices.Source.RUNELITE;
+            KspSmartSuperheatConfig reference=new KspSmartSuperheatConfig() {
+                @Override public KspGePrices.PriceSource priceSource() { return ref; }
+            };
+            MARKET.put(ItemID.IRON_ORE,quote(100,100,kind));
+            MARKET.put(ItemID.IRON_BAR,quote(300,300,kind));
+            MARKET.put(ItemID.NATURERUNE,quote(80,80,kind));
+            SuperheatQuote selected=prices.quote(SuperheatRecipe.IRON,reference,true);
+            check(selected.isValid() && selected.meets(reference),"strict reference quote qualifies");
+            equal(180,selected.getInputCostPerBar(),"reference cost");
+            equal(114,selected.getProfitPerBar(),"reference tax-adjusted margin");
+            equal(102,prices.buyOfferPrice(ItemID.IRON_ORE,0,1,ref),"reference buy retry");
+            equal(294,prices.sellOfferPrice(ItemID.IRON_BAR,0,1,ref),"reference sell retry");
+            check(!prices.quote(SuperheatRecipe.IRON,CONFIG,true).isValid(),"live auto must not accept reference quote");
+            MARKET.put(ItemID.NATURERUNE,quote(80,80,KspGePrices.Source.WIKI));
+            check(!prices.quote(SuperheatRecipe.IRON,reference,true).isValid(),"strict reference mode must not accept Wiki quote");
+        }
         System.out.println("PASS: " + assertions + " Superheat market assertions");
     }
 

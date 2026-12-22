@@ -15,7 +15,7 @@ import net.runelite.client.plugins.microbot.kspmule.KspMuleConfig;
 public interface KSPGELooterConfig extends Config, KspMuleConfig, KspBreakConfig {
 
     @ConfigItem(keyName = "priceSource", name = "Price Source",
-            description = "Choose public GE quotes: CoPilot with Wiki fallback, CoPilot only, or OSRS Wiki only. Re-start the plugin after changing the source to rebuild any in-progress plan; existing GE offers are not automatically cancelled.",
+            description = "Choose CoPilot with Wiki fallback, CoPilot only, Wiki only, GE Guide Prices (Jagex estimates), or RuneLite Prices (cached Wiki valuations). Reference prices are not live trades. Re-start the plugin after changing the source to rebuild any in-progress plan; existing GE offers are not automatically cancelled.",
             position = -100)
     default KspGePrices.PriceSource priceSource() { return KspGePrices.PriceSource.FLIPPING_COPILOT; }
 

@@ -31,11 +31,11 @@ final class BonesToBananasPriceService
         if (!freeWater && !usable(water)) return BonesToBananasQuote.invalid(bone, "No live GE price for Water rune", batchSize, false, freeEarth);
         if (!freeEarth && !usable(earth)) return BonesToBananasQuote.invalid(bone, "No live GE price for Earth rune", batchSize, freeWater, false);
 
-        int boneBuy = KspGePrices.passiveBuy(bonePrice.sell,bonePrice.buy, config.buyMarkupPercent(), retry);
-        int bananaSell = KspGePrices.passiveSell(banana.sell,banana.buy, config.sellDiscountPercent(), retry);
-        int natureBuy = KspGePrices.passiveBuy(nature.sell,nature.buy, config.buyMarkupPercent(), retry);
-        int waterBuy = freeWater ? 0 : KspGePrices.passiveBuy(water.sell,water.buy, config.buyMarkupPercent(), retry);
-        int earthBuy = freeEarth ? 0 : KspGePrices.passiveBuy(earth.sell,earth.buy, config.buyMarkupPercent(), retry);
+        int boneBuy = KspGePrices.passiveBuy(bonePrice, config.buyMarkupPercent(), retry);
+        int bananaSell = KspGePrices.passiveSell(banana, config.sellDiscountPercent(), retry);
+        int natureBuy = KspGePrices.passiveBuy(nature, config.buyMarkupPercent(), retry);
+        int waterBuy = freeWater ? 0 : KspGePrices.passiveBuy(water, config.buyMarkupPercent(), retry);
+        int earthBuy = freeEarth ? 0 : KspGePrices.passiveBuy(earth, config.buyMarkupPercent(), retry);
         if (boneBuy <= 0 || bananaSell <= 0 || natureBuy <= 0 || (!freeWater && waterBuy <= 0) || (!freeEarth && earthBuy <= 0))
             return BonesToBananasQuote.invalid(bone, "Incomplete live market quote", batchSize, freeWater, freeEarth);
 
@@ -55,13 +55,13 @@ final class BonesToBananasPriceService
     int buyOfferPrice(int itemId, int markupPercent, int retry, KspGePrices.PriceSource source)
     {
         KspGePrices.Quote p = price(itemId,source);
-        return usable(p) ? KspGePrices.passiveBuy(p.sell,p.buy,markupPercent,retry) : -1;
+        return usable(p) ? KspGePrices.passiveBuy(p, markupPercent,retry) : -1;
     }
 
     int sellOfferPrice(int itemId, int discountPercent, int retry, KspGePrices.PriceSource source)
     {
         KspGePrices.Quote p = price(itemId,source);
-        return usable(p) ? KspGePrices.passiveSell(p.sell,p.buy,discountPercent,retry) : -1;
+        return usable(p) ? KspGePrices.passiveSell(p, discountPercent,retry) : -1;
     }
 
     private static boolean usable(KspGePrices.Quote p) { return p != null && p.sell > 0 && p.buy >= p.sell; }

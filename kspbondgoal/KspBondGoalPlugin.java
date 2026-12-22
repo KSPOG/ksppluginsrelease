@@ -35,7 +35,7 @@ import net.runelite.client.ui.overlay.OverlayManager;
 )
 public class KspBondGoalPlugin extends Plugin
 {
-    static final String VERSION = "1.0.6";
+    static final String VERSION = "1.0.7";
 
     private static final int COINS = 995;
     private static final int OLD_SCHOOL_BOND = 13190;

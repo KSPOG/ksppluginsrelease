@@ -13,7 +13,7 @@ import net.runelite.client.config.ConfigGroup;
 public interface KspKebabBuyerConfig extends Config, KspBreakConfig {
 
     @ConfigItem(keyName="priceSource", name="Price Source",
-            description="GE price source for estimated GP and profit. CoPilot + Wiki fallback is recommended; missing strict-source quotes leave estimates unavailable, not gameplay blocked.", position=-100)
+            description="GE price source for estimated GP and profit. CoPilot + Wiki fallback is recommended; GE Guide and RuneLite are reference estimates; missing strict-source quotes leave estimates unavailable, not gameplay blocked.", position=-100)
     default KspGePrices.PriceSource priceSource() { return KspGePrices.PriceSource.FLIPPING_COPILOT; }
 
     @ConfigSection(name = "Break Handler", description = "Randomized logout breaks", position = 100)
