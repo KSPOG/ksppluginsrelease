@@ -16,6 +16,7 @@ final class EnchantGeOrder {
     int price, abortAttempts, modifyAttempts, modifyFailures, pendingPrice, lastFilled;
     long pendingAt, lastSpent;
     Snapshot beforeModify;
+    boolean modificationConfirmIssued;
     final Set<GrandExchangeSlots> emptyBefore = EnumSet.noneOf(GrandExchangeSlots.class);
     GrandExchangeSlots slot;
     long submittedAt, lastAbortAt;
@@ -61,14 +62,23 @@ final class EnchantGeOrder {
 
     void beginModification(int nextPrice, Snapshot before, long now) {
         pendingPrice=nextPrice; beforeModify=before; pendingAt=now;
+        modificationConfirmIssued=false;
+    }
+
+    /** The edit UI may mark the original offer cancelled while preserving its identity. */
+    boolean matchesEditingSnapshot(Snapshot observed) {
+        return beforeModify!=null && matches(observed)
+            && observed.filled==beforeModify.filled && observed.spent==beforeModify.spent
+            && (active(observed) || observed.state==(buy ? GrandExchangeOfferState.CANCELLED_BUY
+                : GrandExchangeOfferState.CANCELLED_SELL));
     }
 
     boolean confirmsModification(Snapshot observed) {
-        return pendingPrice>0 && beforeModify!=null && matchesPrice(observed,pendingPrice)
+        return modificationConfirmIssued && pendingPrice>0 && beforeModify!=null && matchesPrice(observed,pendingPrice)
             && observed.filled>=beforeModify.filled && observed.spent>=beforeModify.spent;
     }
 
-    void clearModification() { pendingPrice=0; pendingAt=0; beforeModify=null; }
+    void clearModification() { pendingPrice=0; pendingAt=0; beforeModify=null; modificationConfirmIssued=false; }
 
     boolean active(Snapshot s) {
         return buy ? s.state==GrandExchangeOfferState.BUYING : s.state==GrandExchangeOfferState.SELLING;

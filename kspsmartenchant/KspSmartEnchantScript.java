@@ -571,6 +571,22 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
 
     private void reconcileModification(EnchantGeOrder o) {
         EnchantGeOrder.Snapshot observed=offers().get(o.slot);
+        if (!o.modificationConfirmIssued) {
+            // Never navigate away from an unresolved edit or submit another order.
+            if (!geSetupOpen() && !gePriceInputOpen() && o.matches(observed)
+                    && o.active(observed) && System.currentTimeMillis()-o.pendingAt>=3000) {
+                o.clearModification();
+                o.lastAbortAt=System.currentTimeMillis();
+                status="Original GE offer verified; retry later";
+                return;
+            }
+            if (System.currentTimeMillis()-o.pendingAt>15_000) {
+                LOG.warn("GE edit interrupted | slot={} item={} observedState={} observedPrice={}",
+                    o.slot,o.id,observed==null?null:observed.state,observed==null?0:observed.price);
+                fail("GE edit interrupted; inspect open modification manually");
+            } else status="Waiting for original GE offer after interrupted edit";
+            return;
+        }
         if (o.confirmsModification(observed)) {
             o.price=o.pendingPrice;
             o.modifyAttempts++; o.modifyFailures=0; o.submittedAt=System.currentTimeMillis();
@@ -739,14 +755,17 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
         if (!unchangedOffer(o,before) || !ensureGe()) return false;
         Widget slot=Rs2Widget.getWidget(InterfaceID.GeOffers.INDEX_0+o.slot.ordinal());
         if (slot==null) return false;
+        o.beginModification(price,before,System.currentTimeMillis());
+        LOG.info("GE edit started | slot={} item={} oldPrice={} newPrice={} quantity={}",
+            o.slot,o.id,o.price,price,o.quantity);
         // Smart Superheat's existing Modify offer flow: slot -> Modify -> custom price -> Confirm.
         Rs2Widget.clickWidgetFast(slot,2,3);
         if (!sleepUntil(() -> geSetupOpen() || Rs2GrandExchange.isOfferScreenOpen(),3500)) return false;
         if (!geSetupOpen()) {
-            if (!unchangedOffer(o,before) || !Rs2Widget.clickWidget(InterfaceID.GeOffers.DETAILS_MODIFY)
+            if (!o.matchesEditingSnapshot(offers().get(o.slot)) || !Rs2Widget.clickWidget(InterfaceID.GeOffers.DETAILS_MODIFY)
                     || !sleepUntil(this::geSetupOpen,3000)) return false;
         }
-        if (!unchangedOffer(o,before) || !Rs2GrandExchange.isOpen()
+        if (!o.matchesEditingSnapshot(offers().get(o.slot)) || !Rs2GrandExchange.isOpen()
                 || !sleepUntil(() -> setupOfferPrice()==o.price,2500)) return false;
         int setupQuantity=Microbot.getVarbitValue(GE_SETUP_QUANTITY_VARBIT);
         if (setupQuantity<=0) return false;
@@ -755,25 +774,26 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
         if (customPrice==null || !Rs2Widget.clickWidget(customPrice)
                 || !sleepUntil(this::gePriceInputOpen,2500)) return false;
         sleep(600,1000);
-        if (!geSetupOpen() || !gePriceInputOpen() || !unchangedOffer(o,before)) return false;
+        if (!geSetupOpen() || !gePriceInputOpen() || !o.matchesEditingSnapshot(offers().get(o.slot))) return false;
         Rs2GrandExchange.setChatboxValue(price);
         sleep(500,750);
         if (!gePriceInputOpen()) return false;
         Rs2Keyboard.enter();
         if (!sleepUntil(() -> !gePriceInputOpen() && setupOfferPrice()==price,2500) || !geSetupOpen()
                 || Microbot.getVarbitValue(GE_SETUP_QUANTITY_VARBIT)!=setupQuantity
-                || !unchangedOffer(o,before) || KspBreakService.shouldPause()) return false;
+                || !o.matchesEditingSnapshot(offers().get(o.slot)) || KspBreakService.shouldPause()) return false;
         // Recheck the cash and profit bound before committing, since entry takes several ticks.
         int stillAllowed=modificationPrice(o);
         if (stillAllowed<=0 || (o.buy?price>stillAllowed:price<stillAllowed)
                 || !geSetupOpen() || setupOfferPrice()!=price
                 || Microbot.getVarbitValue(GE_SETUP_QUANTITY_VARBIT)!=setupQuantity
-                || !unchangedOffer(o,before) || KspBreakService.shouldPause()) return false;
-        o.beginModification(price,before,System.currentTimeMillis());
+                || !o.matchesEditingSnapshot(offers().get(o.slot)) || KspBreakService.shouldPause()) return false;
+        o.modificationConfirmIssued=true;
+        o.pendingAt=System.currentTimeMillis();
         if (!Rs2Widget.clickWidget(InterfaceID.GeOffers.SETUP_CONFIRM)) return true;
         sleepUntil(() -> !geSetupOpen() || Rs2Widget.hasWidget("Your offer is much")
                 || o.confirmsModification(offers().get(o.slot)),3000);
-        if (Rs2Widget.hasWidget("Your offer is much") && unchangedOffer(o,before)
+        if (Rs2Widget.hasWidget("Your offer is much") && o.matchesEditingSnapshot(offers().get(o.slot))
                 && !KspBreakService.shouldPause()) {
             Rs2Widget.clickWidget("Yes");
         }
@@ -833,6 +853,8 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
     }
 
     private boolean ensureGe() {
+        for (EnchantGeOrder order:activeOrders.values())
+            if (order.pendingPrice>0) return false;
         if (Rs2Bank.isOpen()) { Rs2Bank.closeBank(); return false; }
         if (!Rs2GrandExchange.isOpen()) {
             status="Opening GE clerk";
