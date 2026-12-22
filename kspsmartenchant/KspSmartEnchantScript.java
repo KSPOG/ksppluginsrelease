@@ -765,8 +765,7 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
             if (!o.matchesEditingSnapshot(offers().get(o.slot)) || !Rs2Widget.clickWidget(InterfaceID.GeOffers.DETAILS_MODIFY)
                     || !sleepUntil(this::geSetupOpen,3000)) return false;
         }
-        if (!o.matchesEditingSnapshot(offers().get(o.slot)) || !Rs2GrandExchange.isOpen()
-                || !sleepUntil(() -> setupOfferPrice()==o.price,2500)) return false;
+        if (!sleepUntil(() -> verifiedEdit(o, o.price), 3000)) return false;
         int setupQuantity=Microbot.getVarbitValue(GE_SETUP_QUANTITY_VARBIT);
         if (setupQuantity<=0) return false;
         Widget setup=Rs2Widget.getWidget(InterfaceID.GeOffers.SETUP);
@@ -774,31 +773,46 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
         if (customPrice==null || !Rs2Widget.clickWidget(customPrice)
                 || !sleepUntil(this::gePriceInputOpen,2500)) return false;
         sleep(600,1000);
-        if (!geSetupOpen() || !gePriceInputOpen() || !o.matchesEditingSnapshot(offers().get(o.slot))) return false;
+        if (!gePriceInputOpen() || !verifiedEdit(o, o.price)) return false;
         Rs2GrandExchange.setChatboxValue(price);
         sleep(500,750);
-        if (!gePriceInputOpen()) return false;
+        if (!gePriceInputOpen() || !verifiedEdit(o, o.price)) return false;
         Rs2Keyboard.enter();
         if (!sleepUntil(() -> !gePriceInputOpen() && setupOfferPrice()==price,2500) || !geSetupOpen()
                 || Microbot.getVarbitValue(GE_SETUP_QUANTITY_VARBIT)!=setupQuantity
-                || !o.matchesEditingSnapshot(offers().get(o.slot)) || KspBreakService.shouldPause()) return false;
+                || !verifiedEdit(o, price) || KspBreakService.shouldPause()) return false;
         // Recheck the cash and profit bound before committing, since entry takes several ticks.
         int stillAllowed=modificationPrice(o);
         if (stillAllowed<=0 || (o.buy?price>stillAllowed:price<stillAllowed)
                 || !geSetupOpen() || setupOfferPrice()!=price
                 || Microbot.getVarbitValue(GE_SETUP_QUANTITY_VARBIT)!=setupQuantity
-                || !o.matchesEditingSnapshot(offers().get(o.slot)) || KspBreakService.shouldPause()) return false;
+                || !verifiedEdit(o, price) || KspBreakService.shouldPause()) return false;
         o.modificationConfirmIssued=true;
         o.pendingAt=System.currentTimeMillis();
         if (!Rs2Widget.clickWidget(InterfaceID.GeOffers.SETUP_CONFIRM)) return true;
         sleepUntil(() -> !geSetupOpen() || Rs2Widget.hasWidget("Your offer is much")
                 || o.confirmsModification(offers().get(o.slot)),3000);
-        if (Rs2Widget.hasWidget("Your offer is much") && o.matchesEditingSnapshot(offers().get(o.slot))
+        if (Rs2Widget.hasWidget("Your offer is much") && verifiedEdit(o, price)
                 && !KspBreakService.shouldPause()) {
             Rs2Widget.clickWidget("Yes");
         }
         // The next tick reconciles the actual slot price and progress; no blind retry.
         return true;
+    }
+
+    /** An empty slot is permitted only inside the verified editor of an unfilled owned offer. */
+    private boolean verifiedEdit(EnchantGeOrder o, int expectedPrice) {
+        if (o.pendingPrice<=0 || o.beforeModify==null || !geSetupOpen()
+                || !Rs2GrandExchange.isOpen() || setupOfferPrice()!=expectedPrice
+                || Microbot.getVarbitValue(GE_SETUP_QUANTITY_VARBIT)!=o.quantity) return false;
+        boolean identity=Microbot.getClientThread().runOnClientThreadOptional(() ->
+            Microbot.getClient().getVarpValue(net.runelite.api.VarPlayer.CURRENT_GE_ITEM)==o.id
+            && Microbot.getClient().getVarbitValue(net.runelite.api.gameval.VarbitID.GE_SELECTEDSLOT)==o.slot.ordinal()
+        ).orElse(false);
+        if (!identity) return false;
+        EnchantGeOrder.Snapshot observed=offers().get(o.slot);
+        return o.matchesEditingSnapshot(observed) || (observed!=null && observed.empty()
+            && o.beforeModify.filled==0 && o.beforeModify.spent==0);
     }
 
     private boolean geSetupOpen() { return Rs2Widget.isWidgetVisible(InterfaceID.GeOffers.SETUP); }
