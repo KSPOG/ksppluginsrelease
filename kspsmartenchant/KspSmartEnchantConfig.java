@@ -61,7 +61,7 @@ public interface KspSmartEnchantConfig extends Config, KspBreakConfig {
     @ConfigItem(keyName="quoteMaxAge", name="Maximum trade quote age (minutes)", description="Reject old individual Wiki trade prices.", section=MARKET, position=10)
     default int quoteMaxAge() { return 30; }
     @Range(min=15,max=300)
-    @ConfigItem(keyName="offerTimeout", name="GE offer timeout (seconds)", description="Modify the price of an stalled buy/sell offer in place; collect and replan if no safe modification remains.", section=MARKET, position=11)
+    @ConfigItem(keyName="offerTimeout", name="GE offer timeout (seconds)", description="Time without progress per GE slot. Modify stalled offers in place; collect the completed wave and replan when needed.", section=MARKET, position=11)
     default int offerTimeout() { return 60; }
 
     @ConfigItem(keyName="buyMissingInputs", name="Buy missing inputs", description="Use the Grand Exchange to replenish jewellery and paid runes.", section=BANK, position=0)

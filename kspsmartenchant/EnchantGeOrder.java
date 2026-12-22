@@ -14,7 +14,7 @@ final class EnchantGeOrder {
     final EnchantRecipe saleRecipe;
     static final int MAX_MODIFICATIONS = 5;
     int price, abortAttempts, modifyAttempts, modifyFailures, pendingPrice, lastFilled;
-    long pendingAt;
+    long pendingAt, lastSpent;
     Snapshot beforeModify;
     final Set<GrandExchangeSlots> emptyBefore = EnumSet.noneOf(GrandExchangeSlots.class);
     GrandExchangeSlots slot;

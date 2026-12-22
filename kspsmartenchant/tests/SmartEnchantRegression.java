@@ -3,7 +3,11 @@ package net.runelite.client.plugins.microbot.kspsmartenchant;
 import net.runelite.api.GrandExchangeOffer;
 import net.runelite.api.GrandExchangeOfferState;
 import net.runelite.client.plugins.microbot.util.magic.Runes;
+import net.runelite.client.plugins.microbot.util.grandexchange.GrandExchangeSlots;
 import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -39,7 +43,7 @@ public final class SmartEnchantRegression {
         check(defaults.equipBankedStaff(),"default equip staff");
         check(defaults.activeCasting(),"default active casting");
         check(defaults.bankOverhead()==5,"default bank overhead");
-        check("0.0.3".equals(KspSmartEnchantPlugin.VERSION),"release version");
+        check("0.0.4".equals(KspSmartEnchantPlugin.VERSION),"release version");
         Set<Integer> input=new HashSet<>(),output=new HashSet<>();
         int count=0,f2p=0,level41=0;
         for (EnchantRecipe r:EnchantRecipe.values()) {
@@ -144,7 +148,96 @@ public final class SmartEnchantRegression {
         check(!order.confirmsModification(snapshot(id,10,612,3,1800,GrandExchangeOfferState.SELLING)),"unrelated direction never adopted");
         order.clearModification();
         check(!order.confirmsModification(snapshot(id,10,612,3,1800,GrandExchangeOfferState.BUYING)),"cleared pending edit not adopted");
+        multiSlotWave(id,cosmic);
         System.out.println("PASS: "+assertions+" assertions");
+    }
+
+    private static void multiSlotWave(int jewellery,int cosmic) {
+        GrandExchangeSlots[] keys=GrandExchangeSlots.values();
+        Map<GrandExchangeSlots,EnchantGeOrder.Snapshot> view=new EnumMap<>(GrandExchangeSlots.class);
+        Map<GrandExchangeSlots,EnchantGeOrder> owned=new EnumMap<>(GrandExchangeSlots.class);
+        for (GrandExchangeSlots key:keys) view.put(key,new EnchantGeOrder.Snapshot(null));
+        check(EnchantGeWave.coversSlots(view,3) && EnchantGeWave.coversSlots(view,8),"complete F2P/member slot snapshots");
+        EnchantGeOrder first=new EnchantGeOrder(true,cosmic,20,100,null);
+        EnchantGeOrder second=new EnchantGeOrder(true,Runes.AIR.getItemId(),60,5,null);
+        EnchantGeOrder third=new EnchantGeOrder(true,jewellery,20,600,null);
+        EnchantGeOrder fourth=new EnchantGeOrder(true,Runes.WATER.getItemId(),10,5,null);
+        List<EnchantGeOrder> queue=new ArrayList<>(Arrays.asList(first,second,third,fourth));
+        long initialCost=20*100L+60*5L+20*600L+10*5L;
+        check(EnchantGeWave.queuedCost(queue)==initialCost,"fund the entire input plan");
+        check(EnchantGeWave.outstandingCost(queue)==initialCost,"outstanding full cost");
+        // Simulate three F2P input submissions. No order has to fill or collect before the next.
+        for(int i=0;i<3;i++) {
+            EnchantGeOrder next=EnchantGeWave.nextUnsubmitted(queue);
+            check(next==queue.get(i),"one distinct missing input in order");
+            GrandExchangeSlots slot=EnchantGeWave.freeSlot(view,owned,3);
+            check(slot==keys[i],"use next available F2P slot");
+            next.submittedAt=1000+i; next.slot=slot; owned.put(slot,next);
+            view.put(slot,snapshot(next.id,next.quantity,next.price,GrandExchangeOfferState.BUYING));
+            check(!EnchantGeWave.mayCollect(view,owned),"live order blocks main Collect");
+        }
+        check(EnchantGeWave.freeSlot(view,owned,3)==null,"no fourth F2P slot");
+        check(EnchantGeWave.freeSlot(view,owned,8)==keys[3],"member fourth slot available");
+        check(EnchantGeWave.nextUnsubmitted(queue)==fourth,"overflow input queued for next wave");
+        check(EnchantGeWave.queuedCost(queue)==50,"reserve coins for one queued input");
+        check(EnchantGeWave.outstandingCost(queue)==initialCost,"placed but uncollected amounts remain reserved");
+        check(first.buyPriceCeiling(queue,initialCost,1000)==100,"concurrent order budget cannot expand");
+        // Foreign offer can neither be allocated nor collected, including partial fills.
+        view.put(keys[3],snapshot(999,10,50,1,50,GrandExchangeOfferState.SELLING));
+        check(EnchantGeWave.freeSlot(view,owned,8)==keys[4],"skip foreign occupied slot");
+        check(EnchantGeWave.hasForeignOffer(view,owned),"foreign offer outside F2P allocation blocks global collect");
+        view.put(keys[0],snapshot(first.id,first.quantity,first.price,first.quantity,2000,GrandExchangeOfferState.BOUGHT));
+        check(!EnchantGeWave.allTerminal(view,owned),"first completed does not trigger collection while others buy");
+        view.put(keys[1],snapshot(second.id,second.quantity,second.price,second.quantity,300,GrandExchangeOfferState.BOUGHT));
+        check(!EnchantGeWave.mayCollect(view,owned),"second completed still waits for last");
+        view.put(keys[2],snapshot(third.id,third.quantity,third.price,third.quantity,12000,GrandExchangeOfferState.BOUGHT));
+        check(EnchantGeWave.allTerminal(view,owned),"all three inputs complete");
+        check(!EnchantGeWave.mayCollect(view,owned),"never globally collect foreign offer");
+        view.put(keys[3],new EnchantGeOrder.Snapshot(null));
+        check(EnchantGeWave.mayCollect(view,owned),"all terminal owned offers can use main Collect");
+        Map<GrandExchangeSlots,EnchantGeOrder.Snapshot> incomplete=new EnumMap<>(view);
+        incomplete.remove(keys[2]);
+        check(!EnchantGeWave.coversSlots(incomplete,3) && !EnchantGeWave.mayCollect(incomplete,owned),"missing slot data cannot collect");
+        for (Map.Entry<GrandExchangeSlots,EnchantGeOrder> entry:owned.entrySet())
+            entry.getValue().terminal=view.get(entry.getKey());
+        view.put(keys[0],new EnchantGeOrder.Snapshot(null));
+        check(!EnchantGeWave.confirmedCollected(first,view.get(keys[0])),"empty without main Collect not a receipt");
+        for (EnchantGeOrder o:owned.values()) o.collectionStarted=true;
+        check(EnchantGeWave.confirmedCollected(first,view.get(keys[0])),"first empty slot confirms collection");
+        check(!EnchantGeWave.confirmedCollected(second,view.get(keys[1])),"second still terminal uncollected");
+        check(!EnchantGeWave.confirmedCollected(third,null),"missing data cannot confirm receipt");
+        owned.remove(keys[0]); queue.remove(first); first.collectionStarted=false;
+        check(!EnchantGeWave.confirmedCollected(first,view.get(keys[0])),"consumed receipt cannot double count");
+        check(EnchantGeWave.mayCollect(view,owned),"only unchanged remaining terminal owned offers can retry");
+        view.put(keys[1],snapshot(second.id,second.quantity,second.price+1,second.quantity,300,GrandExchangeOfferState.BOUGHT));
+        check(!EnchantGeWave.mayCollect(view,owned),"changed price blocks another collect");
+        check(!EnchantGeWave.validOwned(second,view.get(keys[1])),"changed slot identity rejected");
+        view.put(keys[1],second.terminal);
+        view.put(keys[2],third.terminal);
+        second.lastFilled=second.quantity;
+        second.lastSpent=300;
+        check(EnchantGeWave.validOwned(second,view.get(keys[1])),"unchanged terminal fingerprint valid");
+        check(!EnchantGeWave.validOwned(second,snapshot(second.id,second.quantity,second.price,59,295,GrandExchangeOfferState.CANCELLED_BUY)),"regressed progress rejected");
+        view.put(keys[1],new EnchantGeOrder.Snapshot(null));
+        view.put(keys[2],new EnchantGeOrder.Snapshot(null));
+        for (EnchantGeOrder o:new ArrayList<>(owned.values())) {
+            check(EnchantGeWave.confirmedCollected(o,view.get(o.slot)),"remaining receipt confirmed");
+            owned.remove(o.slot); queue.remove(o); o.collectionStarted=false;
+        }
+        check(queue.size()==1 && EnchantGeWave.nextUnsubmitted(queue)==fourth,"next wave retains unfinished input");
+        check(EnchantGeWave.freeSlot(view,owned,3)==keys[0],"collected slots reusable");
+        // A cancelled, partially-filled owned offer can still be collected safely as part of the wave.
+        fourth.slot=keys[0]; fourth.submittedAt=3000; owned.put(keys[0],fourth);
+        view.put(keys[0],snapshot(fourth.id,fourth.quantity,fourth.price,2,10,GrandExchangeOfferState.CANCELLED_BUY));
+        check(EnchantGeWave.mayCollect(view,owned),"cancelled partial buy can settle by main Collect");
+        fourth.pendingPrice=6;
+        check(!EnchantGeWave.mayCollect(view,owned),"unconfirmed modify blocks global collection");
+        fourth.pendingPrice=0;
+        // Selling uses the same overview Collect once terminal.
+        EnchantGeOrder sale=new EnchantGeOrder(false,jewellery,20,800,EnchantRecipe.EMERALD_AMULET);
+        owned.clear(); owned.put(keys[0],sale);
+        view.put(keys[0],snapshot(jewellery,20,800,20,15680,GrandExchangeOfferState.SOLD));
+        check(EnchantGeWave.mayCollect(view,owned),"completed sale collects through same overview");
     }
 
     private static EnchantGeOrder.Snapshot snapshot(int id,int qty,int price,GrandExchangeOfferState state) {
@@ -156,7 +249,7 @@ public final class SmartEnchantRegression {
             public int getItemId(){return id;}
             public int getTotalQuantity(){return qty;}
             public long getPrice(){return price;}
-            public long getSpent(){return 0;}
+            public long getSpent(){return spent;}
             public GrandExchangeOfferState getState(){return state;}
         });
     }
