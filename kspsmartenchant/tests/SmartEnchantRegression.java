@@ -3,6 +3,7 @@ package net.runelite.client.plugins.microbot.kspsmartenchant;
 import net.runelite.api.GrandExchangeOffer;
 import net.runelite.api.GrandExchangeOfferState;
 import net.runelite.client.plugins.microbot.util.magic.Runes;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -38,7 +39,7 @@ public final class SmartEnchantRegression {
         check(defaults.equipBankedStaff(),"default equip staff");
         check(defaults.activeCasting(),"default active casting");
         check(defaults.bankOverhead()==5,"default bank overhead");
-        check("0.0.2".equals(KspSmartEnchantPlugin.VERSION),"release version");
+        check("0.0.3".equals(KspSmartEnchantPlugin.VERSION),"release version");
         Set<Integer> input=new HashSet<>(),output=new HashSet<>();
         int count=0,f2p=0,level41=0;
         for (EnchantRecipe r:EnchantRecipe.values()) {
@@ -100,12 +101,58 @@ public final class SmartEnchantRegression {
         check(!order.matches(snapshot(id,10,601,GrandExchangeOfferState.BUYING)),"price mismatch");
         check(!order.matches(snapshot(id,10,600,GrandExchangeOfferState.SELLING)),"direction mismatch");
         check(!order.matches(snapshot(id+1,10,600,GrandExchangeOfferState.BUYING)),"item mismatch");
+        check(q.runeIds().equals(Arrays.asList(cosmic)),"rune-only withdrawal list despite jewellery first in requirements");
+        for (EnchantRecipe recipe:EnchantRecipe.values()) {
+            if (recipe.tier==null) continue;
+            for (int staff:new int[]{-1,1381,1383,1385,1387}) {
+                Map<Integer,Integer> req=new LinkedHashMap<>(), cost=new HashMap<>();
+                req.put(recipe.inputId,1);
+                recipe.tier.paidRunes(staff).forEach((rune,amount)->req.put(rune.getItemId(),amount));
+                req.keySet().forEach(item->cost.put(item,1));
+                EnchantQuote plan=new EnchantQuote(recipe,staff,req,cost,100,5,true);
+                check(!plan.runeIds().contains(recipe.inputId),"jewellery never in rune stage");
+                check(plan.runeIds().size()==req.size()-1,"every paid rune stack in rune stage");
+                check(plan.craftable(item->item==recipe.inputId?27:req.get(item)*3L)==3,
+                    "withdraw-all capacity capped by actual runes");
+            }
+        }
+        check(order.candidatePrice(600)==612,"first buy reprice +2%");
+        EnchantGeOrder sell=new EnchantGeOrder(false,id,10,600,EnchantRecipe.EMERALD_AMULET);
+        check(sell.candidatePrice(600)==588,"first sale reprice -2%");
+        check(order.candidatePrice(500)==-1,"no buy increase from stale reference below current offer");
+        check(sell.candidatePrice(700)==-1,"no sell decrease from stale reference above current offer");
+        order.modifyAttempts=4;
+        check(order.candidatePrice(600)==660,"fifth buy reprice +10%");
+        order.modifyAttempts=5;
+        check(order.candidatePrice(600)==-1,"maximum reprice count");
+        order.modifyAttempts=0;
+        EnchantGeOrder runeOrder=new EnchantGeOrder(true,cosmic,10,100,null);
+        check(order.buyPriceCeiling(Arrays.asList(order,runeOrder),8000,10000)==700,"reserve funds for queued runes");
+        check(order.buyPriceCeiling(Arrays.asList(order,runeOrder),8000,50)==605,"cash limits full increment");
+        check(order.buyPriceCeiling(Arrays.asList(order,runeOrder),7000,10000)==600,"no repricing past original budget");
+        EnchantQuote modified=q.withBuyPriceFloor(q,id,750,defaults);
+        check(modified.inputCost==850 && modified.profit==32,"actual raised input cost in quote");
+        check(!q.withBuyPriceFloor(modified,cosmic,150,defaults).meets(defaults),"cumulative reprices respect profit gates");
+        EnchantGeOrder.Snapshot before=snapshot(id,10,600,3,1800,GrandExchangeOfferState.BUYING);
+        order.beginModification(612,before,1000);
+        check(!order.confirmsModification(before),"old price is not proof of modification");
+        check(order.confirmsModification(snapshot(id,10,612,3,1800,GrandExchangeOfferState.BUYING)),"observed modified price");
+        check(order.confirmsModification(snapshot(id,10,612,10,6100,GrandExchangeOfferState.BOUGHT)),"fill during modification");
+        check(!order.confirmsModification(snapshot(id,7,612,0,0,GrandExchangeOfferState.BUYING)),"changed total quantity stops reconciliation");
+        check(!order.confirmsModification(snapshot(id,10,612,2,1200,GrandExchangeOfferState.BUYING)),"lost progress stops reconciliation");
+        check(!order.confirmsModification(snapshot(id+1,10,612,3,1800,GrandExchangeOfferState.BUYING)),"unrelated item never adopted");
+        check(!order.confirmsModification(snapshot(id,10,612,3,1800,GrandExchangeOfferState.SELLING)),"unrelated direction never adopted");
+        order.clearModification();
+        check(!order.confirmsModification(snapshot(id,10,612,3,1800,GrandExchangeOfferState.BUYING)),"cleared pending edit not adopted");
         System.out.println("PASS: "+assertions+" assertions");
     }
 
     private static EnchantGeOrder.Snapshot snapshot(int id,int qty,int price,GrandExchangeOfferState state) {
+        return snapshot(id,qty,price,0,0,state);
+    }
+    private static EnchantGeOrder.Snapshot snapshot(int id,int qty,int price,int filled,int spent,GrandExchangeOfferState state) {
         return new EnchantGeOrder.Snapshot(new GrandExchangeOffer() {
-            public int getQuantitySold(){return 0;}
+            public int getQuantitySold(){return filled;}
             public int getItemId(){return id;}
             public int getTotalQuantity(){return qty;}
             public long getPrice(){return price;}

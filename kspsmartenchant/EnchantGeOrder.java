@@ -12,7 +12,10 @@ final class EnchantGeOrder {
     final boolean buy;
     final int id, quantity;
     final EnchantRecipe saleRecipe;
-    int price, abortAttempts;
+    static final int MAX_MODIFICATIONS = 5;
+    int price, abortAttempts, modifyAttempts, modifyFailures, pendingPrice, lastFilled;
+    long pendingAt;
+    Snapshot beforeModify;
     final Set<GrandExchangeSlots> emptyBefore = EnumSet.noneOf(GrandExchangeSlots.class);
     GrandExchangeSlots slot;
     long submittedAt, lastAbortAt;
@@ -24,12 +27,48 @@ final class EnchantGeOrder {
     }
 
     boolean matches(Snapshot s) {
-        if (s==null || s.id!=id || s.quantity!=quantity || s.price!=price) return false;
+        return matchesPrice(s, price);
+    }
+
+    boolean matchesPrice(Snapshot s, int expectedPrice) {
+        if (s==null || s.id!=id || s.quantity!=quantity || s.price!=expectedPrice) return false;
         return buy ? s.state==GrandExchangeOfferState.BUYING || s.state==GrandExchangeOfferState.BOUGHT
             || s.state==GrandExchangeOfferState.CANCELLED_BUY
             : s.state==GrandExchangeOfferState.SELLING || s.state==GrandExchangeOfferState.SOLD
             || s.state==GrandExchangeOfferState.CANCELLED_SELL;
     }
+
+    /** Always move toward faster execution, by up to 2 percentage points per attempt. */
+    int candidatePrice(int livePrice) {
+        if (livePrice<=0 || modifyAttempts>=MAX_MODIFICATIONS) return -1;
+        double adjustment=(modifyAttempts+1)*0.02;
+        long proposed=buy ? (long)Math.ceil(livePrice*(1+adjustment)) : (long)Math.floor(livePrice*(1-adjustment));
+        proposed=Math.max(1,Math.min(Integer.MAX_VALUE,proposed));
+        return (buy ? proposed>price : proposed<price) ? (int)proposed : -1;
+    }
+
+    /** Reserve cash for all remaining orders; a modification cannot exceed the plan. */
+    int buyPriceCeiling(Iterable<EnchantGeOrder> remaining, long budget, long cash) {
+        if (!buy || quantity<=0) return -1;
+        long other=0;
+        for (EnchantGeOrder item:remaining)
+            if (item!=this) other+=(long)item.quantity*item.price;
+        long budgetCeiling=Math.max(0,budget-other)/quantity;
+        // Already committed funds stay in the offer. Require enough coins for the full incremental cost.
+        long cashCeiling=price+Math.max(0,cash)/quantity;
+        return (int)Math.min(Integer.MAX_VALUE,Math.min(budgetCeiling,cashCeiling));
+    }
+
+    void beginModification(int nextPrice, Snapshot before, long now) {
+        pendingPrice=nextPrice; beforeModify=before; pendingAt=now;
+    }
+
+    boolean confirmsModification(Snapshot observed) {
+        return pendingPrice>0 && beforeModify!=null && matchesPrice(observed,pendingPrice)
+            && observed.filled>=beforeModify.filled && observed.spent>=beforeModify.spent;
+    }
+
+    void clearModification() { pendingPrice=0; pendingAt=0; beforeModify=null; }
 
     boolean active(Snapshot s) {
         return buy ? s.state==GrandExchangeOfferState.BUYING : s.state==GrandExchangeOfferState.SELLING;

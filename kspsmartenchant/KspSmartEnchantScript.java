@@ -19,6 +19,7 @@ import net.runelite.client.plugins.microbot.util.grandexchange.GrandExchangeSlot
 import net.runelite.client.plugins.microbot.util.grandexchange.Rs2GrandExchange;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2Inventory;
 import net.runelite.client.plugins.microbot.util.inventory.Rs2ItemModel;
+import net.runelite.client.plugins.microbot.util.keyboard.Rs2Keyboard;
 import net.runelite.client.plugins.microbot.util.magic.Rs2Magic;
 import net.runelite.client.plugins.microbot.util.magic.Rs2Spellbook;
 import net.runelite.client.plugins.microbot.util.magic.Runes;
@@ -43,6 +44,8 @@ import java.util.concurrent.TimeUnit;
 public class KspSmartEnchantScript extends KspBreakAwareScript {
     private static final Logger LOG = LoggerFactory.getLogger(KspSmartEnchantScript.class);
     private static final int COINS=995;
+    // Microbot 2.6.74's GE helper reads these exact setup values.
+    private static final int GE_PRICE_X_CHILD=12, GE_PRICE_INPUT=10616876, GE_SETUP_PRICE_VARP=5753, GE_SETUP_QUANTITY_VARBIT=4396;
     private static final int[] BASIC_STAVES={1381,1383,1385,1387};
     private final EnchantPriceService prices=new EnchantPriceService();
     private final Deque<EnchantGeOrder> buys=new ArrayDeque<>();
@@ -226,17 +229,35 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
             if (batch<=0) { waitFor("Not enough inventory space for runes and jewellery"); return; }
         }
         if (quote.staffId!=weapon()) { batch=0; state=SmartEnchantState.SCANNING_MARKET; return; }
-        // Preserve partially prepared batches; no deposit/withdraw loop after a failed action.
-        for (Map.Entry<Integer,Integer> e:quote.requirements.entrySet()) {
-            int target=batch*e.getValue();
-            if (qty(e.getKey())<target) {
-                if (total(e.getKey())<target) { batch=0; state=SmartEnchantState.SCANNING_MARKET; return; }
-                status="Withdrawing "+name(e.getKey());
-                int need=target-qty(e.getKey());
-                if (Rs2Bank.withdrawX(e.getKey(),need)) sleepUntil(() -> qty(e.getKey())>=target,4000);
+        // Load every paid rune stack with Withdraw-All, BEFORE unstackable jewellery.
+        // On a partial batch, leave the loaded runes alone and resume from observed stock.
+        for (int id:quote.runeIds()) {
+            int banked=Math.max(0,Rs2Bank.count(id));
+            if (total(id)<quote.requirements.get(id)) {
+                batch=0; state=SmartEnchantState.SCANNING_MARKET; return;
+            }
+            if (banked>0) {
+                if (Rs2Inventory.emptySlotCount()==0) {
+                    waitFor("No inventory space for rune stack"); return;
+                }
+                int expected=cap(total(id));
+                status="Withdrawing all "+name(id);
+                if (Rs2Bank.withdrawAll(id)) sleepUntil(() -> qty(id)>=expected,4000);
                 return;
             }
         }
+        int inputId=quote.recipe.inputId;
+        int banked=Math.max(0,Rs2Bank.count(inputId));
+        if (banked>0 && Rs2Inventory.emptySlotCount()>0) {
+            int expected=qty(inputId)+Math.min(banked,Rs2Inventory.emptySlotCount());
+            status="Withdrawing all "+name(inputId);
+            if (Rs2Bank.withdrawAll(inputId)) sleepUntil(() -> qty(inputId)>=expected,4000);
+            return;
+        }
+        // Withdraw-All can leave more jewellery than the rune supply supports; cast only
+        // the confirmed capacity and return unused jewellery to the bank on the next scan.
+        batch=cap(quote.craftable(id -> qty(id)));
+        if (batch<=0) { waitFor("No complete inventory batch"); return; }
         Rs2Bank.closeBank();
         if (!sleepUntil(() -> !Rs2Bank.isOpen(),3000)) return;
         startInput=qty(quote.recipe.inputId); startOutput=qty(quote.recipe.outputId); batchConfirmed=0;
@@ -324,7 +345,9 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
             int missing=saleQty-qty(noted);
             if (Rs2Bank.count(saleRecipe.outputId)<missing) { saleRecipe=null; state=SmartEnchantState.SCANNING_MARKET; return; }
             status="Withdrawing noted "+saleRecipe;
-            if (Rs2Bank.withdrawX(saleRecipe.outputId,missing)) sleepUntil(() -> qty(noted)>=saleQty,4000);
+            boolean withdrawn=Rs2Bank.count(saleRecipe.outputId)==missing
+                ? Rs2Bank.withdrawAll(saleRecipe.outputId) : Rs2Bank.withdrawX(saleRecipe.outputId,missing);
+            if (withdrawn) sleepUntil(() -> qty(noted)>=saleQty,4000);
             return;
         }
         Rs2Bank.closeBank();
@@ -345,6 +368,8 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
             if (quote.craftable(this::total)>0) { state=SmartEnchantState.PREPARING_BATCH; return; }
             restockBudget=Math.max(0,coins-config.cashReserve())*config.maxSpendPercent()/100L;
             int target=quote.affordable(restockBudget,config.maxRestock(),this::total);
+            int buffered=quote.affordable(restockBudget*95/100,config.maxRestock(),this::total);
+            if (buffered>=config.minRestock()) target=buffered;
             if (target<config.minRestock()) { waitFor("Insufficient spendable cash"); return; }
             // Buy affordable complete batches. Runes are bought first; existing stock is credited.
             List<Integer> ids=new ArrayList<>(quote.requirements.keySet());
@@ -373,6 +398,9 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
         Integer currentPrice=live.buyPrices.get(next.id);
         if (currentPrice==null || currentPrice>next.price) { buys.clear(); state=SmartEnchantState.SCANNING_MARKET; return; }
         next.price=currentPrice;
+        if (!permitted(live.withBuyPriceFloor(quote,next.id,next.price,config))) {
+            buys.clear(); waitFor("Restock cost after repricing no longer profitable"); return;
+        }
         if ((long)next.quantity*next.price>restockBudget) {
             buys.clear(); waitFor("Cash budget changed; replanning"); return;
         }
@@ -382,6 +410,30 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
 
     private void tickOrder() {
         EnchantGeOrder o=order;
+        if (o.pendingPrice>0) {
+            EnchantGeOrder.Snapshot observed=offers().get(o.slot);
+            if (o.confirmsModification(observed)) {
+                o.price=o.pendingPrice;
+                o.modifyAttempts++; o.modifyFailures=0; o.submittedAt=System.currentTimeMillis();
+                o.lastFilled=observed.filled;
+                if (o.buy && quote!=null)
+                    quote=quote.withBuyPriceFloor(quote,o.id,o.price,config);
+                o.clearModification();
+                status="Modified "+(o.buy?"buy":"sell")+" price: "+name(o.id);
+                return;
+            }
+            if (o.matches(observed) && !o.active(observed) && observed.filled==o.quantity
+                    && System.currentTimeMillis()-o.pendingAt>=3000) {
+                // Fully filled at the old price during the edit. Do not collect a transient
+                // cancellation/partial state while the new price may still be settling.
+                o.clearModification();
+            } else {
+                if (System.currentTimeMillis()-o.pendingAt>12_000)
+                    fail("GE modification unconfirmed; inspect owned offer manually");
+                else status="Waiting for verified modified GE price";
+                return;
+            }
+        }
         if (!ensureGe()) return;
         Map<GrandExchangeSlots,EnchantGeOrder.Snapshot> slots=offers();
         if (slots.isEmpty()) { status="Waiting for GE slot data"; return; }
@@ -396,6 +448,9 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
                     order=null; buys.clear(); waitFor("Restock quote/config changed before offer"); return;
                 }
                 o.price=live.buyPrices.get(o.id);
+                if (!permitted(live.withBuyPriceFloor(quote,o.id,o.price,config))) {
+                    order=null; buys.clear(); waitFor("Restock cost after repricing no longer profitable"); return;
+                }
                 if ((long)o.quantity*o.price>restockBudget || (long)o.quantity*o.price>qty(COINS)) {
                     order=null; buys.clear(); waitFor("Insufficient cash before offer"); return;
                 }
@@ -446,6 +501,7 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
             return;
         }
         if (!o.matches(s)) { fail("GE slot ownership changed; no further interaction"); return; }
+        if (s.filled>o.lastFilled) { o.lastFilled=s.filled; o.submittedAt=System.currentTimeMillis(); }
         if (!o.active(s)) {
             o.terminal=s; o.collectionStarted=true; status="Collecting owned GE offer";
             Rs2GrandExchange.collectOffer(o.slot,true);
@@ -456,6 +512,17 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
         long elapsed=System.currentTimeMillis()-o.submittedAt;
         status=(o.buy?"Buying ":"Selling ")+name(o.id)+" "+s.filled+"/"+o.quantity;
         if (elapsed>=config.offerTimeout()*1000L && System.currentTimeMillis()-o.lastAbortAt>=6000) {
+            if (o.abortAttempts==0 && o.modifyAttempts<EnchantGeOrder.MAX_MODIFICATIONS && o.modifyFailures<3) {
+                int candidate=modificationPrice(o);
+                if (candidate>0) {
+                    status="Modifying "+(o.buy?"buy":"sell")+" price: "+name(o.id);
+                    o.lastAbortAt=System.currentTimeMillis();
+                    if (!modifyGeOffer(o,s,candidate)) o.modifyFailures++;
+                    return;
+                }
+            }
+            // No safe reprice remains (or repeated pre-confirm UI failure). Collect partial
+            // fills and replan as a fallback; never cancel or collect an unrelated slot.
             if (++o.abortAttempts>3) { fail("GE abort unconfirmed; inspect owned offer manually"); return; }
             Widget w=Rs2Widget.getWidget(InterfaceID.GeOffers.INDEX_0 + o.slot.ordinal());
             if (w==null || w.getBounds()==null) { o.abortAttempts--; return; }
@@ -463,8 +530,99 @@ public class KspSmartEnchantScript extends KspBreakAwareScript {
             // The Microbot cancelSpecificOffers helper collects ALL offers; abort this owned slot only.
             Microbot.doInvoke(new NewMenuEntry().option("Abort offer").target("").identifier(2)
                 .type(MenuAction.CC_OP).param0(2).param1(w.getId()).itemId(-1).forceLeftClick(false),w.getBounds());
-            status="Timed out; cancelling owned offer only";
+            status="No safe modification remains; cancelling owned offer only";
         }
+    }
+
+    private int modificationPrice(EnchantGeOrder o) {
+        prices.refresh();
+        if (!o.buy) {
+            if (!config.autoSellOutput() || (config.recipeSelection()!=EnchantRecipe.AUTOMATIC
+                    && config.recipeSelection()!=o.saleRecipe)) return -1;
+            return o.candidatePrice(prices.sell(o.id,config));
+        }
+        if (quote==null || !config.buyMissingInputs() || weapon()!=quote.staffId
+                || !quote.recipe.available(magicLevel,members())
+                || (config.recipeSelection()!=EnchantRecipe.AUTOMATIC && config.recipeSelection()!=quote.recipe))
+            return -1;
+        EnchantQuote live=prices.quote(quote.recipe,weapon(),config);
+        if (live==null || !live.buyPrices.containsKey(o.id)) return -1;
+        int candidate=o.candidatePrice(live.buyPrices.get(o.id));
+        long availableCash=Math.max(0L,(long)qty(COINS)-config.cashReserve());
+        candidate=Math.min(candidate,o.buyPriceCeiling(buys,restockBudget,availableCash));
+        if (candidate<=o.price) return -1;
+        // Pick the highest affordable candidate which still meets configured profit/ROI/GP/h.
+        int lo=o.price+1, hi=candidate, allowed=-1;
+        while (lo<=hi) {
+            int mid=lo+(hi-lo)/2;
+            if (permitted(live.withBuyPriceFloor(quote,o.id,mid,config))) {
+                allowed=mid;
+                if (mid==Integer.MAX_VALUE) break;
+                lo=mid+1;
+            } else hi=mid-1;
+        }
+        return allowed;
+    }
+
+    private boolean unchangedOffer(EnchantGeOrder o, EnchantGeOrder.Snapshot before) {
+        EnchantGeOrder.Snapshot current=offers().get(o.slot);
+        return o.matches(current) && o.active(current) && current.filled==before.filled
+            && current.spent==before.spent;
+    }
+
+    private boolean modifyGeOffer(EnchantGeOrder o, EnchantGeOrder.Snapshot before, int price) {
+        if (!unchangedOffer(o,before) || !ensureGe()) return false;
+        Widget slot=Rs2Widget.getWidget(InterfaceID.GeOffers.INDEX_0+o.slot.ordinal());
+        if (slot==null) return false;
+        // Smart Superheat's existing Modify offer flow: slot -> Modify -> custom price -> Confirm.
+        Rs2Widget.clickWidgetFast(slot,2,3);
+        if (!sleepUntil(() -> geSetupOpen() || Rs2GrandExchange.isOfferScreenOpen(),3500)) return false;
+        if (!geSetupOpen()) {
+            if (!unchangedOffer(o,before) || !Rs2Widget.clickWidget(InterfaceID.GeOffers.DETAILS_MODIFY)
+                    || !sleepUntil(this::geSetupOpen,3000)) return false;
+        }
+        if (!unchangedOffer(o,before) || !Rs2GrandExchange.isOpen()
+                || !sleepUntil(() -> setupOfferPrice()==o.price,2500)) return false;
+        int setupQuantity=Microbot.getVarbitValue(GE_SETUP_QUANTITY_VARBIT);
+        if (setupQuantity<=0) return false;
+        Widget setup=Rs2Widget.getWidget(InterfaceID.GeOffers.SETUP);
+        Widget customPrice=setup==null?null:setup.getChild(GE_PRICE_X_CHILD);
+        if (customPrice==null || !Rs2Widget.clickWidget(customPrice)
+                || !sleepUntil(this::gePriceInputOpen,2500)) return false;
+        sleep(600,1000);
+        if (!geSetupOpen() || !gePriceInputOpen() || !unchangedOffer(o,before)) return false;
+        Rs2GrandExchange.setChatboxValue(price);
+        sleep(500,750);
+        if (!gePriceInputOpen()) return false;
+        Rs2Keyboard.enter();
+        if (!sleepUntil(() -> !gePriceInputOpen() && setupOfferPrice()==price,2500) || !geSetupOpen()
+                || Microbot.getVarbitValue(GE_SETUP_QUANTITY_VARBIT)!=setupQuantity
+                || !unchangedOffer(o,before) || KspBreakService.shouldPause()) return false;
+        // Recheck the cash and profit bound before committing, since entry takes several ticks.
+        int stillAllowed=modificationPrice(o);
+        if (stillAllowed<=0 || (o.buy?price>stillAllowed:price<stillAllowed)
+                || !geSetupOpen() || setupOfferPrice()!=price
+                || Microbot.getVarbitValue(GE_SETUP_QUANTITY_VARBIT)!=setupQuantity
+                || !unchangedOffer(o,before) || KspBreakService.shouldPause()) return false;
+        o.beginModification(price,before,System.currentTimeMillis());
+        if (!Rs2Widget.clickWidget(InterfaceID.GeOffers.SETUP_CONFIRM)) return true;
+        sleepUntil(() -> !geSetupOpen() || Rs2Widget.hasWidget("Your offer is much")
+                || o.confirmsModification(offers().get(o.slot)),3000);
+        if (Rs2Widget.hasWidget("Your offer is much") && unchangedOffer(o,before)
+                && !KspBreakService.shouldPause()) {
+            Rs2Widget.clickWidget("Yes");
+        }
+        // The next tick reconciles the actual slot price and progress; no blind retry.
+        return true;
+    }
+
+    private boolean geSetupOpen() { return Rs2Widget.isWidgetVisible(InterfaceID.GeOffers.SETUP); }
+    private boolean gePriceInputOpen() { return Rs2Widget.isWidgetVisible(GE_PRICE_INPUT); }
+    private long setupOfferPrice() {
+        return Microbot.getClientThread().runOnClientThreadOptional(() -> {
+            try { return Microbot.getClient().getVarpLongValue(GE_SETUP_PRICE_VARP); }
+            catch (IllegalArgumentException ex) { return (long)Microbot.getClient().getVarpValue(GE_SETUP_PRICE_VARP); }
+        }).orElse(0L);
     }
 
     private Map<GrandExchangeSlots,EnchantGeOrder.Snapshot> offers() {
