@@ -12,12 +12,12 @@ import java.util.function.IntFunction;
 /** Non-blocking, timestamp-validated quotes from the shared GE market service. */
 public final class SuperheatPriceService
 {
+    private static final SuperheatMarketAdapter ADAPTER = new SuperheatMarketAdapter();
     private final BiFunction<Integer,KspGePrices.PriceSource,KspGePrices.Quote> market;
-    private final SuperheatMarketAdapter adapter = new SuperheatMarketAdapter();
 
     public SuperheatPriceService()
     {
-        this((id,source) -> adapter.quote(id, source));
+        this((id,source) -> ADAPTER.quote(id, source));
     }
 
     // Package-private seam for deterministic market and fallback regression tests.
