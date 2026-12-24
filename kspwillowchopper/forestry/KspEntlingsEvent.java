@@ -1,6 +1,7 @@
 package net.runelite.client.plugins.microbot.kspwillowchopper.forestry;
 
 import lombok.extern.slf4j.Slf4j;
+import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.gameval.NpcID;
 import net.runelite.client.plugins.microbot.BlockingEvent;
 import net.runelite.client.plugins.microbot.BlockingEventPriority;
@@ -9,14 +10,13 @@ import net.runelite.client.plugins.microbot.api.npc.models.Rs2NpcModel;
 import net.runelite.client.plugins.microbot.kspwillowchopper.KspForestryEvent;
 import net.runelite.client.plugins.microbot.kspwillowchopper.KspWillowChopperPlugin;
 import net.runelite.client.plugins.microbot.util.player.Rs2Player;
-import net.runelite.client.plugins.microbot.util.text.Rs2TextSanitizer;
+import net.runelite.client.plugins.microbot.util.walker.Rs2Walker;
 
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
+import java.util.stream.Collectors;
 
 import static net.runelite.client.plugins.microbot.util.Global.sleep;
 import static net.runelite.client.plugins.microbot.util.Global.sleepUntil;
@@ -25,7 +25,6 @@ import static net.runelite.client.plugins.microbot.util.Global.sleepUntil;
 public class KspEntlingsEvent implements BlockingEvent {
     private static final int REGULAR_ENTLING_ID = NpcID.GATHERING_EVENT_ENTLINGS_NPC_01;
     private static final long MAX_EVENT_MS = 120_000L;
-    private static final long CLICK_COOLDOWN_MS = 800L;
 
     private final KspWillowChopperPlugin plugin;
 
@@ -35,115 +34,69 @@ public class KspEntlingsEvent implements BlockingEvent {
 
     @Override
     public boolean validate() {
-        return plugin.isForestryEventEnabled(KspForestryEvent.FRIENDLY_ENTLINGS)
-                && Microbot.isLoggedIn()
-                && !getRegularEntlings().isEmpty();
+        try {
+            return plugin.isForestryEventEnabled(KspForestryEvent.FRIENDLY_ENTLINGS)
+                    && Microbot.isLoggedIn()
+                    && !getRegularEntlings().isEmpty();
+        } catch (Exception e) {
+            log.error("KspEntlingsEvent: exception in validate", e);
+            return false;
+        }
     }
 
     @Override
     public boolean execute() {
         plugin.setCurrentForestryEvent(KspForestryEvent.FRIENDLY_ENTLINGS);
-        if (!plugin.ensureInventorySpace(2)) {
-            return true;
-        }
+        Rs2Walker.setTarget(null);
+        plugin.ensureInventorySpace(2); // a full bag is no reason to stop
 
         long deadline = System.currentTimeMillis() + MAX_EVENT_MS;
-        long lastClickMillis = 0L;
-        Map<Integer, Integer> actionPhaseByNpc = new HashMap<>();
+        Map<Integer, String> wanted = new HashMap<>(); // npc index -> last prune asked for
+        int target = -1;
+        String clicked = null;
 
-        while (plugin.isForestryEventEnabled(KspForestryEvent.FRIENDLY_ENTLINGS)
-                && Microbot.isLoggedIn()
-                && System.currentTimeMillis() < deadline) {
-            List<Rs2NpcModel> entlings = getRegularEntlings();
-            if (entlings.isEmpty()) {
-                break;
+        while (validate() && System.currentTimeMillis() < deadline) {
+            sleep(100, 200);
+            WorldPoint me = Rs2Player.getWorldLocation();
+            if (me == null || Rs2Player.isStunned()) {
+                continue;
             }
 
-            entlings.sort(Comparator.comparingInt(entling ->
-                    entling.getWorldLocation().distanceTo(Rs2Player.getWorldLocation())));
+            // pruned entlings change id, so they drop out of this list
+            List<Rs2NpcModel> entlings = sortByDistance(getRegularEntlings(), me);
 
-            boolean interacted = false;
-            for (Rs2NpcModel target : entlings) {
-                if (target == null) {
-                    continue;
+            // the text fades, so remember it
+            for (Rs2NpcModel entling : entlings) {
+                String asked = pruneAction(entling.getOverheadText());
+                if (asked != null) {
+                    wanted.put(entling.getIndex(), asked);
                 }
-
-                String request = normalizeRequest(target.getOverheadText());
-                String[] actions = actionsForRequest(request);
-                if (actions.length == 0) {
-                    continue;
-                }
-
-                long now = System.currentTimeMillis();
-                if (now - lastClickMillis < CLICK_COOLDOWN_MS) {
-                    sleep((int) Math.min(100L, CLICK_COOLDOWN_MS - (now - lastClickMillis)));
-                    break;
-                }
-                if (Rs2Player.isMoving() || Rs2Player.isAnimating(800)) {
-                    sleep(80);
-                    break;
-                }
-
-                // Requests containing two regions must actually service both regions.
-                // Rotate between the valid actions for that exact entling until it morphs
-                // into its pruned NPC form. This prevents repeatedly pruning only Back/Top.
-                int phase = actionPhaseByNpc.getOrDefault(target.getIndex(), 0);
-                String action = actions[phase % actions.length];
-
-                // Re-read immediately before clicking so we never use an action chosen
-                // from stale overhead text after a server-side update.
-                String currentRequest = normalizeRequest(target.getOverheadText());
-                String[] currentActions = actionsForRequest(currentRequest);
-                if (currentActions.length == 0) {
-                    continue;
-                }
-                if (!Objects.equals(request, currentRequest)) {
-                    phase = 0;
-                    action = currentActions[0];
-                } else {
-                    action = currentActions[phase % currentActions.length];
-                }
-
-                int idBefore = target.getId();
-                if (!target.click(action)) {
-                    // If a dual-region request changed its active menu ordering during
-                    // the tick, try the other valid action before giving up this pass.
-                    if (currentActions.length > 1) {
-                        String alternate = currentActions[(phase + 1) % currentActions.length];
-                        if (!target.click(alternate)) {
-                            lastClickMillis = now;
-                            sleep(180);
-                            continue;
-                        }
-                        action = alternate;
-                        phase++;
-                    } else {
-                        lastClickMillis = now;
-                        sleep(180);
-                        continue;
-                    }
-                }
-
-                plugin.markForestryInteraction(target.getHash(), action);
-                actionPhaseByNpc.put(target.getIndex(), phase + 1);
-                lastClickMillis = System.currentTimeMillis();
-                interacted = true;
-
-                final Rs2NpcModel clickedTarget = target;
-                final int clickedId = idBefore;
-                sleepUntil(() -> clickedTarget.getId() != clickedId
-                        || Rs2Player.isAnimating(), 1_800);
-                if (Rs2Player.isAnimating()) {
-                    sleepUntil(() -> !Rs2Player.isAnimating(), 3_000);
-                }
-
-                // Refresh the NPC cache after every successful prune. Entlings roam and
-                // eventually morph to the pruned ID, so stale model/index locks are unsafe.
-                break;
             }
 
-            if (!interacted) {
-                sleep(100);
+            // finish the current entling first, then the nearest one
+            int current = target;
+            Rs2NpcModel next = entlings.stream()
+                    .filter(entling -> entling.getIndex() == current)
+                    .findFirst()
+                    .orElseGet(() -> entlings.stream()
+                            .filter(entling -> wanted.containsKey(entling.getIndex()))
+                            .findFirst()
+                            .orElse(null));
+            if (next == null) {
+                continue;
+            }
+
+            String action = wanted.get(next.getIndex());
+            boolean sameJob = next.getIndex() == target && action.equals(clicked);
+            if (sameJob && (Rs2Player.isMoving() || Rs2Player.isAnimating())) {
+                continue;
+            }
+
+            if (next.click(action)) {
+                plugin.markForestryInteraction(next.getHash(), action);
+                target = next.getIndex();
+                clicked = action;
+                sleepUntil(() -> Rs2Player.isMoving() || Rs2Player.isAnimating(), 1_200);
             }
         }
 
@@ -159,46 +112,25 @@ public class KspEntlingsEvent implements BlockingEvent {
                 .toList();
     }
 
-    private String normalizeRequest(String request) {
+    static String pruneAction(String request) {
         if (request == null) {
-            return "";
+            return null;
         }
-
-        String normalized = Rs2TextSanitizer.stripTagsToSpace(request).trim();
-        String key = normalized.toLowerCase(Locale.ROOT);
-        switch (key) {
-            case "breezy at the back!":
-            case "breezy on the back!":
-                return "Breezy at the back!";
-            case "short on back and sides!":
-            case "short back and sides!":
-                return "Short back and sides!";
-            case "a leafy mullet!":
-                return "A leafy mullet!";
-            case "short on top!":
-                return "Short on top!";
-            default:
-                return normalized;
+        // the wiki words these two ways, so match on the part they share
+        if (request.contains("Breezy") || request.contains("back and sides")) {
+            return "Prune-back";
         }
+        if (request.contains("on top") || request.contains("mullet")) {
+            return "Prune-top";
+        }
+        return null;
     }
 
-    private String[] actionsForRequest(String request) {
-        if (request == null || request.isEmpty()) {
-            return new String[0];
-        }
-
-        switch (request) {
-            case "Breezy at the back!":
-                return new String[]{"Prune-back"};
-            case "Short on top!":
-                return new String[]{"Prune-top"};
-            case "A leafy mullet!":
-                return new String[]{"Prune-top", "Prune-sides"};
-            case "Short back and sides!":
-                return new String[]{"Prune-back", "Prune-sides"};
-            default:
-                return new String[0];
-        }
+    static List<Rs2NpcModel> sortByDistance(List<Rs2NpcModel> entlings, WorldPoint playerLocation) {
+        return entlings.stream()
+                .filter(entling -> entling.getWorldLocation() != null)
+                .sorted(Comparator.comparingInt(entling -> entling.getWorldLocation().distanceTo(playerLocation)))
+                .collect(Collectors.toList());
     }
 
     @Override
